@@ -1,0 +1,28 @@
+# config.toml mínimo do herdr para os testes do which-key
+[keys]
+prefix = "ctrl+b"
+
+[[keys.command]]
+key = "prefix+ctrl+g"
+type = "popup"
+command = "/opt/homebrew/bin/lazygit"
+description = "lazygit"
+width = "90%"
+height = "90%"
+
+[[keys.command]]
+key = "prefix+shift+h"
+type = "plugin_action"
+command = "keveen.workflow.move-left"
+description = "pane para a borda esquerda"
+
+[[keys.command]]
+key = "prefix+x"
+type = "plugin_action"
+command = "outro.plugin.acao"
+description = "ação de outro plugin"
+
+[[keys.command]]
+key = "prefix+y"
+type = "shell"
+command = "true"

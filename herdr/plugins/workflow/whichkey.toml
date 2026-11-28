@@ -1,0 +1,388 @@
+# Árvore do which-key do herdr (ctrl+a). Lida a cada abertura; valide com `whichkey.py check`
+# (roda também no startup do herdr) e atualize o README com `whichkey.py doc --write`.
+#
+# Tabela com subtabelas = grupo (desc, sticky); tabela com uma destas chaves = ação:
+#   bind   = "prefix+ctrl+g"          reaproveita um [[keys.command]] do config.toml (popup ou plugin_action):
+#                                     o comando fica num lugar só e o painel mostra o atalho nativo
+#   api    = "método" + params = {}   socket do herdr (rápido); "" em params vira null
+#   herdr  = [args da CLI]            só para o que não tem método no socket (ex.: worktree create)
+#   popup  = "entrypoint" + env = {}  abre uma pane popup do plugin (herdr-plugin.toml, [[panes]])
+#   tool   = "comando bash"           popup grande no cwd da pane (width/height opcionais)
+#   sh     = "comando bash"           roda em segundo plano (bash -o pipefail)
+#   script = [arquivo do plugin, args…]   .py/.sh da pasta do plugin (detach = true se abre popup)
+#   pick   = "workspace|tab|agent|worktree-open|worktree-remove"   seletor fzf com preview
+#   fn     = "nome" (+ arg)           ação interna do whichkey.py
+#   info   = [linhas]                 só mostra um texto
+# Opcionais: desc, prompt (+ default, pattern regex, allow_empty) pede texto, confirm pede s/N,
+# stay = true mantém o menu aberto; sticky = true no grupo mantém aberto (setas viram h/j/k/l).
+#
+# Placeholders {pane} {tab} {workspace} {cwd} {input} {pane_label} {tab_label} {workspace_label} {dir}
+# valem em api/params, herdr, script, popup/env, prompt, default, confirm e info.
+# Em tool/sh NUNCA (seria código de shell): lá use as variáveis $WK_PANE, $WK_INPUT, $WK_CWD, $WK_DIR…
+
+# ── workspaces ────────────────────────────────────────────────────────────────
+[w]
+desc = "workspaces"
+
+[w.w]
+desc = "trocar de workspace"
+pick = "workspace"
+
+[w.n]
+desc = "novo workspace"
+prompt = "Nome do novo workspace:"
+api = "workspace.create"
+params = { label = "{input}", cwd = "{cwd}", focus = true }
+
+[w.r]
+desc = "renomear workspace"
+prompt = "Novo nome do workspace:"
+default = "{workspace_label}"
+api = "workspace.rename"
+params = { workspace_id = "{workspace}", label = "{input}" }
+
+[w.x]
+desc = "fechar workspace"
+confirm = "Fechar o workspace '{workspace_label}' e tudo que roda nele?"
+api = "workspace.close"
+params = { workspace_id = "{workspace}" }
+
+[w.j]
+desc = "próximo workspace"
+fn = "workspace_step"
+arg = 1
+stay = true
+
+[w.k]
+desc = "workspace anterior"
+fn = "workspace_step"
+arg = -1
+stay = true
+
+# ── tabs ──────────────────────────────────────────────────────────────────────
+[t]
+desc = "tabs"
+
+[t.t]
+desc = "trocar de tab"
+pick = "tab"
+
+[t.n]
+desc = "nova tab"
+prompt = "Nome da nova tab (vazio = sem nome):"
+allow_empty = true
+api = "tab.create"
+params = { workspace_id = "{workspace}", cwd = "{cwd}", label = "{input}", focus = true }
+
+[t.r]
+desc = "renomear tab"
+prompt = "Novo nome da tab:"
+default = "{tab_label}"
+api = "tab.rename"
+params = { tab_id = "{tab}", label = "{input}" }
+
+[t.x]
+desc = "fechar tab"
+confirm = "Fechar a tab '{tab_label}' e as panes dela?"
+api = "tab.close"
+params = { tab_id = "{tab}" }
+
+[t.h]
+desc = "mover tab para a esquerda"
+fn = "tab_move"
+arg = -1
+stay = true
+
+[t.l]
+desc = "mover tab para a direita"
+fn = "tab_move"
+arg = 1
+stay = true
+
+[t.1]
+desc = "tab 1"
+fn = "tab_goto"
+arg = 1
+[t.2]
+desc = "tab 2"
+fn = "tab_goto"
+arg = 2
+[t.3]
+desc = "tab 3"
+fn = "tab_goto"
+arg = 3
+[t.4]
+desc = "tab 4"
+fn = "tab_goto"
+arg = 4
+[t.5]
+desc = "tab 5"
+fn = "tab_goto"
+arg = 5
+
+# ── tarefas (bin/task: uma pasta + workspace por tarefa) ──────────────────────
+# A "tarefa atual" é a da pane focada: pela pasta, pelo nome do workspace ou pelo ticket (task-atual.sh).
+[T]
+desc = "tarefas"
+
+[T.t]
+desc = "seletor de tarefas (ctrl-n nova)"
+bind = "prefix+ctrl+t"
+
+[T.n]
+desc = "nova tarefa (ticket, título, repos)"
+tool = 'task new-wizard || read -rp "enter fecha " _'
+width = "80%"
+height = "70%"
+
+[T.c]
+desc = "captura no log da tarefa"
+bind = "prefix+ctrl+n"
+
+[T.e]
+desc = "editar o TASK.md da tarefa"
+tool = 'if id=$("$WK_DIR/task-atual.sh"); then exec nvim "$(task path "$id")/TASK.md"; else read -rp "enter fecha " _; fi'
+
+[T.a]
+desc = "adicionar repositório à tarefa"
+tool = 'if id=$("$WK_DIR/task-atual.sh") && r=$("$WK_DIR/task-atual.sh" repos | fzf --layout=reverse --prompt "repositório para $id › "); then task add-repo "$id" "$r"; fi; read -rp "enter fecha " _'
+width = "80%"
+height = "70%"
+
+[T.i]
+desc = "nova tarefa a partir de issue"
+prompt = "Issue (owner/repo número):"
+pattern = '[\w.-]+/[\w.-]+ +\d+'
+tool = 'set -f; task new-from-issue $WK_INPUT || read -rp "enter fecha " _'
+width = "80%"
+height = "70%"
+
+[T.r]
+desc = "revisar PR com o Claude"
+prompt = "PR (owner/repo número):"
+pattern = '[\w.-]+/[\w.-]+ +\d+'
+tool = 'set -f; task review $WK_INPUT --review || read -rp "enter fecha " _'
+width = "80%"
+height = "60%"
+
+[T.x]
+desc = "encerrar a tarefa (confere e remove worktrees)"
+tool = 'if id=$("$WK_DIR/task-atual.sh"); then task close "$id"; fi; read -rp "enter fecha " _'
+width = "80%"
+height = "70%"
+
+# ── panes ─────────────────────────────────────────────────────────────────────
+[p]
+desc = "panes"
+
+[p.v]
+desc = "split à direita"
+api = "pane.split"
+params = { target_pane_id = "{pane}", direction = "right", cwd = "{cwd}", focus = true }
+
+[p.s]
+desc = "split abaixo"
+api = "pane.split"
+params = { target_pane_id = "{pane}", direction = "down", cwd = "{cwd}", focus = true }
+
+[p.z]
+desc = "zoom"
+api = "pane.zoom"
+params = { pane_id = "{pane}", mode = "toggle" }
+
+[p.r]
+desc = "renomear pane"
+prompt = "Novo nome da pane:"
+default = "{pane_label}"
+api = "pane.rename"
+params = { pane_id = "{pane}", label = "{input}" }
+
+[p.x]
+desc = "fechar pane"
+confirm = "Fechar a pane '{pane_label}' ({pane})?"
+api = "pane.close"
+params = { pane_id = "{pane}" }
+
+[p.b]
+desc = "trazer pane de outra tab"
+popup = "bring"
+env = { BRING_TARGET = "{pane}" }
+
+[p.e]
+desc = "scrollback no editor"
+api = "pane.edit_scrollback"
+params = { pane_id = "{pane}" }
+
+[p.H]
+desc = "levar à borda esquerda"
+bind = "prefix+shift+h"
+[p.J]
+desc = "levar à borda de baixo"
+bind = "prefix+shift+j"
+[p.K]
+desc = "levar à borda de cima"
+bind = "prefix+shift+k"
+[p.L]
+desc = "levar à borda direita"
+bind = "prefix+shift+l"
+
+[p.f]
+desc = "foco (h/j/k/l, fica aberto)"
+sticky = true
+[p.f.h]
+desc = "esquerda"
+api = "pane.focus_direction"
+params = { pane_id = "{pane}", direction = "left" }
+[p.f.j]
+desc = "baixo"
+api = "pane.focus_direction"
+params = { pane_id = "{pane}", direction = "down" }
+[p.f.k]
+desc = "cima"
+api = "pane.focus_direction"
+params = { pane_id = "{pane}", direction = "up" }
+[p.f.l]
+desc = "direita"
+api = "pane.focus_direction"
+params = { pane_id = "{pane}", direction = "right" }
+
+[p.R]
+desc = "redimensionar (h/j/k/l, fica aberto)"
+sticky = true
+[p.R.h]
+desc = "divisória ←"
+api = "pane.resize"
+params = { pane_id = "{pane}", direction = "left", amount = 0.05 }
+[p.R.j]
+desc = "divisória ↓"
+api = "pane.resize"
+params = { pane_id = "{pane}", direction = "down", amount = 0.05 }
+[p.R.k]
+desc = "divisória ↑"
+api = "pane.resize"
+params = { pane_id = "{pane}", direction = "up", amount = 0.05 }
+[p.R.l]
+desc = "divisória →"
+api = "pane.resize"
+params = { pane_id = "{pane}", direction = "right", amount = 0.05 }
+
+# ── agents ────────────────────────────────────────────────────────────────────
+[a]
+desc = "agents"
+
+[a.a]
+desc = "o que precisa de você"
+bind = "prefix+o"
+
+[a.l]
+desc = "lista / pular para agent"
+pick = "agent"
+
+[a.n]
+desc = "novo claude ao lado"
+sh = 'h=${HERDR_BIN_PATH:-herdr}; p=$("$h" pane split "$WK_PANE" --direction right --cwd "$WK_CWD" --focus | jq -er .result.pane.pane_id) && "$h" pane run "$p" claude >/dev/null'
+
+# ── git ───────────────────────────────────────────────────────────────────────
+[g]
+desc = "git"
+
+[g.g]
+desc = "lazygit"
+bind = "prefix+ctrl+g"
+
+[g.p]
+desc = "PR do branch atual"
+bind = "prefix+ctrl+r"
+
+[g.d]
+desc = "gh dash (PRs)"
+bind = "prefix+ctrl+p"
+
+[g.w]
+desc = "worktrees"
+
+[g.w.n]
+desc = "nova worktree"
+prompt = "Branch da nova worktree:"
+pattern = '[\w./-]+'
+herdr = ["worktree", "create", "--workspace", "{workspace}", "--branch", "{input}", "--focus"]
+timeout = 60
+
+[g.w.o]
+desc = "abrir worktree"
+pick = "worktree-open"
+
+[g.w.x]
+desc = "remover worktree"
+pick = "worktree-remove"
+
+# ── abrir ─────────────────────────────────────────────────────────────────────
+[o]
+desc = "abrir"
+
+[o.d]
+desc = "lazydocker"
+bind = "prefix+ctrl+d"
+
+[o.s]
+desc = "lazysql"
+bind = "prefix+ctrl+s"
+
+[o.p]
+desc = "wiipo-pulse (ctrl+q esconde)"
+bind = "prefix+ctrl+w"
+
+[o.k]
+desc = "mapa do teclado"
+bind = "prefix+ctrl+k"
+
+[o.f]
+desc = "shell flutuante"
+bind = "prefix+f"
+
+# ── sistema ───────────────────────────────────────────────────────────────────
+[s]
+desc = "sistema"
+
+[s.r]
+desc = "recarregar config"
+api = "server.reload_config"
+
+[s.c]
+desc = "editar config.toml"
+tool = 'exec nvim ~/.config/herdr/config.toml'
+
+[s.m]
+desc = "editar este menu"
+tool = 'exec nvim "$WK_DIR/whichkey.toml"'
+
+[s.t]
+desc = "tema do terminal"
+
+[s.t.p]
+desc = "Prometheus"
+sh = "tema prometheus"
+
+[s.t.l]
+desc = "Prometheus Lilás"
+sh = "tema lilas"
+
+# ── soltos ────────────────────────────────────────────────────────────────────
+["ctrl+a"]
+desc = "manda ctrl+a para a pane (início da linha)"
+fn = "send_prefix"
+
+["?"]
+desc = "o que só existe no nativo (ctrl+b)"
+info = [
+  "Sem API, ficam no prefixo nativo ctrl+b:",
+  "",
+  "  ctrl+b q  detach         ctrl+b s  settings",
+  "  ctrl+b ?  ajuda nativa   ctrl+b g  goto",
+  "  ctrl+b r  modo resize    ctrl+b [  modo cópia",
+  "",
+  "Os atalhos antigos (ctrl+b + tecla) seguem valendo:",
+  "é o que o layer Fluxo do teclado manda.",
+  "",
+  "/ busca qualquer comando · ctrl+a s m edita o menu",
+]

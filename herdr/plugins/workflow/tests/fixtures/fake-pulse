@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Pulse falso dos testes: mostra PULSE-VIVO, registra um tique por segundo e sai com q.
+log=${WK_E2E_LOG:-/tmp/whichkey-e2e-$USER.log}
+while :; do
+    printf '\033[H\033[2JPULSE-VIVO %s\n' "$(date +%T)"
+    echo "TICK $$" >>"$log"
+    if read -rsn1 -t 1 k && [[ $k == q ]]; then echo "PULSE-SAIU" >>"$log"; exit 0; fi
+done

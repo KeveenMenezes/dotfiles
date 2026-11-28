@@ -1,0 +1,56 @@
+# árvore de teste (e2e): só ações inofensivas; tarefas usam o fake-task
+[p]
+desc = "panes"
+[p.v]
+desc = "split à direita"
+api = "pane.split"
+params = { target_pane_id = "{pane}", direction = "right", cwd = "{cwd}", focus = true }
+[p.r]
+desc = "renomear pane"
+prompt = "Novo nome:"
+api = "pane.rename"
+params = { pane_id = "{pane}", label = "{input}" }
+[p.x]
+desc = "fechar pane"
+confirm = "Fechar a pane {pane}?"
+api = "pane.close"
+params = { pane_id = "{pane}" }
+[p.f]
+desc = "foco"
+sticky = true
+[p.f.h]
+desc = "esquerda"
+api = "pane.focus_direction"
+params = { pane_id = "{pane}", direction = "left" }
+[p.f.l]
+desc = "direita"
+api = "pane.focus_direction"
+params = { pane_id = "{pane}", direction = "right" }
+
+[T]
+desc = "tarefas"
+[T.i]
+desc = "issue (fake)"
+prompt = "Issue (owner/repo número):"
+pattern = '[\w.-]+/[\w.-]+ +\d+'
+tool = 'set -f; "$WK_DIR/tests/fixtures/fake-task" new-from-issue $WK_INPUT; sleep 1'
+width = 60
+height = 10
+[T.s]
+desc = "sh com input (fake)"
+prompt = "Texto:"
+sh = 'set -f; "$WK_DIR/tests/fixtures/fake-task" sh $WK_INPUT'
+
+[o]
+desc = "abrir"
+[o.e]
+desc = "eco em popup"
+tool = 'echo POPUP-OK; sleep 3'
+width = 50
+height = 8
+[o.p]
+desc = "pulse falso em modal"
+# sem WK_E2E_PULSE_DIR recusa: senão o pulse.sh usaria o socket do pulse de verdade
+tool = 'if [ -z "$WK_E2E_PULSE_DIR" ]; then echo SEM-PULSE-DIR; sleep 3; exit 1; fi; PULSE_DIR="$WK_E2E_PULSE_DIR" PULSE_CMD="$WK_DIR/tests/fixtures/fake-pulse" exec "$WK_DIR/pulse.sh"'
+width = 60
+height = 10

@@ -1,0 +1,4 @@
+#!/bin/bash
+# Stand-in do bin/task nos testes: só registra os argumentos recebidos (um por linha) em $WK_E2E_LOG.
+log=${WK_E2E_LOG:-/tmp/whichkey-e2e-$USER.log}
+{ printf 'ARGS'; printf ' [%s]' "$@"; printf '\n'; } >>"$log"

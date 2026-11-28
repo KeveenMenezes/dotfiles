@@ -37,10 +37,12 @@ default_shell = "/opt/homebrew/bin/nu"
 new_cwd = "follow"
 
 # ── Atalhos ────────────────────────────────────────────────────────────────
-# Prefixo ctrl+a (padrão do herdr é ctrl+b) e defaults do herdr (prefix+? mostra todos).
-# Popups usam caminho absoluto: o servidor sobe com o PATH mínimo do Ghostty.
+# ctrl+a abre o which-key (menu com grupos mnemônicos: ctrl+a → w/t/p/a/g/o/s → ação), do plugin
+# keveen.workflow (whichkey.py + whichkey.toml). O prefixo nativo fica no ctrl+b (padrão do herdr):
+# é o que o layer Fluxo do teclado manda (macro hx) e o caminho para o que não tem API (detach,
+# settings, help: ctrl+b ?). Popups usam caminho absoluto: o servidor sobe com o PATH mínimo do Ghostty.
 [keys]
-prefix = "ctrl+a"
+prefix = "ctrl+b"
 next_agent = "prefix+a"
 previous_agent = "prefix+shift+a"
 # alt+1..9: workspace N do herdr (= tarefa N). O AeroSpace usa ctrl+alt+⌘ para workspaces e modos
@@ -102,6 +104,16 @@ width = "70%"
 height = 6
 
 # mapa do teclado (Crosses), um layer por vez; ←/→ troca
+# wiipo-pulse em modal (plugin keveen.workflow, pulse.sh): roda em segundo plano numa sessão dtach;
+# ctrl+q esconde sem parar o keepalive do túnel SSM, q encerra. Também em ctrl+a o p.
+[[keys.command]]
+key = "prefix+ctrl+w"
+type = "popup"
+command = "~/Documents/projects/dotfiles/herdr/plugins/workflow/pulse.sh"
+description = "wiipo-pulse"
+width = "90%"
+height = "90%"
+
 [[keys.command]]
 key = "prefix+ctrl+k"
 type = "popup"
@@ -125,6 +137,40 @@ key = "prefix+o"
 type = "plugin_action"
 command = "keveen.workflow.attention"
 description = "agente que precisa de você"
+
+# which-key (ctrl+a). O buscador de panes (bring.py) ficou em ctrl+a p b.
+[[keys.command]]
+key = "ctrl+a"
+type = "plugin_action"
+command = "keveen.workflow.whichkey"
+description = "menu de comandos (which-key)"
+
+# mover pane como o ctrl-w H/J/K/L do Neovim (plugin keveen.workflow, move.py): leva a pane focada
+# para a borda esquerda/de baixo/de cima/direita da tab, com a altura/largura inteira, e iguala os
+# tamanhos. Ex.: prefix+shift+k numa pane = ela em cima, as outras embaixo.
+[[keys.command]]
+key = "prefix+shift+h"
+type = "plugin_action"
+command = "keveen.workflow.move-left"
+description = "pane para a borda esquerda"
+
+[[keys.command]]
+key = "prefix+shift+j"
+type = "plugin_action"
+command = "keveen.workflow.move-down"
+description = "pane para a borda de baixo"
+
+[[keys.command]]
+key = "prefix+shift+k"
+type = "plugin_action"
+command = "keveen.workflow.move-up"
+description = "pane para a borda de cima"
+
+[[keys.command]]
+key = "prefix+shift+l"
+type = "plugin_action"
+command = "keveen.workflow.move-right"
+description = "pane para a borda direita"
 
 [[keys.command]]
 key = "prefix+f"
