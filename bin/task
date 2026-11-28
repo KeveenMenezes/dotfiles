@@ -13,6 +13,7 @@
 #   task new-from-issue <owner/repo> <issue> tarefa nova a partir de uma issue
 #   task pick                                seletor (tarefas, projetos, zoxide) para popup do herdr
 #   task capture [texto]                     anota no log da tarefa atual (ou no Inbox); sem texto, pergunta
+#   task new-wizard                          nova tarefa perguntando ticket, título e repositórios
 set -euo pipefail
 export PATH="/opt/homebrew/bin:$HOME/.local/bin:$PATH"
 
@@ -641,6 +642,7 @@ path) shift; cmd_path "$@" ;;
 review) shift; cmd_review "$@" ;;
 new-from-issue) shift; cmd_new_from_issue "$@" ;;
 pick) shift; cmd_pick "$@" ;;
+new-wizard) shift; cmd_new_wizard "$@" ;;
 capture) shift; cmd_capture "$@" ;;
 __pick-preview) shift; pick_preview "$@" ;;
 help | -h | --help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$SELF" ;;
