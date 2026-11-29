@@ -12,6 +12,8 @@
 #   task new <ticket|-> <slug> [--repo R…] [--epic E] [--personal] [--base B] [--variant V] [--title T] [--no-open]
 #   task add-repo <id> <repo> [--base B] [--variant V] [--branch EXISTING]
 #   task close <id>                          checks (clean + merged), confirms, removes the worktrees and the tab
+#   task status [epic] [--pr] [--json]      the board: per epic, active tasks with upstream state, live roles,
+#                                            Next step and (with --pr) each worktree's PR / checks / review
 #   task handoff <id> <pane|agent>           asks an existing conversation to write what it knows into TASK.md
 #   task stats [--days N] [--json] [--save]  token use per session (context size, compactions, subagents)
 #   task migrate [--apply [file]] [--include-busy] [--drop-links]
@@ -654,6 +656,7 @@ case ${1:-help} in
 list | ls) shift; cmd_list "$@" ;;
 open) shift; cmd_open "$@" ;;
 agent) shift; cmd_agent "$@" ;;
+status | st) shift; cmd_status "$@" ;;
 epic) shift; cmd_epic "$@" ;;
 handoff) shift; cmd_handoff "$@" ;;
 stats) shift; TASK_ROOTS="$WORK_ROOT:${TASK_PERSONAL_ROOT:-}" exec python3 -I "$DOT/task/stats.py" "$@" ;;
