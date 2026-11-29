@@ -116,6 +116,10 @@ left hidden on its own), popup `position` (the `ctrl+a` menu sits at the bottom 
 `brew reinstall herdr` brings back the official build, where those options and leaves stop working until the
 commits are rebased and rebuilt; the original 0.9.5 binary is kept in `~/.local/share/herdr-local/`. To switch
 a running server, `herdr server live-handoff --import-exe <binary>`, then reopen Ghostty.
+herdr is pinned in Homebrew (`brew pin herdr`) so `brew upgrade` leaves the local build alone. For a new herdr
+release: rebase `keveen/main` on the new tag and rebuild, then `brew unpin herdr && brew upgrade herdr`, copy
+the new binary over the one in the new Cellar folder, `herdr server live-handoff --import-exe <it>`, reopen
+Ghostty and `brew pin herdr` again.
 herdr's native prefix is `ctrl+b` (its default; `prefix ?` shows every key): it is what the keyboard's
 Fluxo layer sends (macro `hx`) and covers what has no API (detach, settings, copy mode). In the table
 below, `prefix` = `ctrl+b`.
