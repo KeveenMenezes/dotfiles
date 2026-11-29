@@ -29,7 +29,7 @@ This repository contains configuration files and scripts for customizing your de
 
 - **claude/skills/** — Claude Code skills linked into `~/.claude/skills`: `background-panes` (live panes for background jobs) and `multi-agent-panes` (one monitor pane per subagent). The official `herdr` skill is generated from the installed binary, not versioned.
 
-- **bin/task** + **task/** — work organized by task (see [Tasks](#tasks)). `task/lib.sh` holds the herdr/git helpers, `task/default-layout.sh` the generic per-repo layout, `task/config.sh.example` the template for `~/.config/task/config.sh`.
+- **bin/task** + **task/** — work organized as Epic → Task → role agents (see [Tasks](#tasks)). `task/lib.sh` holds the herdr/git helpers, `task/epic.sh` epics, spaces and role agents, `task/roles/` the role prompts, `task/templates/` TASK.md / EPIC.md / CLAUDE.md, `task/hooks/session-start.sh` the hook that brings EPIC.md (and TASK.md after a compaction) into the agents, `task/stats.py` the token report, `task/tests/e2e.sh` the end-to-end test, `task/config.sh.example` the template for `~/.config/task/config.sh`.
 
 - **bin/pr-view** — PR panel for the terminal (fzf + delta): header with state, review, CI and size; Description, Checks, Comments and one entry per file with its diff in the preview; actions to open the task, review with Claude or open the browser. Used by Ctrl+click, `prefix ctrl+r` and gh-dash `V`.
 
@@ -154,14 +154,18 @@ below, `prefix` = `ctrl+b`.
 | `ctrl+a t a` | previous tab |
 | `ctrl+a t p` | next tab |
 | `ctrl+a T` | **tasks** |
-| `ctrl+a T t` | task picker (ctrl-n new) (`^b ^t`) |
+| `ctrl+a T t` | task picker, grouped by epic (ctrl-n new) (`^b ^t`) |
+| `ctrl+a T E` | epics: open one (workspace + controller) |
+| `ctrl+a T s` | sync epics (Azure / GitHub) and EPIC.md task lists |
+| `ctrl+a T p` | role agent for this task (tester, reviewer…) |
+| `ctrl+a T C` | the epic's controller |
 | `ctrl+a T n` | new task (ticket, title, repos) |
 | `ctrl+a T c` | capture to the task log (`^b ^n`) |
 | `ctrl+a T e` | edit the task's TASK.md |
 | `ctrl+a T a` | add a repository to the task |
 | `ctrl+a T i` | new task from an issue |
-| `ctrl+a T r` | review a PR with Claude |
-| `ctrl+a T x` | close the task (checks, removes worktrees) |
+| `ctrl+a T r` | review a PR (task's reviewer agent) |
+| `ctrl+a T x` | close the task (checks, removes worktrees and tab) |
 | `ctrl+a p` | **panes** |
 | `ctrl+a p v` | split right |
 | `ctrl+a p s` | split down |
@@ -251,7 +255,7 @@ AeroSpace keeps only `alt-h/j/k/l` (window focus); its workspaces, modes and inf
 | `prefix w` / `prefix g` | Workspace picker / goto |
 | `prefix shift+n` | New workspace |
 | `prefix a` / `prefix shift+a` | Next / previous agent (sidebar is sorted by attention: blocked first) |
-| `alt+1..9` | Switch to herdr workspace N (= task N) |
+| `alt+1..9` | Switch to herdr workspace N (= epic N) |
 | `prefix shift+g` / `prefix ctrl+o` / `prefix ctrl+x` | New / open / remove git worktree (as a workspace) |
 | `prefix o` | Jump to the agent from the last notification |
 | `prefix b` | Toggle sidebar |
@@ -331,21 +335,53 @@ the bootloader's BLE receive queue has 8 slots. The cable is needed once, to ins
 
 ## Tasks
 
-A task (ticket) is the unit of navigation; a project (repository) is only a layout recipe.
+Work is organized as **Epic → Task → role agents**, so each conversation stays about one thing and its
+knowledge lives in files instead of a long chat that keeps getting compacted.
 
-- **Folder:** `$TASK_ROOT/<ticket>-<slug>/` holds `TASK.md` (an Obsidian note when `TASK_ROOT` lives in a vault, and agent context: frontmatter, Context, Repositories, Decisions, Log), a `CLAUDE.md` that imports it, and one git worktree per repository on `feature/<ticket>/<slug>` (variants such as `-develop` get their own folder). A repository whose main clone is already on the task branch is linked instead.
-- **herdr workspace** `<ticket> · <slug>`: an `agente` tab at the task root (sees every repository) plus one tab per repository with its layout. The layout comes from `~/.config/task/layouts/<repo>.sh` or the default, which leaves the run command typed (not executed) so open tasks don't fight over ports.
+- **Epic:** `$TASK_ROOT/_epics/<id>/EPIC.md` (goal, task list, shared decisions, log). Work epics come from
+  Azure Boards: `task` walks the work item's parents (read-only `az boards`) up to the Epic. Personal epics are
+  GitHub issues labeled `epic`, and their tasks are sub-issues.
+- **Task:** `$TASK_ROOT/<ticket>-<slug>/` holds `TASK.md` (Context, Repositories, Decisions, Next step, Log;
+  `epic:`, `parent:` and one `session_<role>` per agent in the front matter), a `CLAUDE.md` that imports it,
+  `.claude/settings.json` with the SessionStart hook, and one git worktree per repository on
+  `<prefix>/<ticket>/<slug>`.
+- **Spaces:** work (`TASK_ROOT`, Azure, `feature/`) and personal (`TASK_PERSONAL_ROOT` under
+  `~/Documents/projects`, GitHub, `feat/`). The folders' `.envrc` pick the gh and Claude accounts, so agents
+  only need the right working folder.
+- **herdr:** one workspace per epic, `<SHORT> · <title>`: a `control` tab with the **controller** agent
+  (plans, hands out, follows up; doesn't edit code) and one tab per task with its **role agents**:
+  implementer (left), tester (right, on demand), reviewer (on demand). No repository tabs: open one when needed.
+- **Sessions that stay:** every agent has one Claude session for good. The first start uses
+  `--session-id <uuid>` (stored in TASK.md / EPIC.md), later ones `--resume <uuid>`, always in the task (or
+  epic) folder, with `--append-system-prompt-file task/roles/<role>.md`. Closing a pane or the tab loses
+  nothing: `task agent` brings the same conversation back. If an agent was `/clear`ed, its new session is
+  adopted.
+- **Controller → roles:** the controller runs `task agent <id> <role>` (starts or finds the agent, prints its
+  name) and `herdr agent prompt <name> "…" --wait`, then reads TASK.md. No subagents for task work.
+- **EPIC.md in every task agent:** a CLAUDE.md import from outside the folder makes Claude ask about external
+  imports in every new folder, so the SessionStart hook adds EPIC.md instead (on start, resume and clear), and
+  after a compaction it adds the current TASK.md too.
 
 | Command | What it does |
 | --- | --- |
-| `task new <ticket\|-> "<title>" --repo R [--repo R2] [--base B] [--variant V]` | Folder, worktrees + branches, `.env*` copied, `TASK.md`, workspace |
-| `task open <id>` / `task list [--all]` | Focus or build the workspace / list tasks with their herdr state |
-| `task add-repo <id> <repo> [--variant V \| --branch B]` | One more worktree; the tab appears at once if the workspace is open |
-| `task review <owner/repo> <pr> [--review]` | Task of a PR (ticket from the branch), creating it if needed; `--review` opens Claude on `/code-review` |
+| `task new <ticket\|-> "<title>" --repo R [--repo R2] [--epic E\|gh:owner/repo#n] [--personal] [--base B] [--variant V]` | Folder, worktrees + branches, `.env*` copied, `TASK.md`; links the epic (Azure parents, or a new sub-issue) and opens the task tab |
+| `task open <id>` / `task list [--all] [--json]` | Task tab in its epic workspace + implementer / tasks with epic and live role states |
+| `task agent <id> [implementer\|tester\|reviewer] [--focus]` / `task agent <epic> controller` | Starts or finds a role agent (same session every time) and prints its herdr name |
+| `task epic list\|open <epic>\|pick` | Epics / epic workspace with its tabs and the controller |
+| `task epic sync [--all\|ids]` | Links tasks to their epics (Azure / GitHub), refreshes upstream state and the EPIC.md task lists |
+| `task epic new --github owner/repo "title" [--short S]` | Personal epic: issue labeled `epic` (issues must be enabled on the repository) |
+| `task add-repo <id> <repo> [--variant V \| --branch B]` | One more worktree |
+| `task review <owner/repo> <pr> [--review]` | Task of a PR (ticket from the branch), creating it if needed; `--review` hands `/code-review` to the task's reviewer |
 | `task new-from-issue <owner/repo> <issue>` | Task from an issue (title via `gh`) |
 | `task capture [text]` | Line in the current task's log, else the Inbox |
-| `task close <id>` | Refuses with pending changes; shows merge state; asks for the id; removes the worktrees (branches stay) and closes the workspace; `TASK.md` stays with `status: encerrada` |
+| `task handoff <id> <pane\|agent>` | Asks an existing conversation to write what it knows about the task into TASK.md (moving old sessions over) |
+| `task stats [--days N] [--json] [--save]` | Token use per session: average/peak context per call, compactions, subagents' share, sessions inside task folders; `--save` keeps the numbers in `_stats/` |
+| `task close <id>` | Refuses with pending changes; shows merge state; asks for the id; removes the worktrees (branches stay) and the task tab; `TASK.md` stays with `status: closed` |
 | `task migrate [--apply] [--drop-links]` | One-off: moves loose sibling worktrees into task folders, leaving compatibility links at the old paths |
+
+Test: `task/tests/e2e.sh` (inside herdr) runs everything against an isolated herdr session with fake `az`/`gh`
+and real Claude agents (one Haiku prompt and one `/compact`), and checks sessions, resume, the hook and the
+layout.
 
 gh-dash keys: `T` open the PR's task, `I` review it with Claude, `V` PR panel, `N` (issue) new task.
 

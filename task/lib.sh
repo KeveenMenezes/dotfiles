@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Functions shared by `task` and the layout recipes (task/layouts/*.sh).
+# Functions shared by `task` and task/epic.sh.
 # Talks to herdr only through its CLI (JSON); no company-specific rules here.
 
 TASK_HERDR="${HERDR_BIN_PATH:-herdr}"
@@ -33,21 +33,7 @@ pane_split() { # pane right|down cwd [ratio] -> new pane id
     hj "${args[@]}" | jq -r '.result.pane.pane_id'
 }
 
-pane_run() { hj pane run "$1" "$2" >/dev/null; }     # runs it (text + Enter)
-pane_type() { hj pane send-text "$1" "$2" >/dev/null; } # only types it, you decide when to run
 pane_label() { hj pane rename "$1" "$2" >/dev/null; }
-
-agent_start() { # pane name [agent args...]
-    local pane=$1 name=$2
-    shift 2
-    local kind="${TASK_AGENT_KIND:-claude}" n=$name i=2
-    while hj agent get "$n" | jq -e '.result' >/dev/null 2>&1; do n="$name-$i"; i=$((i + 1)); done
-    if (($#)); then
-        hj agent start "$n" --kind "$kind" --pane "$pane" --timeout 60000 -- "$@" >/dev/null
-    else
-        hj agent start "$n" --kind "$kind" --pane "$pane" --timeout 60000 >/dev/null
-    fi
-}
 
 # ── GitHub ───────────────────────────────────────────────────────────────────
 gh_use_account_for() { # owner/repo: if the active gh account cannot see the repo, exports GH_TOKEN from another logged-in one

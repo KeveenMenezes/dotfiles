@@ -134,14 +134,39 @@ native = "previous_tab"
 desc = "next tab"
 native = "next_tab"
 
-# ── tasks (bin/task: one folder + workspace per task) ─────────────────────────
-# The "current task" is the focused pane's: by folder, workspace name or ticket (task-current.sh).
+# ── tasks (bin/task: Epic → Task → role agents) ───────────────────────────────
+# One workspace per epic: a "control" tab (controller agent) and one tab per task with its role agents.
+# The "current task" is the focused pane's: by folder or tab name (task-current.sh).
 [T]
 desc = "tasks"
 
 [T.t]
-desc = "task picker (ctrl-n new)"
+desc = "task picker, grouped by epic (ctrl-n new)"
 bind = "prefix+ctrl+t"
+
+[T.E]
+desc = "epics: open one (workspace + controller)"
+tool = 'task epic pick || read -rp "enter to close " _'
+width = "80%"
+height = "70%"
+
+[T.s]
+desc = "sync epics (Azure / GitHub) and EPIC.md task lists"
+tool = 'task epic sync --all; read -rp "enter to close " _'
+width = "80%"
+height = "60%"
+
+[T.p]
+desc = "role agent for this task (tester, reviewer…)"
+tool = 'if id=$("$WK_DIR/task-current.sh") && r=$(printf "implementer\ntester\nreviewer\n" | fzf --layout=reverse --prompt "role for $id › "); then task agent "$id" "$r" --focus; else read -rp "enter to close " _; fi'
+width = "60%"
+height = "40%"
+
+[T.C]
+desc = "the epic's controller"
+tool = 'if e=$("$WK_DIR/task-current.sh" epic); then task agent "$e" controller --focus; else read -rp "enter to close " _; fi'
+width = "60%"
+height = "40%"
 
 [T.n]
 desc = "new task (ticket, title, repos)"
@@ -159,7 +184,7 @@ tool = 'if id=$("$WK_DIR/task-current.sh"); then exec nvim "$(task path "$id")/T
 
 [T.a]
 desc = "add a repository to the task"
-tool = 'if id=$("$WK_DIR/task-current.sh") && r=$("$WK_DIR/task-current.sh" repos | fzf --layout=reverse --prompt "repository for $id › "); then task add-repo "$id" "$r"; fi; read -rp "enter to close " _'
+tool = 'if id=$("$WK_DIR/task-current.sh") && r=$("$WK_DIR/task-current.sh" repos "$id" | fzf --layout=reverse --prompt "repository for $id › "); then task add-repo "$id" "$r"; fi; read -rp "enter to close " _'
 width = "80%"
 height = "70%"
 
@@ -172,7 +197,7 @@ width = "80%"
 height = "70%"
 
 [T.r]
-desc = "review a PR with Claude"
+desc = "review a PR (task's reviewer agent)"
 prompt = "PR (owner/repo number):"
 pattern = '[\w.-]+/[\w.-]+ +\d+'
 tool = 'set -f; task review $WK_INPUT --review || read -rp "enter to close " _'
@@ -180,7 +205,7 @@ width = "80%"
 height = "60%"
 
 [T.x]
-desc = "close the task (checks, removes worktrees)"
+desc = "close the task (checks, removes worktrees and tab)"
 tool = 'if id=$("$WK_DIR/task-current.sh"); then task close "$id"; fi; read -rp "enter to close " _'
 width = "80%"
 height = "70%"

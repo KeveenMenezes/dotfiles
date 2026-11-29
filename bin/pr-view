@@ -49,8 +49,8 @@ preview() { # kind key
     act)
         case $key in
         web) echo "Opens the PR in the browser." ;;
-        task) echo "Opens (or creates) the PR's task with the branch worktree and focuses the workspace in herdr." ;;
-        review) echo "Opens the task and a new tab with Claude running /code-review on this PR." ;;
+        task) echo "Opens (or creates) the PR's task with the branch worktree: its tab in the epic workspace." ;;
+        review) echo "Opens the task and hands /code-review of this PR to the task's reviewer agent." ;;
         esac
         ;;
     esac

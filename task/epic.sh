@@ -1,0 +1,601 @@
+# shellcheck shell=bash
+# Epics, spaces and role agents for bin/task (sourced after task/lib.sh and the config).
+#
+# Model: Epic → Task → roles. An epic is a folder TASK_ROOT/_epics/<id>/ with EPIC.md; a task folder's
+# TASK.md points to it (`epic:`). Each epic is one herdr workspace: a "control" tab with the controller agent
+# and one tab per task, where the role agents (implementer, tester, reviewer) live. Every role keeps one
+# Claude session for good: its id is in the front matter (`session_<role>`), and the agent is started with
+# `--session-id` the first time and `--resume` afterwards, in the task (or epic) folder.
+#
+# Spaces: "work" (TASK_ROOT, TASK_REPOS_DIR; epics from Azure Boards) and "personal" (TASK_PERSONAL_ROOT,
+# TASK_PERSONAL_REPOS_DIR; epics are GitHub issues with sub-issues). Which Claude account and gh account
+# apply comes from direnv in those folders, so agents only need the right working folder.
+
+TASK_ROLES=(implementer tester reviewer)
+TEMPLATES="$DOT/task/templates"
+ROLES_DIR="$DOT/task/roles"
+SESSION_HOOK="$DOT/task/hooks/session-start.sh"
+
+WORK_ROOT=$TASK_ROOT
+WORK_REPOS=$TASK_REPOS_DIR
+WORK_BRANCH_PREFIX=$TASK_BRANCH_PREFIX
+TASK_SPACE=work
+
+use_space() { # work|personal
+    case $1 in
+    personal)
+        [[ -n ${TASK_PERSONAL_ROOT:-} ]] || die "configure TASK_PERSONAL_ROOT in $CONFIG"
+        TASK_ROOT=$TASK_PERSONAL_ROOT TASK_REPOS_DIR=${TASK_PERSONAL_REPOS_DIR:-$HOME} TASK_SPACE=personal
+        TASK_BRANCH_PREFIX=${TASK_PERSONAL_BRANCH_PREFIX:-feat}
+        ;;
+    *) TASK_ROOT=$WORK_ROOT TASK_REPOS_DIR=$WORK_REPOS TASK_SPACE=work TASK_BRANCH_PREFIX=$WORK_BRANCH_PREFIX ;;
+    esac
+}
+
+all_spaces() { echo work; [[ -n ${TASK_PERSONAL_ROOT:-} ]] && echo personal; return 0; }
+space_root() { if [[ $1 == personal ]]; then echo "$TASK_PERSONAL_ROOT"; else echo "$WORK_ROOT"; fi; }
+
+space_of_id() { # task id -> space that has it
+    local s
+    for s in $(all_spaces); do [[ -f $(space_root "$s")/$1/TASK.md ]] && { echo "$s"; return; }; done
+}
+
+space_of_path() { # path -> space whose task root or repositories folder holds it (default work)
+    if [[ -n ${TASK_PERSONAL_ROOT:-} && ($1 == "$TASK_PERSONAL_ROOT"* || $1 == "${TASK_PERSONAL_REPOS_DIR:-/nonexistent}"*) ]]; then
+        echo personal
+    else
+        echo work
+    fi
+}
+
+# ── templates / small helpers ────────────────────────────────────────────────
+render() { # template KEY=VALUE... -> stdout, replacing {{KEY}}
+    local t=$1
+    shift
+    perl -e 'my $t = do { local $/; open my $f, "<", shift or die "$!"; <$f> };
+             for (@ARGV) { my ($k, $v) = split /=/, $_, 2; $t =~ s/\{\{\Q$k\E\}\}/$v/g }
+             print $t' "$t" "$@"
+}
+
+short_slug() { # text -> slug of at most 28 chars, cut at a word boundary
+    local x
+    x=$(slugify "$1")
+    ((${#x} <= 28)) && { echo "$x"; return; }
+    x=${x:0:29}
+    echo "${x%-*}"
+}
+
+new_uuid() { uuidgen | tr '[:upper:]' '[:lower:]'; }
+
+session_exists() { # uuid -> 0 if a Claude transcript with that id exists (sessions with no message are not saved)
+    local d
+    for d in ${TASK_CLAUDE_DIRS:-$HOME/.claude $HOME/.claude-wiipo}; do
+        compgen -G "$d/projects/*/$1.jsonl" >/dev/null && return 0
+    done
+    return 1
+}
+
+role_short() { case $1 in implementer) echo impl ;; tester) echo test ;; reviewer) echo rev ;; controller) echo ctl ;; *) return 1 ;; esac; }
+
+role_of() { # alias -> role
+    case $1 in
+    impl | implementer) echo implementer ;;
+    test | tester) echo tester ;;
+    rev | review | reviewer) echo reviewer ;;
+    ctl | controller) echo controller ;;
+    *) die "unknown role: $1 (implementer, tester, reviewer)" ;;
+    esac
+}
+
+section_first_line() { # file heading -> first non-empty line under "## heading"
+    awk -v h="## $2" '$0 == h {f=1; next} f && /^## / {exit} f && NF {print; exit}' "$1"
+}
+
+write_claude_settings() { # dir: SessionStart(compact) hook that re-injects TASK.md / EPIC.md after a compaction
+    mkdir -p "$1/.claude"
+    render "$TEMPLATES/settings.json" "HOOK=$SESSION_HOOK" >"$1/.claude/settings.json"
+}
+
+# ── epics ────────────────────────────────────────────────────────────────────
+epics_dir() { echo "$TASK_ROOT/_epics"; }
+epic_dir() { echo "$TASK_ROOT/_epics/$1"; }
+
+epic_find_by_ref() { # ref -> epic id in the current space
+    local md
+    for md in "$(epics_dir)"/*/EPIC.md; do
+        [[ -f $md ]] || continue
+        [[ $(fm_get "$md" ref) == "$1" ]] && { basename "$(dirname "$md")"; return; }
+    done
+}
+
+space_of_epic() { # epic id -> space
+    local s
+    for s in $(all_spaces); do [[ -f $(space_root "$s")/_epics/$1/EPIC.md ]] && { echo "$s"; return; }; done
+}
+
+require_epic() { # epic id (or ref) -> switches space and sets EPIC (no subshell: the space must stick)
+    local s e=$1 x
+    s=$(space_of_epic "$e")
+    if [[ -z $s ]]; then
+        for x in $(all_spaces); do
+            use_space "$x"
+            e=$(epic_find_by_ref "$1")
+            [[ -n $e ]] && { s=$x; break; }
+        done
+    fi
+    [[ -n $s ]] || die "epic not found: $1 (task epic list)"
+    use_space "$s"
+    EPIC=$e
+}
+
+split_title() { # "[RC16] Taxas e Tarifas" -> "RC16<TAB>Taxas e Tarifas"
+    if [[ $1 =~ ^\[([^]]+)\][[:space:]]*(.*)$ ]]; then
+        printf '%s\t%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+    else
+        printf '%s\t%s\n' "${1%% *}" "$1"
+    fi
+}
+
+epic_label() { # epic id -> herdr workspace label "SHORT · title"
+    local md
+    md="$(epic_dir "$1")/EPIC.md"
+    printf '%s · %s' "$(fm_get "$md" short)" "$(fm_get "$md" title)"
+}
+
+epic_create() { # id source ref short title -> creates the folder if missing
+    local id=$1 d
+    d=$(epic_dir "$id")
+    mkdir -p "$d"
+    if [[ ! -f $d/EPIC.md ]]; then
+        render "$TEMPLATES/EPIC.md" "SOURCE=$2" "REF=$3" "SHORT=$4" "TITLE=${5//\"/\'}" \
+            "DATE=$(date +%F)" "NOW=$(date '+%F %H:%M')" >"$d/EPIC.md"
+        info "epic created: $id ($4 · $5)"
+    fi
+    render "$TEMPLATES/CLAUDE-epic.md" "LABEL=$4 · $5" >"$d/CLAUDE.md"
+    write_claude_settings "$d"
+}
+
+loose_epic() { # the epic of tasks with no epic upstream
+    epic_create 0-loose local - Loose "Tasks without an epic" >/dev/null 2>&1
+    echo 0-loose
+}
+
+epic_tasks() { # epic id -> active task ids in it (current space)
+    local md
+    for md in "$TASK_ROOT"/*/TASK.md; do
+        [[ -f $md ]] || continue
+        [[ $(fm_get "$md" epic) == "$1" ]] || continue
+        case $(fm_get "$md" status) in active | ativa) basename "$(dirname "$md")" ;; esac
+    done
+}
+
+t_title() { local x; x=$(fm_get "$1" upstream_title); [[ -n $x ]] || x=$(fm_get "$1" title); echo "$x"; }
+
+refresh_epic_block() { # epic id: rewrites the "Tasks" block of EPIC.md from the TASK.md files
+    local e=$1 md list id t next st ext
+    md="$(epic_dir "$e")/EPIC.md"
+    [[ -f $md ]] || return 0
+    list=$(mktemp)
+    for t in "$TASK_ROOT"/*/TASK.md; do
+        [[ -f $t ]] || continue
+        [[ $(fm_get "$t" epic) == "$e" ]] || continue
+        id=$(basename "$(dirname "$t")")
+        st=$(fm_get "$t" status)
+        [[ $st == ativa ]] && st=active
+        [[ $st == encerrada ]] && st=closed
+        ext=$(fm_get "$t" upstream_state)
+        next=$(section_first_line "$t" "Next step" | cut -c1-110)
+        printf -- '- `%s` %s%s — %s%s\n' "$id" "$st" "${ext:+ (${ext})}" "$(t_title "$t")" "${next:+ — next: $next}" >>"$list"
+    done
+    awk -v lf="$list" '
+        /<!-- tasks:start -->/ {print; while ((getline l < lf) > 0) print l; skip=1; next}
+        /<!-- tasks:end -->/ {skip=0}
+        !skip {print}' "$md" >"$md.tmp" && cat "$md.tmp" >"$md"
+    rm -f "$md.tmp" "$list"
+}
+
+# ── Azure Boards (work space; read-only) ─────────────────────────────────────
+AZ_CACHE=""
+az_cache_init() { [[ -n $AZ_CACHE ]] || { AZ_CACHE=$(mktemp -d); trap 'rm -rf "$AZ_CACHE"' EXIT; }; }
+az_item() { # id -> work item JSON (cached for this run; call az_cache_init in the main shell first)
+    az_cache_init
+    local f="$AZ_CACHE/$1.json"
+    if [[ ! -s $f ]]; then
+        "${TASK_AZ:-az}" boards work-item show --id "$1" --expand relations -o json >"$f" 2>/dev/null || { rm -f "$f"; return 1; }
+    fi
+    cat "$f"
+}
+
+az_line() { # id -> "type<TAB>title<TAB>state<TAB>parent id"
+    az_item "$1" | jq -r '[.fields["System.WorkItemType"], .fields["System.Title"], .fields["System.State"],
+        ([.relations[]? | select(.rel == "System.LinkTypes.Hierarchy-Reverse") | .url | split("/")[-1]][0] // "")] | @tsv'
+}
+
+az_link_task() { # task id: finds the Azure epic above the task's ticket and links both
+    local id=$1 md ticket cur type title state parent plabel="" e="" eid short etitle hops=0
+    md="$(task_dir "$id")/TASK.md"
+    ticket=$(fm_get "$md" ticket)
+    [[ $ticket =~ ^[0-9]+$ ]] || return 1
+    IFS=$'\t' read -r type title state parent < <(az_line "$ticket") || { warn "$id: work item $ticket not readable in Azure"; return 1; }
+    fm_set "$md" upstream_state "$state"
+    fm_set "$md" upstream_title "\"${title//\"/\'}\""
+    cur=$parent
+    while [[ -n $cur ]] && ((hops < 8)); do
+        IFS=$'\t' read -r type title state parent < <(az_line "$cur") || break
+        [[ -z $plabel ]] && plabel="$cur $type · $title"
+        if [[ $type == Epic ]]; then e=$cur; break; fi
+        cur=$parent
+        hops=$((hops + 1))
+    done
+    [[ -n $plabel ]] && fm_set "$md" parent "\"${plabel//\"/\'}\""
+    if [[ -z $e ]]; then
+        eid=$(loose_epic)
+    else
+        eid=$(epic_find_by_ref "$e")
+        if [[ -z $eid ]]; then
+            IFS=$'\t' read -r short etitle < <(split_title "$title")
+            eid="$e-$(short_slug "$etitle")"
+            epic_create "$eid" azure "$e" "$short" "$etitle"
+        fi
+    fi
+    fm_set "$md" epic "$eid"
+    echo "$eid"
+}
+
+# ── GitHub (personal space) ──────────────────────────────────────────────────
+gh_personal() { # gh with the personal account (direnv of the personal repositories folder)
+    if [[ ${TASK_DIRENV:-1} == 1 ]] && command -v direnv >/dev/null; then
+        (cd "${TASK_PERSONAL_REPOS_DIR:-$HOME}" && direnv exec . "${TASK_GH:-gh}" "$@")
+    else
+        "${TASK_GH:-gh}" "$@"
+    fi
+}
+
+gh_require_issues() { # owner/repo: issues must be enabled (changing that is the user's call)
+    [[ $(gh_personal api "repos/$1" --jq .has_issues 2>/dev/null) == true ]] ||
+        die "$1 has issues disabled; enable them (gh repo edit $1 --enable-issues) and run again"
+}
+
+gh_issue_create() { # owner/repo title [label] -> number
+    local args=(issue create --repo "$1" --title "$2" --body "Tracked with \`task\`.")
+    [[ -n ${3:-} ]] && args+=(--label "$3")
+    gh_personal "${args[@]}" | sed -nE 's#.*/issues/([0-9]+)$#\1#p'
+}
+
+gh_add_sub_issue() { # owner/repo parent-number child-owner/repo child-number
+    local child_id
+    child_id=$(gh_personal api "repos/$3/issues/$4" --jq .id) || die "issue not found: $3#$4"
+    gh_personal api -X POST "repos/$1/issues/$2/sub_issues" -F "sub_issue_id=$child_id" >/dev/null
+}
+
+gh_sync_epic() { # epic id: copies the sub-issues' state into the tasks (upstream_state)
+    local e=$1 ref repo n t ticket st key
+    ref=$(fm_get "$(epic_dir "$e")/EPIC.md" ref)
+    repo=${ref%#*}
+    n=${ref##*#}
+    declare -A states=()
+    while IFS=$'\t' read -r key st; do states[$key]=$st; done < <(
+        gh_personal api "repos/$repo/issues/$n/sub_issues" --paginate \
+            --jq '.[] | [(.repository_url | split("/") | .[-2:] | join("/")) + "#" + (.number | tostring), .state] | @tsv' 2>/dev/null)
+    for t in "$TASK_ROOT"/*/TASK.md; do
+        [[ -f $t && $(fm_get "$t" epic) == "$e" ]] || continue
+        ticket=$(fm_get "$t" ticket)
+        [[ -n ${states[$ticket]:-} ]] && fm_set "$t" upstream_state "${states[$ticket]}"
+    done
+}
+
+# ── herdr: epic workspace, task tabs, role agents ────────────────────────────
+tab_find() { # ws label -> tab id
+    hj tab list --workspace "$1" | jq -r --arg l "$2" '.result.tabs[] | select(.label == $l) | .tab_id' | head -1
+}
+
+tab_pane_labeled() { # tab label -> pane id
+    hj pane list --workspace "${1%%:*}" | jq -r --arg t "$1" --arg l "$2" \
+        '.result.panes[] | select(.tab_id == $t and .label == $l) | .pane_id' | head -1
+}
+
+tab_root_pane() { # tab -> first pane
+    hj pane list --workspace "${1%%:*}" | jq -r --arg t "$1" '[.result.panes[] | select(.tab_id == $t)][0].pane_id // empty'
+}
+
+epic_workspace() { # epic id -> workspace id (creates it with the "control" tab)
+    local e=$1 label ws tab pane
+    label=$(epic_label "$e")
+    ws=$(ws_find "$label")
+    if [[ -z $ws ]]; then
+        read -r ws tab pane < <(ws_create "$(epic_dir "$e")" "$label")
+        [[ -n $ws && $ws != null ]] || die "herdr did not create the workspace (is the server running?)"
+        hj tab rename "$tab" control >/dev/null
+        pane_label "$pane" controller
+        info "workspace: $label"
+    fi
+    echo "$ws"
+}
+
+task_tab() { # task id -> "ws tab" (epic workspace + the task's tab, created if missing)
+    local id=$1 md e ws label tab pane
+    md="$(task_dir "$id")/TASK.md"
+    e=$(fm_get "$md" epic)
+    [[ -n $e && -f $(epic_dir "$e")/EPIC.md ]] || { e=$(loose_epic); fm_set "$md" epic "$e"; }
+    ws=$(epic_workspace "$e")
+    label=$(task_label "$id")
+    tab=$(tab_find "$ws" "$label")
+    if [[ -z $tab ]]; then
+        read -r tab pane < <(tab_create "$ws" "$(task_dir "$id")" "$label")
+        pane_label "$pane" implementer
+    fi
+    echo "$ws $tab"
+}
+
+agent_name_for() { # kind(task|epic) id role -> herdr agent name ([a-z][a-z0-9_-]{0,31})
+    local key md
+    if [[ $1 == epic ]]; then
+        key=$(fm_get "$(epic_dir "$2")/EPIC.md" ref)
+        [[ $key == - || -z $key ]] && key=$2
+        printf 'e%s-ctl' "$(slugify "$key" | cut -c1-24)"
+    else
+        md="$(task_dir "$2")/TASK.md"
+        key=$(fm_get "$md" ticket)
+        key=${key##*/} # owner/repo#12 -> repo#12
+        [[ -n $key ]] || key=$2
+        printf 't%s-%s' "$(slugify "$key" | cut -c1-24)" "$(role_short "$3")"
+    fi
+}
+
+agent_of_session() { # uuid -> "pane name" of the live agent running that Claude session
+    hj agent list | jq -r --arg s "$1" '.result.agents[] | select(.agent_session.value == $s) | "\(.pane_id) \(.name // "")"' | head -1
+}
+
+role_pane() { # tab role -> pane for the role (existing, labeled, or a new split)
+    local tab=$1 role=$2 p base
+    p=$(tab_pane_labeled "$tab" "$role")
+    [[ -n $p ]] && { echo "$p"; return; }
+    case $role in
+    implementer | controller)
+        # the tab's first pane, unless it already belongs to another role (e.g. the implementer pane was closed)
+        p=$(tab_root_pane "$tab")
+        if [[ -n $(hj pane get "$p" | jq -r '.result.pane.label // empty') ]]; then
+            p=$(pane_split "$p" right "$PANE_CWD" 0.55)
+            hj pane swap --source-pane "$p" --target-pane "$(tab_root_pane "$tab")" >/dev/null || true
+        fi
+        ;;
+    tester)
+        base=$(tab_pane_labeled "$tab" implementer)
+        p=$(pane_split "${base:-$(tab_root_pane "$tab")}" right "$PANE_CWD" 0.45)
+        ;;
+    reviewer)
+        base=$(tab_pane_labeled "$tab" tester)
+        if [[ -n $base ]]; then p=$(pane_split "$base" down "$PANE_CWD"); else p=$(pane_split "$(tab_root_pane "$tab")" right "$PANE_CWD" 0.45); fi
+        ;;
+    esac
+    pane_label "$p" "$role"
+    echo "$p"
+}
+
+role_up() { # kind(task|epic) id role [--focus] -> prints the herdr agent name once it is ready
+    local kind=$1 id=$2 role=$3 focus=${4:-} md dir ws tab name uuid live="" pane="" model model_var label args=() out
+    if [[ $kind == epic ]]; then
+        dir=$(epic_dir "$id")
+        md="$dir/EPIC.md"
+        ws=$(epic_workspace "$id")
+        tab=$(tab_find "$ws" control)
+        [[ -n $tab ]] || read -r tab _ < <(tab_create "$ws" "$dir" control)
+    else
+        dir=$(task_dir "$id")
+        md="$dir/TASK.md"
+        read -r ws tab < <(task_tab "$id")
+    fi
+    name=$(agent_name_for "$kind" "$id" "$role")
+    uuid=$(fm_get "$md" "session_$role")
+    if [[ -n $uuid ]]; then
+        read -r pane live < <(agent_of_session "$uuid") || true
+        if [[ -n $pane ]]; then
+            [[ $live == "$name" ]] || hj agent rename "$pane" "$name" >/dev/null
+            [[ $focus == --focus ]] && { hj workspace focus "$ws" >/dev/null; hj tab focus "$tab" >/dev/null; hj agent focus "$pane" >/dev/null || true; }
+            echo "$name"
+            return 0
+        fi
+    fi
+    # the name may be held by an agent whose session changed (/clear): adopt its new session
+    out=$(hj agent get "$name" | jq -r '.result.agent | "\(.pane_id) \(.agent_session.value // "")"' 2>/dev/null || true)
+    if [[ -n $out && $out != "null "* ]]; then
+        read -r pane live <<<"$out"
+        [[ -n $live ]] && fm_set "$md" "session_$role" "$live"
+        echo "$name"
+        return 0
+    fi
+    [[ -n $uuid ]] || { uuid=$(new_uuid); fm_set "$md" "session_$role" "$uuid"; }
+    PANE_CWD=$dir
+    pane=$(role_pane "$tab" "$role")
+    [[ -n $pane && $pane != null ]] || die "could not get a pane for $role in $tab"
+    if [[ $kind == epic ]]; then label=$(epic_label "$id"); else label=$(task_label "$id"); fi
+    args=(--append-system-prompt-file "$ROLES_DIR/$role.md" -n "$label · $role")
+    model_var="TASK_MODEL_$role"
+    model=${!model_var:-}
+    [[ -n $model ]] && args+=(--model "$model")
+    if session_exists "$uuid"; then
+        args+=(--resume "$uuid")
+        info "$name: resuming session $uuid" >&2
+    else
+        args+=(--session-id "$uuid")
+        info "$name: new session $uuid" >&2
+    fi
+    [[ $focus == --focus ]] && { hj workspace focus "$ws" >/dev/null; hj tab focus "$tab" >/dev/null; }
+    # a pane that was just created is still loading its shell (direnv, prompt): retry while herdr says so
+    local tries=0
+    while ! out=$("$TASK_HERDR" agent start "$name" --kind "${TASK_AGENT_KIND:-claude}" --pane "$pane" --timeout 60000 -- "${args[@]}" 2>&1) &&
+        grep -q 'not an available shell' <<<"$out" && ((tries++ < 40)); do
+        sleep 0.25
+    done
+    if ! jq -e '.result.agent' <<<"$out" >/dev/null 2>&1; then
+        if grep -q agent_not_ready <<<"$out"; then
+            warn "$name is waiting in pane $pane (first time in this folder tree: accept the trust prompt once)"
+            echo "$name"
+            return 0
+        fi
+        die "could not start $name: $(jq -r '.error.message // empty' <<<"$out" 2>/dev/null || echo "$out")"
+    fi
+    echo "$name"
+}
+
+# ── commands ─────────────────────────────────────────────────────────────────
+cmd_agent() { # task-id|epic-id role [--focus]
+    local id=${1:?usage: task agent <task-id|epic-id> [role] [--focus]} role=${2:-implementer} focus=${3:-}
+    [[ $role == --focus ]] && { focus=--focus; role=implementer; }
+    role=$(role_of "$role")
+    if [[ $role == controller ]]; then
+        require_epic "$id"
+        role_up epic "$EPIC" controller "$focus"
+    else
+        require_task "$id"
+        role_up task "$id" "$role" "$focus"
+    fi
+}
+
+cmd_epic() {
+    local sub=${1:-list}
+    shift || true
+    case $sub in
+    list | ls) epic_list "$@" ;;
+    open) epic_open "$@" ;;
+    sync) epic_sync "$@" ;;
+    new) epic_new "$@" ;;
+    pick) epic_pick ;;
+    __dir) require_epic "$1"; epic_dir "$EPIC" ;;
+    *) die "usage: task epic list|open|sync|new|pick" ;;
+    esac
+}
+
+epic_list() { # [--json]
+    local s md e rows=() ws_json
+    ws_json=$(hj workspace list || echo '{}')
+    for s in $(all_spaces); do
+        use_space "$s"
+        for md in "$(epics_dir)"/*/EPIC.md; do
+            [[ -f $md ]] || continue
+            e=$(basename "$(dirname "$md")")
+            rows+=("$(jq -n --arg id "$e" --arg space "$s" --arg label "$(epic_label "$e")" --arg ref "$(fm_get "$md" ref)" \
+                --arg source "$(fm_get "$md" source)" --arg n "$(epic_tasks "$e" | grep -c . || true)" --argjson ws "$ws_json" '
+                ($ws.result.workspaces // [] | map(select(.label == $label)) | first) as $w |
+                {id: $id, space: $space, label: $label, ref: $ref, source: $source, tasks: ($n | tonumber),
+                 workspace: ($w.workspace_id // null), agents: ($w.agent_status // null)}')")
+        done
+    done
+    if [[ ${1:-} == --json ]]; then
+        printf '%s\n' "${rows[@]}" | jq -s '.'
+    else
+        printf '%s\n' "${rows[@]}" | jq -r -s '.[] | [(if .workspace then "●" else "○" end), .id, .label, "\(.tasks) tasks", .source + ":" + .ref] | @tsv' |
+            column -t -s $'\t'
+    fi
+}
+
+epic_open() { # epic [--no-agent]
+    local e ws t name
+    require_epic "${1:?usage: task epic open <epic>}"
+    e=$EPIC
+    ws=$(epic_workspace "$e")
+    while read -r t; do [[ -n $t ]] && task_tab "$t" >/dev/null; done < <(epic_tasks "$e")
+    hj workspace focus "$ws" >/dev/null || true
+    hj tab focus "$(tab_find "$ws" control)" >/dev/null || true
+    if [[ ${2:-} != --no-agent ]]; then
+        name=$(role_up epic "$e" controller) && info "controller: $name"
+    fi
+}
+
+epic_sync() { # [--all | task-id...]: links tasks to their epics and refreshes the EPIC.md task lists
+    local ids=() s md id e epics=()
+    az_cache_init
+    if [[ ${1:-} == --all || $# -eq 0 ]]; then
+        for s in $(all_spaces); do
+            use_space "$s"
+            for md in "$TASK_ROOT"/*/TASK.md; do [[ -f $md ]] && ids+=("$s:$(basename "$(dirname "$md")")"); done
+        done
+    else
+        for id in "$@"; do ids+=("$(space_of_id "$id"):$id"); done
+    fi
+    for id in "${ids[@]}"; do
+        s=${id%%:*}
+        id=${id#*:}
+        [[ -n $s ]] || { warn "task not found: $id"; continue; }
+        use_space "$s"
+        md="$(task_dir "$id")/TASK.md"
+        upgrade_task_md "$id"
+        e=$(fm_get "$md" epic)
+        if [[ $s == work && $(fm_get "$md" ticket) =~ ^[0-9]+$ ]]; then
+            e=$(az_link_task "$id") || e=$(fm_get "$md" epic)
+        fi
+        if [[ -z $e ]]; then e=$(loose_epic); fm_set "$md" epic "$e"; fi
+        write_task_claude_md "$id"
+        epics+=("$s:$e")
+        info "$id → $e"
+    done
+    for e in $(printf '%s\n' "${epics[@]}" | sort -u); do
+        use_space "${e%%:*}"
+        e=${e#*:}
+        [[ $(fm_get "$(epic_dir "$e")/EPIC.md" source) == github ]] && gh_sync_epic "$e"
+        refresh_epic_block "$e"
+    done
+}
+
+epic_new() { # --github owner/repo "title" [--short S] | --local "title" [--short S]
+    local repo="" title="" short="" n id
+    while (($#)); do
+        case $1 in
+        --github) repo=$2; shift 2 ;;
+        --local) shift ;;
+        --short) short=$2; shift 2 ;;
+        *) title=$1; shift ;;
+        esac
+    done
+    [[ -n $title ]] || die 'usage: task epic new --github owner/repo "title" [--short S]'
+    if [[ -n $repo ]]; then
+        use_space personal
+        gh_require_issues "$repo"
+        gh_personal label create epic --repo "$repo" --color 29b8db --description "task epic" >/dev/null 2>&1 || true
+        n=$(gh_issue_create "$repo" "$title" epic)
+        [[ -n $n ]] || die "could not create the issue in $repo"
+        id="gh-$(slugify "${repo#*/}")-$n-$(short_slug "$title")"
+        epic_create "$id" github "$repo#$n" "${short:-${repo#*/}}" "$title"
+    else
+        id="$(date +%y%m%d)-$(short_slug "$title")"
+        epic_create "$id" local - "${short:-$(slugify "$title" | cut -c1-8)}" "$title"
+    fi
+    echo "$id"
+}
+
+epic_pick() {
+    local sel
+    sel=$(epic_list --json | jq -r '.[] | [.id, ((if .workspace then "●" else "○" end) + " " + .label + "  (\(.tasks) tasks)")] | @tsv' |
+        fzf --ansi --delimiter=$'\t' --with-nth=2 --layout=reverse --prompt 'epic › ' \
+            --preview "awk 'NR>1 && /^---/{f=1;next} f' \"\$($SELF epic __dir {1})/EPIC.md\" | bat -l md --style=plain --color=always --paging=never 2>/dev/null" \
+            --preview-window 'right,60%,border-left') || exit 0
+    epic_open "$(cut -f1 <<<"$sel")"
+}
+
+# TASK.md of older tasks: English headings, "Next step" section; CLAUDE.md regenerated with the epic import.
+upgrade_task_md() {
+    local md
+    md="$(task_dir "$1")/TASK.md"
+    perl -0pi -e 's/^## Contexto$/## Context/m; s/^## Repositórios$/## Repositories/m; s/^## Decisões$/## Decisions/m;
+                  s/^status: ativa$/status: active/m; s/^status: encerrada$/status: closed/m' "$md"
+    grep -q '^## Next step$' "$md" || perl -0pi -e 's/^## Log$/## Next step\n\n\n## Log/m' "$md"
+}
+
+write_task_claude_md() { # id
+    local d e elabel=none
+    d=$(task_dir "$1")
+    e=$(fm_get "$d/TASK.md" epic)
+    [[ -n $e && -f $(epic_dir "$e")/EPIC.md ]] && elabel=$(epic_label "$e")
+    render "$TEMPLATES/CLAUDE-task.md" "LABEL=$(task_label "$1")" "EPIC_LABEL=$elabel" >"$d/CLAUDE.md"
+    write_claude_settings "$d"
+}
+
+# One-off move of an existing conversation's knowledge into TASK.md, by that conversation itself.
+cmd_handoff() { # task-id agent-target (pane id or agent name)
+    local id=${1:?usage: task handoff <task-id> <pane|agent>} target=${2:?usage: task handoff <task-id> <pane|agent>} md
+    require_task "$id"
+    md="$(task_dir "$id")/TASK.md"
+    "$TASK_HERDR" agent prompt "$target" "This work is moving to a dedicated session for task $id. Update $md with what you know about this task only (other topics stay out): '## Context' (what and why, a few lines), '## Decisions' ('- YYYY-MM-DD decision — why'), '## Next step' (one paragraph: where it stands, what comes next, open questions), and add milestones to '## Log' ('- YYYY-MM-DD HH:MM text'). Keep the front matter and the Repositories block as they are. Reply only: done." --wait --timeout 600000 >/dev/null ||
+        die "the agent did not finish; check it with: herdr agent read $target"
+    info "TASK.md of $id updated by $target"
+}

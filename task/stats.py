@@ -1,0 +1,185 @@
+"""task stats — token use per Claude session, to check whether the epic/task model keeps contexts small.
+
+Reads the transcripts under <claude dir>/projects/*/*.jsonl (and their subagents/), modified in the last N
+days. Per main session: where it ran (epic, task or elsewhere), which role (from session_<role> in
+TASK.md / EPIC.md), calls, average and peak context per call, compactions and the subagents' share.
+
+Context per call = input + cache read + cache write tokens of one API response: what the model re-reads on
+every turn. Long sessions mixing topics show up as a high average and many compactions.
+
+Usage: task stats [--days N] [--json] [--save]   (env from bin/task: TASK_ROOTS, TASK_CLAUDE_DIRS)
+"""
+import argparse
+import glob
+import json
+import os
+import re
+import sys
+import time
+from datetime import date
+
+TARGETS = {"avg_ctx": 150_000, "compactions": 3, "in_task_share": 0.8, "controller_avg_ctx": 100_000}
+
+
+def front_matter(path):
+    fm = {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().split("\n")
+    except OSError:
+        return fm
+    if not lines or lines[0] != "---":
+        return fm
+    for line in lines[1:]:
+        if line == "---":
+            break
+        m = re.match(r"^([A-Za-z_]+):\s*(.*)$", line)
+        if m:
+            fm[m.group(1)] = m.group(2).strip().strip('"')
+    return fm
+
+
+def index_roles(roots):
+    """session uuid -> (kind, id, role); folder -> (kind, id)"""
+    by_session, by_dir = {}, {}
+    for root in roots:
+        for md in glob.glob(os.path.join(root, "*", "TASK.md")):
+            d = os.path.dirname(md)
+            tid = os.path.basename(d)
+            by_dir[d] = ("task", tid)
+            for k, v in front_matter(md).items():
+                if k.startswith("session_") and v:
+                    by_session[v] = ("task", tid, k[len("session_"):])
+        for md in glob.glob(os.path.join(root, "_epics", "*", "EPIC.md")):
+            d = os.path.dirname(md)
+            eid = os.path.basename(d)
+            by_dir[d] = ("epic", eid)
+            sid = front_matter(md).get("session_controller")
+            if sid:
+                by_session[sid] = ("epic", eid, "controller")
+    return by_session, by_dir
+
+
+def usage_of(path):
+    calls = ctx_sum = peak = compactions = 0
+    cwd = None
+    for line in open(path, encoding="utf-8", errors="ignore"):
+        try:
+            d = json.loads(line)
+        except ValueError:
+            continue
+        if cwd is None and isinstance(d.get("cwd"), str):
+            cwd = d["cwd"]
+        if d.get("isCompactSummary") or d.get("subtype") == "compact_boundary":
+            compactions += 1
+        m = d.get("message")
+        if isinstance(m, dict) and isinstance(m.get("usage"), dict):
+            u = m["usage"]
+            c = u.get("input_tokens", 0) + u.get("cache_read_input_tokens", 0) + u.get("cache_creation_input_tokens", 0)
+            calls += 1
+            ctx_sum += c
+            peak = max(peak, c)
+    return {"calls": calls, "ctx_sum": ctx_sum, "peak": peak, "compactions": compactions, "cwd": cwd}
+
+
+def place(cwd, by_dir):
+    if not cwd:
+        return ("other", "")
+    for d, (kind, ident) in by_dir.items():
+        if cwd == d or cwd.startswith(d + os.sep):
+            return (kind, ident)
+    return ("other", cwd.replace(os.path.expanduser("~"), "~"))
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="task stats")
+    ap.add_argument("--days", type=float, default=7)
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--save", action="store_true", help="write the summary to <first task root>/_stats/<date>.json")
+    a = ap.parse_args()
+
+    roots = [r for r in os.environ.get("TASK_ROOTS", "").split(":") if r]
+    claude_dirs = os.environ.get("TASK_CLAUDE_DIRS", "~/.claude ~/.claude-wiipo").split()
+    by_session, by_dir = index_roles(roots)
+    cutoff = time.time() - a.days * 86400
+
+    sessions, sub_ctx, seen = [], 0, set()
+    for cd in claude_dirs:
+        base = os.path.join(os.path.expanduser(cd), "projects")
+        for f in glob.glob(os.path.join(base, "*", "*.jsonl")):
+            real = os.path.realpath(f)
+            if real in seen or os.path.getmtime(f) < cutoff:
+                continue
+            seen.add(real)
+            sid = os.path.basename(f)[:-6]
+            u = usage_of(f)
+            if u["calls"] == 0:
+                continue
+            subs = 0
+            for sf in glob.glob(os.path.join(f[:-6], "subagents", "*.jsonl")):
+                subs += usage_of(sf)["ctx_sum"]
+            sub_ctx += subs
+            kind, ident = place(u["cwd"], by_dir)
+            role = by_session.get(sid, (None, None, ""))[2]
+            sessions.append({
+                "session": sid, "account": os.path.basename(os.path.expanduser(cd)), "where": kind, "id": ident,
+                "role": role, "calls": u["calls"], "avg_ctx": u["ctx_sum"] // u["calls"], "peak_ctx": u["peak"],
+                "compactions": u["compactions"], "ctx_total": u["ctx_sum"], "subagent_ctx": subs,
+            })
+
+    sessions.sort(key=lambda s: s["ctx_total"], reverse=True)
+    total = sum(s["ctx_total"] for s in sessions) or 1
+    calls = sum(s["calls"] for s in sessions) or 1
+    in_task = [s for s in sessions if s["where"] in ("task", "epic")]
+    ctl = [s for s in sessions if s["role"] == "controller"]
+    tasks_md = []
+    for root in roots:
+        for md in glob.glob(os.path.join(root, "*", "TASK.md")):
+            fm = front_matter(md)
+            if fm.get("status") in ("active", "ativa"):
+                txt = open(md, encoding="utf-8").read()
+                m = re.search(r"^## Next step\n(.*?)(?=^## |\Z)", txt, re.S | re.M)
+                tasks_md.append(bool(m and m.group(1).strip()))
+    summary = {
+        "date": date.today().isoformat(), "days": a.days, "sessions": len(sessions),
+        "avg_ctx_per_call": sum(s["ctx_total"] for s in sessions) // calls,
+        "max_compactions": max((s["compactions"] for s in sessions), default=0),
+        "sessions_over_3_compactions": sum(1 for s in sessions if s["compactions"] > TARGETS["compactions"]),
+        "in_task_share": round(len(in_task) / len(sessions), 2) if sessions else 0,
+        "subagent_share": round(sub_ctx / (total + sub_ctx), 3),
+        "controller_avg_ctx": (sum(s["ctx_total"] for s in ctl) // max(sum(s["calls"] for s in ctl), 1)) if ctl else None,
+        "active_tasks_with_next_step": f"{sum(tasks_md)}/{len(tasks_md)}",
+        "targets": TARGETS,
+    }
+
+    if a.save and roots:
+        out = os.path.join(roots[0], "_stats")
+        os.makedirs(out, exist_ok=True)
+        path = os.path.join(out, f"{summary['date']}.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"summary": summary, "sessions": sessions}, f, indent=1)
+        print(f"saved: {path}", file=sys.stderr)
+
+    if a.json:
+        json.dump({"summary": summary, "sessions": sessions}, sys.stdout, indent=1)
+        print()
+        return
+    print(f"{'session':9} {'where':5} {'id':30} {'role':11} {'calls':>5} {'avg ctx':>8} {'peak':>6} {'comp':>4} {'subag':>6}")
+    for s in sessions[:25]:
+        print(f"{s['session'][:8]:9} {s['where']:5} {s['id'][-30:]:30} {s['role'] or '-':11} {s['calls']:5} "
+              f"{s['avg_ctx'] / 1e3:7.0f}k {s['peak_ctx'] / 1e3:5.0f}k {s['compactions']:4} {s['subagent_ctx'] / 1e6:5.1f}M")
+    t = TARGETS
+    ok = lambda c: "✓" if c else "✗"
+    print()
+    print(f"sessions: {summary['sessions']} in {a.days:g} days")
+    print(f"{ok(summary['avg_ctx_per_call'] < t['avg_ctx'])} average context per call: {summary['avg_ctx_per_call'] / 1e3:.0f}k (target < {t['avg_ctx'] // 1000}k)")
+    print(f"{ok(summary['sessions_over_3_compactions'] == 0)} sessions with more than {t['compactions']} compactions: {summary['sessions_over_3_compactions']} (max {summary['max_compactions']})")
+    print(f"{ok(summary['in_task_share'] >= t['in_task_share'])} sessions in a task or epic folder: {summary['in_task_share']:.0%} (target ≥ {t['in_task_share']:.0%})")
+    if summary["controller_avg_ctx"] is not None:
+        print(f"{ok(summary['controller_avg_ctx'] < t['controller_avg_ctx'])} controller average context: {summary['controller_avg_ctx'] / 1e3:.0f}k (target < {t['controller_avg_ctx'] // 1000}k)")
+    print(f"  subagents' share of context tokens: {summary['subagent_share']:.1%}")
+    print(f"  active tasks with a Next step: {summary['active_tasks_with_next_step']}")
+
+
+if __name__ == "__main__":
+    main()
