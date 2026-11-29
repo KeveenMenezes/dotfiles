@@ -13,8 +13,8 @@ height = "90%"
 [[keys.command]]
 key = "prefix+shift+h"
 type = "plugin_action"
-command = "keveen.workflow.move-left"
-description = "pane para a borda esquerda"
+command = "keveen.workflow.attention"
+description = "agente que precisa de você"
 
 [[keys.command]]
 key = "prefix+x"

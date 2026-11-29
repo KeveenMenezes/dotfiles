@@ -19,7 +19,6 @@ FIX = os.path.join(AQUI, "fixtures")
 sys.path.insert(0, PLUGIN)
 
 import hlib  # noqa: E402
-import move  # noqa: E402
 import whichkey as wk  # noqa: E402
 
 
@@ -86,7 +85,7 @@ class TestTeclado(unittest.TestCase):
 # ── check ─────────────────────────────────────────────────────────────────────
 class TestCheck(unittest.TestCase):
     def erros(self, arvore, binds=None, acoes=None):
-        e, _ = wk.check(arvore, binds if binds is not None else binds_fixture(), acoes or {"move-left": {}}, base=PLUGIN)
+        e, _ = wk.check(arvore, binds if binds is not None else binds_fixture(), acoes or {"attention": {}}, base=PLUGIN)
         return e
 
     def test_arvore_real_passa(self):
@@ -126,6 +125,7 @@ class TestCheck(unittest.TestCase):
             "não existe em": {"a": {"desc": "x", "script": ["nao-existe.py"]}},
             "pattern inválido": {"a": {"desc": "x", "api": "m", "prompt": "?", "pattern": "("}},
             "não cabem no popup": {"g": {"desc": "g", **{c: {"desc": c, "api": "m"} for c in "abcdefghijklmnopq"}}},
+            "ação nativa desconhecida": {"a": {"desc": "x", "nativo": "switch_tab"}},
         }
         for esperado, arvore in casos.items():
             with self.subTest(esperado):
@@ -221,7 +221,7 @@ class TestBind(unittest.TestCase):
     def test_action_deste_plugin_roda_o_comando_do_manifesto(self):
         self.assertIsNone(wk.executar({"bind": "prefix+shift+h"}, self.ctx))
         spec, env = self.specs[0]
-        self.assertEqual(spec["argv"][-2:], ["move.py", "left"])
+        self.assertEqual(spec["argv"], ["bash", "attention.sh"])
         self.assertEqual(json.loads(env["HERDR_PLUGIN_CONTEXT_JSON"])["focused_pane_id"], "w1:p1")
 
     def test_action_de_outro_plugin_usa_invoke_com_contexto(self):
@@ -336,68 +336,56 @@ class TestAposSair(unittest.TestCase):
         self.assertEqual(len(self.avisos), 1)
 
 
-# ── move.py ───────────────────────────────────────────────────────────────────
-def P(i):
-    return {"type": "pane", "pane_id": i}
+# ── ações que mudam o foco rodam depois que o menu fecha ──────────────────────
+class TestFocoDepois(unittest.TestCase):
+    def setUp(self):
+        self.specs = []
+        self._apos, self._api = hlib.apos_sair, wk.api
+        hlib.apos_sair = lambda spec, env=None: self.specs.append(spec)
+        self.ctx = wk.Ctx.de_json({"focused_pane_id": "w1:p1", "tab_id": "w1:t1", "workspace_id": "w1",
+                                   "focused_pane_cwd": "/tmp"})
 
+    def tearDown(self):
+        hlib.apos_sair, wk.api = self._apos, self._api
 
-def S(d, a, b, r=0.5):
-    return {"type": "split", "direction": d, "ratio": r, "first": a, "second": b}
+    def test_mudar_foco_fecha_o_menu_antes(self):
+        for folha in ({"desc": "x", "api": "tab.focus", "params": {"tab_id": "w1:t2"}},
+                      {"desc": "x", "api": "workspace.create", "params": {"label": "n", "focus": True}},
+                      {"desc": "x", "api": "pane.split", "params": {"target_pane_id": "{pane}"}, "depois": True},
+                      {"desc": "x", "herdr": ["worktree", "create", "--focus"], "depois": True}):
+            with self.subTest(folha):
+                self.specs.clear()
+                wk.api = lambda *a, **k: self.fail("rodou com o menu aberto")
+                self.assertIs(wk.executar(folha, self.ctx), wk.FECHAR)
+                self.assertEqual(len(self.specs), 1)
 
+    def test_acao_nativa_roda_no_cliente_depois_do_menu(self):
+        wk.api = lambda *a, **k: self.fail("rodou com o menu aberto")
+        self.assertIs(wk.executar({"desc": "x", "nativo": "copy_mode"}, self.ctx), wk.FECHAR)
+        self.assertEqual(self.specs, [{"api": "client.action.invoke", "params": {"action": "copy_mode"}}])
 
-class TestMove(unittest.TestCase):
-    def test_without_e_shape(self):
-        arv = S("right", P("a"), S("down", P("b"), P("c")))
-        self.assertEqual(move.shape(move.without(arv, "b")), ["right", "a", "c"])
-        self.assertIsNone(move.without(P("a"), "a"))
-
-    def test_igualar_fileira(self):
-        arv = move.igualar(S("right", S("right", P("a"), P("b")), P("c")))
-        self.assertAlmostEqual(arv["ratio"], 2 / 3)
-        self.assertAlmostEqual(arv["first"]["ratio"], 1 / 2)
-
-    def test_nova_arvore_nvim(self):
-        arv = S("right", P("a"), S("down", P("b"), P("c")))
-        self.assertEqual(move.shape(move.nova_arvore(arv, "c", "up")), ["down", "c", ["right", "a", "b"]])
-        self.assertEqual(move.shape(move.nova_arvore(arv, "a", "right")), ["right", ["down", "b", "c"], "a"])
-        self.assertIsNone(move.nova_arvore(arv, "a", "left"))  # já está na borda
-        self.assertIsNone(move.nova_arvore(P("a"), "a", "up"))  # sozinha
-
-    def test_build_ordem_dos_moves(self):
-        feitos = []
-        arv = move.igualar(S("down", P("c"), S("right", P("a"), P("b"))))
-        move.build(arv, "t1", mover=lambda p, t, s, a, r=None: feitos.append((p, s, a, round(r, 2))))
-        self.assertEqual(feitos, [("a", "down", "c", 0.5), ("b", "right", "a", 0.5)])
-
-    def test_rollback_quando_falha(self):
-        estado = {"a": "t1", "b": "t1", "c": "t1"}
+    def test_sem_mudar_foco_roda_na_hora(self):
         chamadas = []
+        wk.api = lambda m, p=None: chamadas.append(m) or {}
+        self.assertIsNone(wk.executar({"desc": "x", "api": "pane.zoom", "params": {"pane_id": "{pane}"}}, self.ctx))
+        self.assertEqual(chamadas, ["pane.zoom"])
+        self.assertEqual(self.specs, [])
 
+    def test_workspace_step_foca_e_reabre_o_menu_no_destino(self):
         def api(m, p=None):
-            chamadas.append(m)
-            if m == "pane.move":
-                d = p["destination"]
-                if d["type"] == "new_tab":
-                    estado[p["pane_id"]] = "tmp"
-                    return {"move_result": {"pane": {"tab_id": "tmp"}}}
-                if d["tab_id"] == "t1" and d.get("ratio") is not None:
-                    raise hlib.HerdrError("x", "falhou no meio")
-                estado[p["pane_id"]] = d["tab_id"]
-                return {}
-            if m == "pane.get":
-                return {"pane": {"tab_id": estado[p["pane_id"]]}}
-            return {}
-
-        orig = move.api
-        move.api = api
-        try:
-            lay = {"tab_id": "t1", "workspace_id": "w1", "root": S("right", P("a"), S("down", P("b"), P("c")))}
-            novo = move.nova_arvore(lay["root"], "c", "up")
-            with self.assertRaises(hlib.HerdrError):
-                move.aplicar(lay, "c", novo)
-        finally:
-            move.api = orig
-        self.assertEqual(set(estado.values()), {"t1"}, "pane ficou presa na tab temporária")
+            if m == "workspace.list":
+                return {"workspaces": [{"workspace_id": "w1", "number": 1, "active_tab_id": "w1:t1", "label": "um"},
+                                       {"workspace_id": "w2", "number": 2, "active_tab_id": "w2:t9", "label": "dois"}]}
+            if m == "layout.export":
+                return {"layout": {"focused_pane_id": "w2:p7"}}
+            self.fail(f"api inesperada {m}")
+        wk.api = api
+        self.assertIs(wk.executar({"desc": "x", "fn": "workspace_step", "arg": 1}, self.ctx), wk.FECHAR)
+        foco, reabre = self.specs[0]["seq"]
+        self.assertEqual(foco, {"api": "workspace.focus", "params": {"workspace_id": "w2"}})
+        self.assertEqual(reabre["params"]["entrypoint"], "whichkey")
+        self.assertEqual(reabre["params"]["env"]["WK_START"], "w")
+        self.assertEqual(json.loads(reabre["params"]["env"]["WK_CTX"])["focused_pane_id"], "w2:p7")
 
 
 # ── docs ──────────────────────────────────────────────────────────────────────

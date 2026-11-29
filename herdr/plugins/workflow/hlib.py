@@ -1,4 +1,4 @@
-"""Base comum dos scripts Python do plugin keveen.workflow (whichkey.py, move.py, bring.py).
+"""Base comum dos scripts Python do plugin keveen.workflow (whichkey.py, bring.py).
 
 Só biblioteca padrão. Os scripts rodam com `/opt/homebrew/bin/python3 -I -S` (isolado: ignora
 PYTHON*, site e a pasta atual), então cada um põe a própria pasta no sys.path antes de importar este.
@@ -156,50 +156,63 @@ def fzf(linhas, *, label="", footer="", preview=None, expect=(), with_nth="2", e
 
 
 # ── depois que este processo sair ─────────────────────────────────────────────
+# Só um popup por vez: o herdr responde ui_busy enquanto o anterior não fecha. Ações que abrem outro
+# popup ou mudam o foco rodam depois que o menu sai (apos_sair). Com ui.popup_follows_focus (build
+# local do herdr) um popup aberto acompanha a tab em foco, então não fica órfão escondido.
 def apos_sair(spec, env=None):
     """Agenda spec para depois que o processo atual sair. spec:
-    {"api": método, "params": {...}} ou {"argv": [...], "cwd": dir}. Repete só em ui_busy
-    (popup anterior ainda fechando); outro erro vira notificação."""
+    {"api": método, "params": {...}}, {"argv": [...], "cwd": dir} ou {"seq": [spec, ...]}.
+    Repete só em ui_busy (popup anterior ainda fechando); outro erro vira notificação."""
     import subprocess
     subprocess.Popen([*PY, os.path.join(DIR, "hlib.py"), "apos-sair", str(os.getpid()), json.dumps(spec)],
                      env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      start_new_session=True)
 
 
-def _rodar_apos_sair(pid, spec):
+def vivo(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def _passo(spec, limite):
+    """Roda um passo; True se deu certo (ou falhou de vez, já avisado), False se segue ui_busy."""
     import subprocess
-    limite = time.monotonic() + 3
-    while time.monotonic() < limite:  # espera o menu sair
-        try:
-            os.kill(pid, 0)
-        except OSError:
-            break
-        time.sleep(0.005)
-    limite = time.monotonic() + 1.5
     while True:
         try:
             if "api" in spec:
                 api(spec["api"], spec.get("params"))
-                return
-            r = subprocess.run(spec["argv"], cwd=spec.get("cwd"), capture_output=True, text=True, timeout=30,
+                return True
+            r = subprocess.run(spec["argv"], cwd=spec.get("cwd"), capture_output=True, text=True, timeout=60,
                                stdin=subprocess.DEVNULL)
             if r.returncode == 0:
-                return
+                return True
             if "ui_busy" not in r.stderr and "ui_busy" not in r.stdout:
                 ultima = ((r.stderr or r.stdout).strip().splitlines() or ["?"])[-1]
                 notificar("herdr: ação falhou", clean(ultima)[:200])
-                return
+                return True
         except HerdrError as e:
             if e.code != "ui_busy":
                 notificar("herdr: ação falhou", clean(str(e))[:200])
-                return
+                return True
         except Exception as e:  # noqa: BLE001 — processo destacado: só resta avisar
             notificar("herdr: ação falhou", clean(str(e) or type(e).__name__)[:200])
-            return
+            return True
         if time.monotonic() > limite:
             notificar("herdr: popup ocupado", "outro popup continuou aberto; tente de novo")
-            return
+            return False
         time.sleep(0.01)
+
+
+def _rodar_apos_sair(pid, spec):
+    limite = time.monotonic() + 3
+    while vivo(pid) and time.monotonic() < limite:  # espera o popup sair
+        time.sleep(0.005)
+    for passo in spec.get("seq", [spec]):
+        if not _passo(passo, time.monotonic() + 1.5):
+            return
 
 
 if __name__ == "__main__" and len(sys.argv) == 4 and sys.argv[1] == "apos-sair":

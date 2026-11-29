@@ -40,16 +40,35 @@ MANIFESTO = os.path.join(DIR, "herdr-plugin.toml")
 README = os.environ.get("WK_README") or os.path.realpath(os.path.join(DIR, "..", "..", "..", "README.md"))
 LARGURA, ALTURA = 62, 22  # tamanho do popup (herdr-plugin.toml, [[panes]] whichkey)
 
-ACOES = ("herdr", "api", "sh", "tool", "script", "pick", "fn", "info", "bind", "popup")
+ACOES = ("herdr", "api", "sh", "tool", "script", "pick", "fn", "info", "bind", "popup", "nativo")
 COMUNS = {"desc", "prompt", "default", "allow_empty", "pattern", "confirm", "stay"}
-CAMPOS = {"herdr": {"timeout"}, "api": {"params"}, "sh": set(), "tool": {"width", "height"},
-          "script": {"detach"}, "pick": {"width", "height"}, "fn": {"arg"}, "info": set(),
-          "bind": {"width", "height"}, "popup": {"env", "width", "height"}}
+CAMPOS = {"herdr": {"timeout", "depois"}, "api": {"params", "depois"}, "sh": set(),
+          "tool": {"width", "height"}, "script": {"detach"}, "pick": {"width", "height"},
+          "fn": {"arg"}, "info": set(), "bind": {"width", "height"}, "popup": {"env", "width", "height"},
+          "nativo": set()}
 PLACEHOLDERS = {"pane", "tab", "workspace", "cwd", "input", "pane_label", "tab_label", "workspace_label", "dir"}
 PICKS = {"workspace", "tab", "agent", "worktree-open", "worktree-remove"}
+# Ações nativas do herdr ([keys] do config.toml) que o client.action.invoke aceita (build local do herdr;
+# ver README). As numeradas (switch_tab…) têm API própria: tab.focus, workspace.focus, agent.focus.
+NATIVOS = {
+    "help", "settings", "workspace_picker", "goto", "new_workspace", "new_worktree", "open_worktree",
+    "remove_worktree", "rename_workspace", "close_workspace", "previous_workspace", "next_workspace",
+    "previous_agent", "next_agent", "new_tab", "rename_tab", "previous_tab", "next_tab", "move_tab_previous",
+    "move_tab_next", "close_tab", "rename_pane", "edit_scrollback", "clear_pane", "copy_mode",
+    "focus_pane_left", "focus_pane_down", "focus_pane_up", "focus_pane_right", "swap_pane_left",
+    "swap_pane_down", "swap_pane_up", "swap_pane_right", "last_pane", "cycle_pane_next",
+    "cycle_pane_previous", "split_vertical", "split_horizontal", "close_pane", "zoom", "resize_mode",
+    "resize_pane_left", "resize_pane_down", "resize_pane_up", "resize_pane_right", "toggle_sidebar",
+    "reload_config", "open_notification_target", "detach",
+    "move_pane_left", "move_pane_down", "move_pane_up", "move_pane_right",
+}
 RESERVADAS = {"/"}
 MOSTRA = {"ctrl+a": "^a"}  # como a tecla aparece no painel
 SETAS = {"left": "h", "down": "j", "up": "k", "right": "l"}
+# popup do herdr pertence à tab onde abriu: mudar o foco com ele aberto o deixa órfão (ver hlib.py).
+# Estas ações rodam só depois que o menu fecha.
+MUDA_FOCO = {"workspace.focus", "tab.focus", "agent.focus", "pane.focus"}
+FECHAR = object()  # executar(): ação agendada para depois do menu; fecha mesmo em grupo sticky
 SHELL_PH = re.compile(r"\{(" + "|".join(sorted(PLACEHOLDERS)) + r")\}")
 
 
@@ -225,16 +244,31 @@ def fn_tab_goto(ctx, n):
     tabs = _tabs(ctx)
     if int(n) > len(tabs):
         raise HerdrError("tab", f"este workspace só tem {len(tabs)} tabs")
-    api("tab.focus", {"tab_id": tabs[int(n) - 1]["tab_id"]})
+    hlib.apos_sair({"api": "tab.focus", "params": {"tab_id": tabs[int(n) - 1]["tab_id"]}})
+    return FECHAR
 
 
 def fn_workspace_step(ctx, passo):
+    """Vai para o workspace vizinho e reabre o menu lá, no grupo w (j/k seguem funcionando)."""
     wss = sorted(api("workspace.list")["workspaces"], key=lambda w: w["number"])
     destino = wss[(_indice(wss, "workspace_id", ctx["workspace"], "workspace") + int(passo)) % len(wss)]
-    api("workspace.focus", {"workspace_id": destino["workspace_id"]})
-    # o próximo passo parte do destino (senão j/k ficariam presos no workspace de origem)
-    ctx.update(workspace=destino["workspace_id"], tab=destino.get("active_tab_id") or "",
-               workspace_label=destino.get("label") or "")
+    tab = destino.get("active_tab_id") or ""
+    novo = Ctx.de_json({"tab_id": tab, "workspace_id": destino["workspace_id"],
+                        "workspace_label": destino.get("label") or ""})
+    if tab:
+        novo["pane"] = api("layout.export", {"tab_id": tab})["layout"]["focused_pane_id"]
+    hlib.apos_sair({"seq": [
+        {"api": "workspace.focus", "params": {"workspace_id": destino["workspace_id"]}},
+        {"api": "plugin.pane.open", "params": reabrir_menu(novo, "w")},
+    ]})
+    return FECHAR
+
+
+def reabrir_menu(ctx, grupo=""):
+    env = {"WK_CTX": ctx.plugin_json(), "WK_START": grupo}
+    if os.environ.get("WK_TREE"):
+        env["WK_TREE"] = os.environ["WK_TREE"]
+    return {"plugin_id": hlib.PLUGIN, "entrypoint": "whichkey", "focus": True, "env": env}
 
 
 FN = {"send_prefix": fn_send_prefix, "tab_move": fn_tab_move, "tab_goto": fn_tab_goto,
@@ -285,7 +319,8 @@ def executar_bind(folha, ctx):
         return f"atalho {folha['bind']} não existe no config.toml"
     tipo = b.get("type")
     if tipo == "popup":
-        abrir_tool(ctx, b["command"], folha.get("width", b.get("width", "90%")), folha.get("height", b.get("height", "90%")))
+        abrir_tool(ctx, b["command"], folha.get("width", b.get("width", "90%")),
+                   folha.get("height", b.get("height", "90%")))
         return None
     if tipo == "plugin_action":
         plug, _, acao = b["command"].rpartition(".")
@@ -310,12 +345,24 @@ def executar(folha, ctx):
         acao = acao_de(folha)
         if acao == "bind":
             return executar_bind(folha, ctx)
+        if acao == "nativo":  # o cliente roda a ação como se a tecla fosse apertada: só com o menu fechado
+            hlib.apos_sair({"api": "client.action.invoke", "params": {"action": folha["nativo"]}})
+            return FECHAR
         if acao == "api":
-            api(folha["api"], fmt(folha.get("params", {}), ctx, vazio_none=True))
+            params = fmt(folha.get("params", {}), ctx, vazio_none=True)
+            if folha.get("depois") or folha["api"] in MUDA_FOCO or (
+                    params.get("focus") and folha["api"] in ("workspace.create", "tab.create")):
+                hlib.apos_sair({"api": folha["api"], "params": params})
+                return FECHAR
+            api(folha["api"], params)
         elif acao == "herdr":
-            hlib.cli(*fmt(folha["herdr"], ctx), timeout=folha.get("timeout", 30))
+            args = fmt(folha["herdr"], ctx)
+            if folha.get("depois"):
+                hlib.apos_sair({"argv": [hlib.HERDR, *args]})
+                return FECHAR
+            hlib.cli(*args, timeout=folha.get("timeout", 30))
         elif acao == "fn":
-            FN[folha["fn"]](ctx, folha.get("arg"))
+            return FN[folha["fn"]](ctx, folha.get("arg"))
         elif acao == "sh":
             return rodar(["/bin/bash", "-o", "pipefail", "-c", folha["sh"]], ctx, ctx["cwd"])
         elif acao == "script":
@@ -516,6 +563,8 @@ def acionar(alvo, k, caminho, ctx, teclado, fica=False):
         if next(teclado).lower() != "s":
             return False, f"{fg('dim')} cancelado{R}"
     erro = executar(alvo, ctx)
+    if erro is FECHAR:
+        return True, ""
     if erro:
         return False, f"{fg('red')} ✗ {clean(erro)[:160]}{R}"
     if fica or alvo.get("stay"):
@@ -701,6 +750,8 @@ def check(arvore, binds, acoes, base=DIR):
                         erros.append(f"{onde}: {campo}: placeholder desconhecido {sorted(ruins)}")
             if a == "fn" and v["fn"] not in FN:
                 erros.append(f"{onde}: fn desconhecida {v['fn']!r}")
+            if a == "nativo" and v["nativo"] not in NATIVOS:
+                erros.append(f"{onde}: ação nativa desconhecida {v['nativo']!r}")
             if a == "pick" and v["pick"] not in PICKS:
                 erros.append(f"{onde}: pick desconhecido {v['pick']!r}")
             if a == "script":
@@ -789,7 +840,7 @@ def pick(tipo):
                           f"\t {nome} \t{w['workspace_id']}")
         r = hlib.fzf(linhas, label="workspace", footer="enter vai para o workspace · esc fecha", preview=prev)
         if r:
-            api("workspace.focus", {"workspace_id": r[1].split("\t")[3]})
+            hlib.apos_sair({"api": "workspace.focus", "params": {"workspace_id": r[1].split("\t")[3]}})
     elif tipo == "tab":
         linhas = []
         for t in _tabs(ctx):
@@ -802,7 +853,7 @@ def pick(tipo):
         r = hlib.fzf(linhas, label=f"tab · {clean(ctx['workspace_label'])}", footer="enter vai para a tab · esc fecha",
                      preview=prev)
         if r:
-            api("tab.focus", {"tab_id": r[1].split("\t")[3]})
+            hlib.apos_sair({"api": "tab.focus", "params": {"tab_id": r[1].split("\t")[3]}})
     elif tipo == "agent":
         wss = {w["workspace_id"]: clean(w.get("label")) for w in api("workspace.list")["workspaces"]}
         tabs = {t["tab_id"]: clean(t.get("label")) for t in api("tab.list", {})["tabs"]}
@@ -816,7 +867,7 @@ def pick(tipo):
         r = hlib.fzf(linhas, label="agents", footer="enter vai até o agent · bloqueados e prontos primeiro · esc fecha",
                      preview=prev)
         if r:
-            api("agent.focus", {"target": r[1].split("\t")[0]})
+            hlib.apos_sair({"api": "agent.focus", "params": {"target": r[1].split("\t")[0]}})
     elif tipo in ("worktree-open", "worktree-remove"):
         wts = hlib.cli("worktree", "list", "--workspace", ctx["workspace"]).get("worktrees", [])
         if not wts:
@@ -831,7 +882,8 @@ def pick(tipo):
             return
         caminho = r[1].split("\t")[0]
         if tipo == "worktree-open":
-            hlib.cli("worktree", "open", "--workspace", ctx["workspace"], "--path", caminho, "--focus", timeout=60)
+            hlib.apos_sair({"argv": [hlib.HERDR, "worktree", "open", "--workspace", ctx["workspace"],
+                                     "--path", caminho, "--focus"]})
             return
         alvo = next((w for w in wts if w.get("path") == caminho), {})
         ws = alvo.get("open_workspace_id")

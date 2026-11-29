@@ -13,8 +13,12 @@
 #   pick   = "workspace|tab|agent|worktree-open|worktree-remove"   seletor fzf com preview
 #   fn     = "nome" (+ arg)           ação interna do whichkey.py
 #   info   = [linhas]                 só mostra um texto
+#   nativo = "copy_mode"              ação nativa do herdr pelo nome em [keys] (client.action.invoke,
+#                                     build local do herdr), roda depois que o menu fecha
 # Opcionais: desc, prompt (+ default, pattern regex, allow_empty) pede texto, confirm pede s/N,
 # stay = true mantém o menu aberto; sticky = true no grupo mantém aberto (setas viram h/j/k/l).
+# depois = true (api/herdr) roda a ação só depois que o menu fecha — automático para quem muda o foco
+# (workspace/tab/agent/pane.focus, criar com focus).
 #
 # Placeholders {pane} {tab} {workspace} {cwd} {input} {pane_label} {tab_label} {workspace_label} {dir}
 # valem em api/params, herdr, script, popup/env, prompt, default, confirm e info.
@@ -48,16 +52,20 @@ api = "workspace.close"
 params = { workspace_id = "{workspace}" }
 
 [w.j]
-desc = "próximo workspace"
+desc = "próximo workspace (menu segue aberto)"
 fn = "workspace_step"
 arg = 1
-stay = true
 
 [w.k]
-desc = "workspace anterior"
+desc = "workspace anterior (menu segue aberto)"
 fn = "workspace_step"
 arg = -1
-stay = true
+[w.g]
+desc = "navegador do herdr"
+nativo = "goto"
+[w.p]
+desc = "seletor na barra lateral"
+nativo = "workspace_picker"
 
 # ── tabs ──────────────────────────────────────────────────────────────────────
 [t]
@@ -119,6 +127,12 @@ arg = 4
 desc = "tab 5"
 fn = "tab_goto"
 arg = 5
+[t.a]
+desc = "tab anterior"
+nativo = "previous_tab"
+[t.p]
+desc = "próxima tab"
+nativo = "next_tab"
 
 # ── tarefas (bin/task: uma pasta + workspace por tarefa) ──────────────────────
 # A "tarefa atual" é a da pane focada: pela pasta, pelo nome do workspace ou pelo ticket (task-atual.sh).
@@ -209,22 +223,45 @@ popup = "bring"
 env = { BRING_TARGET = "{pane}" }
 
 [p.e]
+desc = "modo de cópia (v seleciona, y copia)"
+nativo = "copy_mode"
+
+[p.o]
 desc = "scrollback no editor"
 api = "pane.edit_scrollback"
 params = { pane_id = "{pane}" }
 
-[p.H]
+[p.h]
 desc = "levar à borda esquerda"
-bind = "prefix+shift+h"
-[p.J]
+nativo = "move_pane_left"
+[p.j]
 desc = "levar à borda de baixo"
-bind = "prefix+shift+j"
-[p.K]
+nativo = "move_pane_down"
+[p.k]
 desc = "levar à borda de cima"
-bind = "prefix+shift+k"
-[p.L]
+nativo = "move_pane_up"
+[p.l]
 desc = "levar à borda direita"
-bind = "prefix+shift+l"
+nativo = "move_pane_right"
+
+[p.c]
+desc = "limpar a tela da pane"
+nativo = "clear_pane"
+
+[p.w]
+desc = "trocar de lugar com a vizinha"
+[p.w.h]
+desc = "esquerda"
+nativo = "swap_pane_left"
+[p.w.j]
+desc = "baixo"
+nativo = "swap_pane_down"
+[p.w.k]
+desc = "cima"
+nativo = "swap_pane_up"
+[p.w.l]
+desc = "direita"
+nativo = "swap_pane_right"
 
 [p.f]
 desc = "foco (h/j/k/l, fica aberto)"
@@ -245,6 +282,15 @@ params = { pane_id = "{pane}", direction = "up" }
 desc = "direita"
 api = "pane.focus_direction"
 params = { pane_id = "{pane}", direction = "right" }
+[p.f.n]
+desc = "próxima pane"
+nativo = "cycle_pane_next"
+[p.f.p]
+desc = "pane anterior"
+nativo = "cycle_pane_previous"
+[p.f.u]
+desc = "última pane usada"
+nativo = "last_pane"
 
 [p.R]
 desc = "redimensionar (h/j/k/l, fica aberto)"
@@ -265,6 +311,9 @@ params = { pane_id = "{pane}", direction = "up", amount = 0.05 }
 desc = "divisória →"
 api = "pane.resize"
 params = { pane_id = "{pane}", direction = "right", amount = 0.05 }
+[p.R.m]
+desc = "modo redimensionar do herdr"
+nativo = "resize_mode"
 
 # ── agents ────────────────────────────────────────────────────────────────────
 [a]
@@ -281,6 +330,15 @@ pick = "agent"
 [a.n]
 desc = "novo claude ao lado"
 sh = 'h=${HERDR_BIN_PATH:-herdr}; p=$("$h" pane split "$WK_PANE" --direction right --cwd "$WK_CWD" --focus | jq -er .result.pane.pane_id) && "$h" pane run "$p" claude >/dev/null'
+[a.j]
+desc = "próximo agent"
+nativo = "next_agent"
+[a.k]
+desc = "agent anterior"
+nativo = "previous_agent"
+[a.o]
+desc = "ir à última notificação"
+nativo = "open_notification_target"
 
 # ── git ───────────────────────────────────────────────────────────────────────
 [g]
@@ -306,7 +364,7 @@ desc = "nova worktree"
 prompt = "Branch da nova worktree:"
 pattern = '[\w./-]+'
 herdr = ["worktree", "create", "--workspace", "{workspace}", "--branch", "{input}", "--focus"]
-timeout = 60
+depois = true
 
 [g.w.o]
 desc = "abrir worktree"
@@ -315,10 +373,23 @@ pick = "worktree-open"
 [g.w.x]
 desc = "remover worktree"
 pick = "worktree-remove"
+[g.w.c]
+desc = "criar (diálogo do herdr)"
+nativo = "new_worktree"
+[g.w.a]
+desc = "abrir (diálogo do herdr)"
+nativo = "open_worktree"
+[g.w.r]
+desc = "remover (diálogo do herdr)"
+nativo = "remove_worktree"
 
 # ── abrir ─────────────────────────────────────────────────────────────────────
 [o]
 desc = "abrir"
+
+[o.y]
+desc = "yazi (arquivos)"
+bind = "prefix+ctrl+e"
 
 [o.d]
 desc = "lazydocker"
@@ -356,6 +427,19 @@ tool = 'exec nvim ~/.config/herdr/config.toml'
 desc = "editar este menu"
 tool = 'exec nvim "$WK_DIR/whichkey.toml"'
 
+[s.h]
+desc = "ajuda: todos os atalhos do herdr"
+nativo = "help"
+[s.s]
+desc = "configurações do herdr"
+nativo = "settings"
+[s.b]
+desc = "mostrar/esconder a barra lateral"
+nativo = "toggle_sidebar"
+[s.q]
+desc = "desanexar (fecha a janela)"
+nativo = "detach"
+
 [s.t]
 desc = "tema do terminal"
 
@@ -363,9 +447,21 @@ desc = "tema do terminal"
 desc = "Prometheus"
 sh = "tema prometheus"
 
-[s.t.l]
-desc = "Prometheus Lilás"
-sh = "tema lilas"
+[s.t.c]
+desc = "Catppuccin Mocha"
+sh = "tema catppuccin"
+
+[s.t.k]
+desc = "Kanagawa Wave"
+sh = "tema kanagawa"
+
+[s.t.g]
+desc = "Gruvbox Dark"
+sh = "tema gruvbox"
+
+[s.t.z]
+desc = "Zenwritten Dark (cinza)"
+sh = "tema zenwritten"
 
 # ── soltos ────────────────────────────────────────────────────────────────────
 ["ctrl+a"]

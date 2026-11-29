@@ -49,6 +49,9 @@ env WK_TREE="$W/tests/fixtures/tree.toml" WK_E2E_LOG="$LOG" WK_E2E_PULSE_DIR="$P
     "$H" --session lab server >/dev/null 2>&1 &
 for _ in $(seq 50); do [ -S "$LAB_SOCK" ] && lab workspace list >/dev/null 2>&1 && break; sleep 0.1; done
 WS=$(lab workspace create --label e2e --cwd "$TMP" --no-focus | jq -r .result.workspace.workspace_id)
+WS2=$(lab workspace create --label e2e-dois --cwd "$TMP" --no-focus | jq -r .result.workspace.workspace_id)
+TAB2=$(lab tab create --workspace "$WS" --label tab-dois --cwd "$TMP" --no-focus | jq -r .result.tab.tab_id)
+TAB1=$(lab tab list --workspace "$WS" | jq -r '.result.tabs[0].tab_id')
 R=$("$H" tab create --workspace "$HERDR_WORKSPACE_ID" --label e2e-whichkey --no-focus)
 HOST_TAB=$(jq -r .result.tab.tab_id <<<"$R")
 HOST=$(jq -r .result.root_pane.pane_id <<<"$R")
@@ -159,3 +162,34 @@ caso "input não vira código (sh)"          c_injecao_sh
 caso "pattern barra input inválido"        c_pattern_barra
 caso "tool recebe input por env"           c_tool_com_input
 caso "pulse: ctrl+q esconde e segue vivo"  c_pulse_modal
+
+# ── popup e troca de foco ─────────────────────────────────────────────────────
+foco_ws() { lab workspace list | jq -r '.result.workspaces[] | select(.focused) | .workspace_id'; }
+volta() { lab workspace focus "$WS" >/dev/null; lab tab focus "$TAB1" >/dev/null; sleep 0.3; }
+menu_abre_e_fecha() { menu && fecha_menu; }
+c_w_j_reabre() {
+    volta
+    menu && texto wj && ate igual foco_ws "$WS2" && espera "› w workspaces" && fecha_menu && menu_abre_e_fecha
+}
+# com ui.popup_follows_focus (build local do herdr) o popup acompanha a tab em foco em vez de ficar
+# escondido na tab onde abriu, travando o ctrl+a
+c_segue_workspace() {
+    volta
+    menu && texto ol && espera "POPUP-LONGO" && lab workspace focus "$WS2" >/dev/null && sleep 0.5 &&
+        espera "POPUP-LONGO" && tecla ctrl+c && sumiu "POPUP-LONGO" && menu_abre_e_fecha
+}
+c_segue_tab() {
+    volta
+    menu && texto ol && espera "POPUP-LONGO" && lab tab focus "$TAB2" >/dev/null && sleep 0.5 &&
+        espera "POPUP-LONGO" && tecla ctrl+c && sumiu "POPUP-LONGO" && menu_abre_e_fecha
+}
+c_segue_pulse() {
+    volta
+    menu && texto op && espera "PULSE-VIVO" 5000 && lab workspace focus "$WS2" >/dev/null && sleep 0.5 &&
+        espera "PULSE-VIVO" && texto q && ate grep -q PULSE-SAIU "$LOG" && sumiu "PULSE-VIVO"
+}
+
+caso "w j troca e reabre o menu lá"        c_w_j_reabre
+caso "popup segue a troca de workspace"   c_segue_workspace
+caso "popup segue a troca de tab"         c_segue_tab
+caso "pulse segue o foco e segue vivo"    c_segue_pulse

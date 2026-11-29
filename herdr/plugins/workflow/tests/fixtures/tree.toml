@@ -54,3 +54,15 @@ desc = "pulse falso em modal"
 tool = 'if [ -z "$WK_E2E_PULSE_DIR" ]; then echo SEM-PULSE-DIR; sleep 3; exit 1; fi; PULSE_DIR="$WK_E2E_PULSE_DIR" PULSE_CMD="$WK_DIR/tests/fixtures/fake-pulse" exec "$WK_DIR/pulse.sh"'
 width = 60
 height = 10
+[o.l]
+desc = "popup longo (segue o foco)"
+tool = 'echo POPUP-LONGO; sleep 60'
+width = 50
+height = 8
+
+[w]
+desc = "workspaces"
+[w.j]
+desc = "próximo workspace"
+fn = "workspace_step"
+arg = 1

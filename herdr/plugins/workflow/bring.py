@@ -97,8 +97,8 @@ def menu(alvo):
         return
     tecla, escolha = r
     pane, fecha, _, _, ws_label = escolha.split("\t")[:5]
-    if tecla == "ctrl-o":
-        api("pane.focus", {"pane_id": pane})
+    if tecla == "ctrl-o":  # pode ser em outro workspace: só depois que o popup fechar
+        hlib.apos_sair({"api": "pane.focus", "params": {"pane_id": pane}})
         return
     if fecha == "1":
         resp = input(f"\n  {rgb('peach', '⚠')} é a última pane de '{ws_label}': trazer fecha esse workspace. "

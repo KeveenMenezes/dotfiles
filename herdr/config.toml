@@ -51,6 +51,12 @@ switch_workspace = "alt+1..9"
 # worktrees: prefix+shift+g cria (padrão); estes abrem uma existente / removem a checkout
 open_worktree = "prefix+ctrl+o"
 remove_worktree = "prefix+ctrl+x"
+# leva a pane para a borda da tab com a altura/largura inteira, como o ctrl-w H/J/K/L do Neovim
+# (nativo do build local do herdr: pane.move_to_edge; ver README do dotfiles)
+move_pane_left = "prefix+shift+h"
+move_pane_down = "prefix+shift+j"
+move_pane_up = "prefix+shift+k"
+move_pane_right = "prefix+shift+l"
 
 [[keys.command]]
 key = "prefix+ctrl+g"
@@ -111,6 +117,17 @@ key = "prefix+ctrl+w"
 type = "popup"
 command = "~/Documents/projects/dotfiles/herdr/plugins/workflow/pulse.sh"
 description = "wiipo-pulse"
+# tamanho do conteúdo do pulse (diagrama de ~80 colunas, ~24 linhas); maior que isso sobra vazio
+width = 84
+height = 28
+
+# yazi (arquivos) na pasta da pane: c c copia o caminho, g espaço vai para um caminho, ~ mostra tudo.
+# Também em ctrl+a o y. Fora do herdr, `y` no nushell (ao sair, o shell fica na pasta).
+[[keys.command]]
+key = "prefix+ctrl+e"
+type = "popup"
+command = "EDITOR=/opt/homebrew/bin/nvim /opt/homebrew/bin/yazi"
+description = "yazi (arquivos)"
 width = "90%"
 height = "90%"
 
@@ -145,33 +162,6 @@ type = "plugin_action"
 command = "keveen.workflow.whichkey"
 description = "menu de comandos (which-key)"
 
-# mover pane como o ctrl-w H/J/K/L do Neovim (plugin keveen.workflow, move.py): leva a pane focada
-# para a borda esquerda/de baixo/de cima/direita da tab, com a altura/largura inteira, e iguala os
-# tamanhos. Ex.: prefix+shift+k numa pane = ela em cima, as outras embaixo.
-[[keys.command]]
-key = "prefix+shift+h"
-type = "plugin_action"
-command = "keveen.workflow.move-left"
-description = "pane para a borda esquerda"
-
-[[keys.command]]
-key = "prefix+shift+j"
-type = "plugin_action"
-command = "keveen.workflow.move-down"
-description = "pane para a borda de baixo"
-
-[[keys.command]]
-key = "prefix+shift+k"
-type = "plugin_action"
-command = "keveen.workflow.move-up"
-description = "pane para a borda de cima"
-
-[[keys.command]]
-key = "prefix+shift+l"
-type = "plugin_action"
-command = "keveen.workflow.move-right"
-description = "pane para a borda direita"
-
 [[keys.command]]
 key = "prefix+f"
 type = "popup"
@@ -183,6 +173,8 @@ height = "80%"
 # ── Interface ──────────────────────────────────────────────────────────────
 [ui]
 accent = "#29b8db"
+# popup aberto acompanha a tab em foco em vez de ficar escondido na tab onde abriu (build local)
+popup_follows_focus = true
 tab_bar_position = "top"
 # fila de atenção: agents bloqueados primeiro, depois os que terminaram
 agent_panel_sort = "priority"
@@ -193,9 +185,11 @@ prompt_new_tab_name = false
 # título da janela do Ghostty (AeroSpace, Mission Control, cmd+tab)
 window_title = "herdr · {workspace} · {tab}"
 
-# barra de abas: zoom + cota do plano Claude (5h / 7d), gravada pelo statusLine do Claude Code
+# barra de abas: zoom + estado do wiipo-pulse + cota do plano Claude (5h / 7d), gravada pelo statusLine do Claude Code
 tab_bar_right = [
   { type = "zoom" },
+  # wiipo-pulse (só dentro de ~/Documents/wiipo): ● ok · ◐ alerta · ✕ elo quebrado · ◌ painel fechado
+  { type = "command", command = "~/.config/herdr/scripts/pulse-status.sh", interval_seconds = 10, timeout_seconds = 2 },
   { type = "command", command = "~/.config/herdr/scripts/claude-quota.sh", interval_seconds = 30, timeout_seconds = 2 },
 ]
 tab_bar_right_separator = " · "
