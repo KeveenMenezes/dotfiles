@@ -1,4 +1,4 @@
-font-family = JetBrainsMono Nerd Font
+font-family = JetBrainsMono Nerd Font Mono
 font-size = 12
 window-padding-x = 10
 window-padding-y = 10
@@ -18,3 +18,6 @@ macos-option-as-alt = left
 
 # Fechar a janela só desanexa do herdr; a sessão e os agents continuam rodando.
 confirm-close-surface = false
+
+# Selecionar com o mouse copia para a área de transferência do macOS (a 1.4.0 passou o padrão para "none").
+copy-on-select = clipboard

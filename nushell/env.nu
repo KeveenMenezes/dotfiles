@@ -28,7 +28,6 @@ $env.PATH = ($env.PATH | split row (char esep) | prepend [
     "/usr/local/go/bin"
     "/usr/local/share/dotnet"
     ($env.HOME + "/.dotnet/tools")
-    ($env.HOME + "/.nvm/versions/node/v23.11.1/bin")
     ($env.HOME + "/.aspire/bin")
     ($env.HOME + "/.local/bin")
     "/opt/homebrew/opt/mysql-client/bin"

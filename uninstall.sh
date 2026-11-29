@@ -47,8 +47,9 @@ remove_symlink "$VSCODE_CONFIG_DIR/keybindings.json" "VS Code keybindings"
 echo -e "\n${RED}👻 Removing Ghostty configuration...${NC}"
 GHOSTTY_CONFIG_DIR="$HOME/.config/ghostty"
 remove_symlink "$GHOSTTY_CONFIG_DIR/config" "Ghostty config"
-remove_symlink "$GHOSTTY_CONFIG_DIR/themes/prom-wiki" "Ghostty prom-wiki theme"
-remove_symlink "$GHOSTTY_CONFIG_DIR/themes/prom-lilas" "Ghostty prom-lilas theme"
+for t in prom-wiki catppuccin kanagawa gruvbox zenwritten; do
+    remove_symlink "$GHOSTTY_CONFIG_DIR/themes/$t" "Ghostty $t theme"
+done
 
 # Remove herdr configuration
 echo -e "\n${RED}🐑 Removing herdr configuration...${NC}"
@@ -83,12 +84,11 @@ remove_symlink "$HOME/.local/bin/pr-view" "pr-view command"
 remove_symlink "$HOME/.local/bin/keymap-view" "keymap-view command"
 remove_symlink "$HOME/.local/bin/kb-ota" "kb-ota command"
 remove_symlink "$HOME/.config/nvim" "Neovim config"
-remove_symlink "$HOME/.config/atuin/themes/prom-wiki.toml" "atuin prom-wiki theme"
-remove_symlink "$HOME/.config/atuin/themes/prom-lilas.toml" "atuin prom-lilas theme"
-remove_symlink "$HOME/.config/bat/themes/prom-wiki.tmTheme" "bat prom-wiki theme"
-remove_symlink "$HOME/.config/bat/themes/prom-lilas.tmTheme" "bat prom-lilas theme"
-remove_symlink "$HOME/Library/Application Support/resterm/themes/prom-wiki.toml" "resterm prom-wiki theme"
-remove_symlink "$HOME/Library/Application Support/resterm/themes/prom-lilas.toml" "resterm prom-lilas theme"
+for t in prom-wiki catppuccin kanagawa gruvbox zenwritten; do
+    remove_symlink "$HOME/.config/atuin/themes/$t.toml" "atuin $t theme"
+    remove_symlink "$HOME/.config/bat/themes/$t.tmTheme" "bat $t theme"
+    remove_symlink "$HOME/Library/Application Support/resterm/themes/$t.toml" "resterm $t theme"
+done
 remove_symlink "$HOME/.gitconfig" "git config"
 remove_symlink "$HOME/.config/git/ignore" "git global ignore"
 remove_symlink "$HOME/.colima/_templates/default.yaml" "Colima template"

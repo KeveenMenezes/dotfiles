@@ -5,7 +5,7 @@ after-startup-command = [
     'exec-and-forget borders active_color=0xff00d0ff inactive_color=0xff2a2a2a width=3.0 style=round hidpi=on',
     'exec-and-forget open -a Ghostty',
     'exec-and-forget open -a Obsidian',
-    'exec-and-forget open -a "ChatGPT Atlas"',
+    'exec-and-forget open -a "Google Chrome"',
 ]
 
 start-at-login = true
@@ -73,7 +73,7 @@ if.app-name-regex-substring = 'Ghostty'
 run = 'move-node-to-workspace code'
 
 [[on-window-detected]]
-if.app-id = 'com.openai.atlas'
+if.app-id = 'com.google.Chrome'
 run = 'move-node-to-workspace web'
 
 [[on-window-detected]]
@@ -83,17 +83,6 @@ run = 'move-node-to-workspace obsidian'
 [[on-window-detected]]
 if.app-id = 'com.spotify.client'
 run = 'move-node-to-workspace music'
-
-[workspace-to-monitor-force-assignment]
-1 = 'main'
-2 = 'main'
-3 = 'main'
-4 = 'secondary'
-5 = 'secondary'
-6 = 'secondary'
-7 = 'main'
-8 = 'main'
-9 = 'main'
 
 [mode.main.binding]
 
@@ -132,7 +121,7 @@ r = ['reload-config', 'mode main']
 t = ['exec-and-forget open -a /Applications/Ghostty.app', 'mode main']
 c = ['exec-and-forget open -a "Visual Studio Code"', 'mode main']
 o = ['exec-and-forget open -a Obsidian', 'mode main']
-a = ['exec-and-forget open -a "ChatGPT Atlas"', 'mode main']
+a = ['exec-and-forget open -a "Google Chrome"', 'mode main']
 f = ['exec-and-forget open -a Finder', 'mode main']
 
 [mode.resize.binding]
