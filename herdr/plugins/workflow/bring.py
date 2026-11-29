@@ -102,8 +102,8 @@ def menu(alvo):
         return
     if fecha == "1":
         resp = input(f"\n  {rgb('peach', '⚠')} it's the last pane of '{ws_label}': bringing it closes that workspace. "
-                     f"Continue? [s/N] ").strip().lower()
-        if resp not in ("s", "sim", "y"):
+                     f"Continue? [y/N] ").strip().lower()
+        if resp not in ("y", "yes"):
             return
     tab = api("pane.get", {"pane_id": alvo})["pane"]["tab_id"]
     api("pane.move", {"pane_id": pane, "focus": True,

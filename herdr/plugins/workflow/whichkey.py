@@ -558,9 +558,9 @@ def acionar(alvo, k, caminho, ctx, teclado, fica=False):
         ctx["input"] = txt
     if "confirm" in alvo:
         teclado.descartar()  # a type-ahead key does not confirm a destructive action
-        tela(cam, alvo, rodape=f"{fg('dim')} s confirm · any other key cancels{R}",
+        tela(cam, alvo, rodape=f"{fg('dim')} y confirm · any other key cancels{R}",
              corpo=[f"{fg('peach')}⚠{R} {fg('text')}{clean(fmt(alvo['confirm'], ctx))}{R}"])
-        if next(teclado).lower() != "s":
+        if next(teclado).lower() != "y":
             return False, f"{fg('dim')} cancelled{R}"
     erro = executar(alvo, ctx)
     if erro is FECHAR:
@@ -891,7 +891,7 @@ def pick(tipo):
             print("this worktree is not open as a workspace; nothing for herdr to remove")
             input("enter to close ")
             return
-        if input(f"remove worktree {clean(caminho)}? [s/N] ").strip().lower() == "s":
+        if input(f"remove worktree {clean(caminho)}? [y/N] ").strip().lower() in ("y", "yes"):
             hlib.cli("worktree", "remove", "--workspace", ws, timeout=60)
 
 

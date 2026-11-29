@@ -1,4 +1,4 @@
-# Gruvbox Dark — tema do resterm (gerado do prom-wiki pelo `tema gerar`; os comentários citam as cores do Prometheus)
+# Gruvbox Dark — resterm theme (generated from prom-wiki by `theme generate`; the comments cite the Prometheus colors)
 # Segue a extensão VSCode keveenmenezes.prometheus (prom-wiki-2026-dark.json + prom-wiki-color-theme.json):
 # a interface é monocromática (cinzas, destaque cinza #a89984, seleção ciano a 20%) e a cor fica
 # no conteúdo, com as mesmas cores dos tokens de código do VS Code.

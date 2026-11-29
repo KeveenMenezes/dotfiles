@@ -107,11 +107,11 @@ c_prompt() {
 }
 c_confirm_cancela() {
     local n0; n0=$(npanes)
-    menu && texto px && espera "s confirm" && texto n && espera "cancelled" && fecha_menu && [ "$(npanes)" = "$n0" ]
+    menu && texto px && espera "y confirm" && texto n && espera "cancelled" && fecha_menu && [ "$(npanes)" = "$n0" ]
 }
-c_confirm_ignora_adiantada() { # an "s" typed ahead does not confirm
+c_confirm_ignora_adiantada() { # a "y" typed ahead does not confirm
     local n0; n0=$(npanes)
-    menu && texto pxs && espera "s confirm" && sleep 0.3 && [ "$(npanes)" = "$n0" ] && tecla escape && fecha_menu
+    menu && texto pxy && espera "y confirm" && sleep 0.3 && [ "$(npanes)" = "$n0" ] && tecla escape && fecha_menu
 }
 c_sticky_foco() {
     local antes; antes=$(focada)
@@ -154,7 +154,7 @@ caso "unmapped key warns"                  c_nao_mapeada
 caso "split through the API"              c_split
 caso "prompt renames the pane"             c_prompt
 caso "confirm: n cancels"                  c_confirm_cancela
-caso "confirm: typed-ahead s does not confirm" c_confirm_ignora_adiantada
+caso "confirm: typed-ahead y does not confirm" c_confirm_ignora_adiantada
 caso "sticky: focus stays open"            c_sticky_foco
 caso "/ searches and runs"                  c_busca
 caso "popup opens after the menu (ui_busy)" c_popup_apos_menu

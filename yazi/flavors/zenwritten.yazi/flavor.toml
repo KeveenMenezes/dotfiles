@@ -1,4 +1,4 @@
-# Zenwritten Dark no yazi. Gerado do prom-wiki.yazi pelo `tema gerar`: não edite aqui.
+# Zenwritten Dark for yazi. Generated from prom-wiki.yazi by `theme generate`: do not edit here.
 [mgr]
 cwd             = { fg = "#66a5ad", bold = true }
 find_keyword    = { fg = "#b77e64", bold = true, underline = true }
