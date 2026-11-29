@@ -1,4 +1,4 @@
-# config.toml mínimo do herdr para os testes do which-key
+# minimal herdr config.toml for the which-key tests
 [keys]
 prefix = "ctrl+b"
 
@@ -14,13 +14,13 @@ height = "90%"
 key = "prefix+shift+h"
 type = "plugin_action"
 command = "keveen.workflow.attention"
-description = "agente que precisa de você"
+description = "agent that needs you"
 
 [[keys.command]]
 key = "prefix+x"
 type = "plugin_action"
-command = "outro.plugin.acao"
-description = "ação de outro plugin"
+command = "other.plugin.action"
+description = "another plugin's action"
 
 [[keys.command]]
 key = "prefix+y"

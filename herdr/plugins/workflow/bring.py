@@ -1,11 +1,11 @@
-"""Buscador de panes de todos os workspaces, com preview ao vivo, para trazer para a tab atual.
+"""Finder for panes across all workspaces, with a live preview, to bring one into the current tab.
 
-    bring.py open    abre o popup (ação do plugin; pane alvo = a focada)
-    bring.py menu    o buscador (roda dentro do popup; alvo em BRING_TARGET)
+    bring.py open    opens the popup (plugin action; target pane = the focused one)
+    bring.py menu    the finder (runs inside the popup; target in BRING_TARGET)
 
-No buscador: enter traz à direita da pane focada, ctrl-j traz embaixo, ctrl-o só vai até ela.
-Trazer a última pane de um workspace fecha o workspace, então isso pede confirmação.
-Roda com /opt/homebrew/bin/python3 -I -S (ver hlib.py).
+In the finder: enter brings it to the right of the focused pane, ctrl-j brings it below, ctrl-o just goes to it.
+Bringing the last pane of a workspace closes that workspace, so it asks for confirmation.
+Runs with /opt/homebrew/bin/python3 -I -S (see hlib.py).
 """
 import json
 import os
@@ -17,7 +17,7 @@ from hlib import HerdrError, api, clean, rgb  # noqa: E402
 
 ESTADO = {"working": ("◐", "yellow"), "blocked": ("▲", "red"), "done": ("✓", "green"),
           "idle": ("○", "dim"), "unknown": ("?", "dim")}
-LUGAR = 58  # largura da coluna "workspace › tab · pane"
+LUGAR = 58  # width of the "workspace › tab · pane" column
 
 
 def largura(txt, n):
@@ -31,12 +31,12 @@ def linhas(alvo):
     panes = api("pane.list", {})["panes"]
     meu = next((p for p in panes if p["pane_id"] == alvo), None)
     if meu is None:
-        raise HerdrError("pane", f"pane {alvo} não existe mais")
+        raise HerdrError("pane", f"pane {alvo} no longer exists")
     por_ws = {}
     for p in panes:
         por_ws[p["workspace_id"]] = por_ws.get(p["workspace_id"], 0) + 1
 
-    def ordem(p):  # workspace atual primeiro, depois pela ordem da barra
+    def ordem(p):  # current workspace first, then in sidebar order
         return (p["workspace_id"] != meu["workspace_id"], wss.get(p["workspace_id"], {}).get("number", 99),
                 tabs.get(p["tab_id"], {}).get("number", 99), p["pane_id"])
 
@@ -56,18 +56,18 @@ def linhas(alvo):
         fecha = por_ws.get(p["workspace_id"], 0) == 1
         cor_ws = "mauve" if p["workspace_id"] == meu["workspace_id"] else "accent"
         ws_label = clean(ws.get("label")) or p["workspace_id"]
-        # workspace › tab · pane (a pane só aparece quando o nome difere do da tab)
+        # workspace › tab · pane (the pane only shows when its name differs from the tab's)
         partes = [(ws_label, cor_ws, False), (" › ", "dim", False), (tab_label, "text", True)]
         if nome != tab_label:
             partes += [(" · ", "dim", False), (nome, "text", False)]
         cru = "".join(t for t, _, _ in partes)
-        if len(cru) > LUGAR:  # encurta o workspace, que é o pedaço mais longo
+        if len(cru) > LUGAR:  # shortens the workspace, the longest piece
             partes[0] = (ws_label[: max(8, len(ws_label) - (len(cru) - LUGAR)) - 1] + "…", cor_ws, False)
             cru = "".join(t for t, _, _ in partes)
         lugar = "".join(rgb(c, t, b) for t, c, b in partes) + " " * max(0, LUGAR - len(cru))
         visivel = "  ".join([
             rgb(cor, icone), lugar, rgb("dim", largura(quem, 6)),
-            rgb("dim", largura(titulo, 70).rstrip()) + (rgb("peach", "  ⚠ fecha o workspace") if fecha else ""),
+            rgb("dim", largura(titulo, 70).rstrip()) + (rgb("peach", "  ⚠ closes the workspace") if fecha else ""),
         ])
         rotulo = f" {ws_label} › {tab_label}" + (f" · {nome} " if nome != tab_label else " ")
         out.append("\t".join([p["pane_id"], "1" if fecha else "0", rotulo, visivel, ws_label]))
@@ -78,7 +78,7 @@ def abrir():
     ctx = json.loads(os.environ.get("HERDR_PLUGIN_CONTEXT_JSON") or "{}")
     alvo = ctx.get("focused_pane_id") or os.environ.get("HERDR_PANE_ID", "")
     if not alvo:
-        raise SystemExit("bring: não sei qual é a pane focada")
+        raise SystemExit("bring: don't know which pane is focused")
     api("plugin.pane.open", {"plugin_id": hlib.PLUGIN, "entrypoint": "bring", "focus": True,
                              "env": {"BRING_TARGET": alvo}})
 
@@ -86,23 +86,23 @@ def abrir():
 def menu(alvo):
     entradas = linhas(alvo)
     if not entradas:
-        print("nenhuma pane em outras tabs")
-        input("enter fecha ")
+        print("no panes in other tabs")
+        input("enter to close ")
         return
-    r = hlib.fzf(entradas, label="trazer para esta tab", with_nth="4", expect=("ctrl-j", "ctrl-o"),
-                 footer="enter traz à direita · ctrl-j traz embaixo · ctrl-o vai até ela · esc fecha",
+    r = hlib.fzf(entradas, label="bring to this tab", with_nth="4", expect=("ctrl-j", "ctrl-o"),
+                 footer="enter bring right · ctrl-j bring below · ctrl-o go to it · esc close",
                  preview=hlib.preview_pane_cmd(),
                  extra=["--nth=1,..", "--tiebreak=begin,index", "--list-label= panes "])
     if not r:
         return
     tecla, escolha = r
     pane, fecha, _, _, ws_label = escolha.split("\t")[:5]
-    if tecla == "ctrl-o":  # pode ser em outro workspace: só depois que o popup fechar
+    if tecla == "ctrl-o":  # may be in another workspace: only after the popup closes
         hlib.apos_sair({"api": "pane.focus", "params": {"pane_id": pane}})
         return
     if fecha == "1":
-        resp = input(f"\n  {rgb('peach', '⚠')} é a última pane de '{ws_label}': trazer fecha esse workspace. "
-                     f"Continuar? [s/N] ").strip().lower()
+        resp = input(f"\n  {rgb('peach', '⚠')} it's the last pane of '{ws_label}': bringing it closes that workspace. "
+                     f"Continue? [s/N] ").strip().lower()
         if resp not in ("s", "sim", "y"):
             return
     tab = api("pane.get", {"pane_id": alvo})["pane"]["tab_id"]
@@ -119,12 +119,12 @@ if __name__ == "__main__":
         elif acao == "menu":
             alvo = os.environ.get("BRING_TARGET", "")
             if not alvo:
-                raise SystemExit("bring: falta BRING_TARGET")
+                raise SystemExit("bring: BRING_TARGET is missing")
             menu(alvo)
         else:
             raise SystemExit(__doc__)
     except HerdrError as e:
         if acao == "menu":
-            print(f"erro: {clean(str(e))}")
-            input("enter fecha ")
+            print(f"error: {clean(str(e))}")
+            input("enter to close ")
         sys.exit(f"bring: {e}")

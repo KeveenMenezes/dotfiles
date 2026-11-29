@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Mantém a skill oficial do herdr no Claude Code igual à da versão instalada.
-# Roda no startup do servidor (inclusive depois de `herdr update`) e pela action sync-skill.
+# Keeps the official herdr skill in Claude Code identical to the installed version's.
+# Runs at server startup (including after `herdr update`) and through the sync-skill action.
 set -euo pipefail
 
 herdr="${HERDR_BIN_PATH:-herdr}"
@@ -13,7 +13,7 @@ trap 'rm -f "$tmp"' EXIT
 
 if [[ -s $tmp ]] && ! cmp -s "$tmp" "$dest"; then
     cp "$tmp" "$dest"
-    echo "skill do herdr atualizada em $dest ($("$herdr" --version))"
+    echo "herdr skill updated at $dest ($("$herdr" --version))"
 else
-    echo "skill do herdr já está atualizada"
+    echo "herdr skill is already up to date"
 fi

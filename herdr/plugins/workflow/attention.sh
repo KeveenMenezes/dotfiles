@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Foca o agente que mais precisa de você: primeiro o bloqueado há mais tempo (pedindo aprovação ou
-# respondendo pergunta), depois o que terminou há mais tempo e você ainda não viu (done).
-# Substitui o open_notification_target (prefix+o), que só age sobre um toast do herdr visível na
-# tela — e aqui as notificações vão para o macOS ([ui.toast] delivery = "terminal").
+# Focuses the agent that needs you most: first the one blocked the longest (asking for approval or
+# answering a question), then the one that finished the longest ago and you have not seen yet (done).
+# Replaces open_notification_target (prefix+o), which only acts on a herdr toast visible on
+# screen — and here notifications go to macOS ([ui.toast] delivery = "terminal").
 set -euo pipefail
 
 herdr="${HERDR_BIN_PATH:-herdr}"
@@ -16,4 +16,4 @@ target=$("$herdr" agent list | jq -r '
 if [[ -n $target ]]; then
     exec "$herdr" agent focus "$target" >/dev/null
 fi
-"$herdr" notification show "Nenhum agente esperando" --body "nenhum bloqueado nem pronto sem ver" --sound none >/dev/null
+"$herdr" notification show "No agent waiting" --body "none blocked, and none done and unseen" --sound none >/dev/null

@@ -1,4 +1,4 @@
 #!/bin/bash
-# Stand-in do bin/task nos testes: só registra os argumentos recebidos (um por linha) em $WK_E2E_LOG.
+# Stand-in for bin/task in the tests: only logs the arguments it receives (one line per call) to $WK_E2E_LOG.
 log=${WK_E2E_LOG:-/tmp/whichkey-e2e-$USER.log}
 { printf 'ARGS'; printf ' [%s]' "$@"; printf '\n'; } >>"$log"

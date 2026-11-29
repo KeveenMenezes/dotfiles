@@ -1,6 +1,6 @@
 #!/bin/sh
-# Barra do herdr (tab_bar_right): cota do plano Claude gravada pelo claude-statusline.sh.
-# Some quando não há dado ou quando a janela de 5h já resetou. O herdr remove cores daqui.
+# herdr bar (tab_bar_right): Claude plan quota saved by claude-statusline.sh.
+# Hidden when there is no data or when the 5h window has already reset. herdr strips colors from this.
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/claude-quota"
 [ -r "$CACHE" ] || exit 0
 read -r h5 h5r d7 < "$CACHE"

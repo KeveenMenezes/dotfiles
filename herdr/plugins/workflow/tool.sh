@@ -1,8 +1,8 @@
 #!/bin/bash
-# Pane "tool" do plugin: roda TOOL_CMD (lazygit, gh dash, seletores do which-key…) em popup, no cwd
-# da pane que estava focada (TOOL_CWD).
+# The plugin's "tool" pane: runs TOOL_CMD (lazygit, gh dash, which-key pickers…) in a popup, in the cwd
+# of the pane that was focused (TOOL_CWD).
 export PATH="/opt/homebrew/bin:$HOME/.local/bin:$PATH"
 cd "${TOOL_CWD:-$HOME}" 2>/dev/null || cd "$HOME"
-export HERDR_ACTIVE_PANE_CWD="$PWD"  # o que os popups nativos do herdr passam (task capture usa)
+export HERDR_ACTIVE_PANE_CWD="$PWD"  # what herdr's native popups pass (task capture uses it)
 export WK_CWD="$PWD"
-exec /bin/bash -c "${TOOL_CMD:-echo sem TOOL_CMD; sleep 2}"
+exec /bin/bash -c "${TOOL_CMD:-echo no TOOL_CMD; sleep 2}"

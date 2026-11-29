@@ -1,14 +1,14 @@
-"""Base comum dos scripts Python do plugin keveen.workflow (whichkey.py, bring.py).
+"""Shared base for the Python scripts of the keveen.workflow plugin (whichkey.py, bring.py).
 
-Só biblioteca padrão. Os scripts rodam com `/opt/homebrew/bin/python3 -I -S` (isolado: ignora
-PYTHON*, site e a pasta atual), então cada um põe a própria pasta no sys.path antes de importar este.
+Standard library only. The scripts run with `/opt/homebrew/bin/python3 -I -S` (isolated: ignores
+PYTHON*, site and the current folder), so each one puts its own folder on sys.path before importing this.
 
-    api(método, params)          socket do herdr (~0,1 ms; a CLI custa ~5 ms por processo)
-    cli(*args)                   CLI do herdr, só para o que não tem método no socket
-    clean(texto)                 tira caracteres de controle de textos vindos de fora (títulos, rótulos)
-    fzf(linhas, ...)             fzf com o visual do tema
-    apos_sair(spec)              roda spec depois que o processo atual sair (popup só abre com o
-                                 anterior fechado: o herdr responde ui_busy)
+    api(method, params)          herdr socket (~0.1 ms; the CLI costs ~5 ms per process)
+    cli(*args)                   herdr CLI, only for what has no socket method
+    clean(text)                  strips control characters from outside text (titles, labels)
+    fzf(lines, ...)              fzf with the theme's look
+    apos_sair(spec)              runs spec after the current process exits (a popup only opens once
+                                 the previous one has closed: herdr answers ui_busy)
 """
 import json
 import os
@@ -24,7 +24,7 @@ FZF = "/opt/homebrew/bin/fzf"
 PY = [sys.executable, "-I", "-S"]
 PATH = f"/opt/homebrew/bin:{os.path.expanduser('~/.local/bin')}:/usr/bin:/bin:/usr/sbin:/sbin"
 
-# paleta Prometheus (mesmos tokens do [theme.custom] do config.toml)
+# Prometheus palette (same tokens as [theme.custom] in config.toml)
 COR = {"accent": "#29b8db", "text": "#b6b6b6", "dim": "#6b6b6b", "mauve": "#a579c3",
        "green": "#98c379", "yellow": "#ffc066", "red": "#f44747", "peach": "#ff7d4d",
        "sel": "#153239", "overlay": "#333333"}
@@ -40,18 +40,18 @@ def rgb(nome, txt, bold=False):
     return f"{fg(nome, bold)}{txt}{R}"
 
 
-# C0, DEL e C1 viram espaço (tab e quebra de linha também: separam campos do fzf e do painel)
+# C0, DEL and C1 become a space (tab and newline too: they separate fzf and panel fields)
 _CONTROLE = {c: " " for c in [*range(0x00, 0x20), 0x7f, *range(0x80, 0xa0)]}
 
 
 def clean(txt):
-    """Texto seguro para pôr na tela: sem escapes (OSC 52, CSI que apaga linha…) nem tabs."""
+    """Text that is safe to put on screen: no escapes (OSC 52, CSI that erases a line…) and no tabs."""
     return str(txt if txt is not None else "").translate(_CONTROLE)
 
 
 class HerdrError(RuntimeError):
     def __init__(self, code, message):
-        super().__init__(message or code or "erro do herdr")
+        super().__init__(message or code or "herdr error")
         self.code = code
 
 
@@ -74,13 +74,13 @@ def api(method, params=None, timeout=2.0):
                     break
                 buf += chunk
         except (OSError, socket.timeout) as e:
-            raise HerdrError("socket", f"herdr não respondeu ({method}): {e}") from None
+            raise HerdrError("socket", f"herdr did not respond ({method}): {e}") from None
     try:
         resp = json.loads(buf)
     except ValueError:
-        raise HerdrError("resposta", f"resposta inválida do herdr para {method}") from None
+        raise HerdrError("response", f"invalid herdr response to {method}") from None
     if resp.get("id") != rid:
-        raise HerdrError("resposta", f"resposta trocada do herdr para {method}")
+        raise HerdrError("response", f"mismatched herdr response to {method}")
     if "error" in resp:
         err = resp["error"] or {}
         raise HerdrError(err.get("code"), err.get("message"))
@@ -93,17 +93,17 @@ def cli(*args, timeout=10):
         out = subprocess.run([HERDR, *args], capture_output=True, text=True, timeout=timeout,
                              stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
-        raise HerdrError("timeout", f"herdr {args[0]} não respondeu em {timeout}s") from None
+        raise HerdrError("timeout", f"herdr {args[0]} did not respond within {timeout}s") from None
     if out.returncode != 0:
         try:
             err = json.loads(out.stderr)["error"]
             raise HerdrError(err.get("code"), err.get("message"))
         except (ValueError, KeyError, TypeError):
-            raise HerdrError("cli", out.stderr.strip() or f"herdr {args[0]} falhou") from None
+            raise HerdrError("cli", out.stderr.strip() or f"herdr {args[0]} failed") from None
     try:
         return json.loads(out.stdout).get("result", {}) if out.stdout.strip() else {}
     except ValueError:
-        return {}  # comando que deu certo mas não imprime JSON
+        return {}  # command that succeeded but prints no JSON
 
 
 def notificar(titulo, corpo=""):
@@ -125,15 +125,15 @@ def fzf_cores():
 
 
 def preview_pane_cmd():
-    """Comando de preview do fzf: tela visível da pane do campo 1, sem as linhas vazias do fim.
-    Sem Python no meio (roda a cada movimento do cursor)."""
+    """fzf preview command: visible screen of the pane in field 1, without the trailing empty lines.
+    No Python in between (it runs on every cursor move)."""
     import shlex
     return (f"{shlex.quote(HERDR)} pane read {{1}} --source visible --format ansi 2>&1 | "
             "awk '{a[NR]=$0} NF{l=NR} END{for(i=1;i<=l;i++)print a[i]}'")
 
 
 def fzf(linhas, *, label="", footer="", preview=None, expect=(), with_nth="2", extra=()):
-    """Devolve (tecla, linha escolhida) ou None se cancelou. Campos separados por tab; o 1º é a chave."""
+    """Returns (key, chosen line), or None if cancelled. Fields separated by tab; the 1st is the key."""
     import subprocess
     cmd = [FZF, "--ansi", "--style=full", "--layout=reverse", "--height=100%", "--highlight-line",
            "--gutter= ", "--delimiter=\t", f"--with-nth={with_nth}", "--prompt=› ", "--pointer=▌",
@@ -155,14 +155,14 @@ def fzf(linhas, *, label="", footer="", preview=None, expect=(), with_nth="2", e
     return "", partes[0]
 
 
-# ── depois que este processo sair ─────────────────────────────────────────────
-# Só um popup por vez: o herdr responde ui_busy enquanto o anterior não fecha. Ações que abrem outro
-# popup ou mudam o foco rodam depois que o menu sai (apos_sair). Com ui.popup_follows_focus (build
-# local do herdr) um popup aberto acompanha a tab em foco, então não fica órfão escondido.
+# ── after this process exits ──────────────────────────────────────────────────
+# Only one popup at a time: herdr answers ui_busy until the previous one closes. Actions that open another
+# popup or change focus run after the menu exits (apos_sair). With ui.popup_follows_focus (local herdr
+# build) an open popup follows the focused tab, so it is not left orphaned and hidden.
 def apos_sair(spec, env=None):
-    """Agenda spec para depois que o processo atual sair. spec:
-    {"api": método, "params": {...}}, {"argv": [...], "cwd": dir} ou {"seq": [spec, ...]}.
-    Repete só em ui_busy (popup anterior ainda fechando); outro erro vira notificação."""
+    """Schedules spec for after the current process exits. spec:
+    {"api": method, "params": {...}}, {"argv": [...], "cwd": dir} or {"seq": [spec, ...]}.
+    Retries only on ui_busy (previous popup still closing); any other error becomes a notification."""
     import subprocess
     subprocess.Popen([*PY, os.path.join(DIR, "hlib.py"), "apos-sair", str(os.getpid()), json.dumps(spec)],
                      env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -178,7 +178,7 @@ def vivo(pid):
 
 
 def _passo(spec, limite):
-    """Roda um passo; True se deu certo (ou falhou de vez, já avisado), False se segue ui_busy."""
+    """Runs one step; True if it worked (or failed for good, already reported), False if still ui_busy."""
     import subprocess
     while True:
         try:
@@ -191,24 +191,24 @@ def _passo(spec, limite):
                 return True
             if "ui_busy" not in r.stderr and "ui_busy" not in r.stdout:
                 ultima = ((r.stderr or r.stdout).strip().splitlines() or ["?"])[-1]
-                notificar("herdr: ação falhou", clean(ultima)[:200])
+                notificar("herdr: action failed", clean(ultima)[:200])
                 return True
         except HerdrError as e:
             if e.code != "ui_busy":
-                notificar("herdr: ação falhou", clean(str(e))[:200])
+                notificar("herdr: action failed", clean(str(e))[:200])
                 return True
-        except Exception as e:  # noqa: BLE001 — processo destacado: só resta avisar
-            notificar("herdr: ação falhou", clean(str(e) or type(e).__name__)[:200])
+        except Exception as e:  # noqa: BLE001 — detached process: all that is left is to notify
+            notificar("herdr: action failed", clean(str(e) or type(e).__name__)[:200])
             return True
         if time.monotonic() > limite:
-            notificar("herdr: popup ocupado", "outro popup continuou aberto; tente de novo")
+            notificar("herdr: popup busy", "another popup stayed open; try again")
             return False
         time.sleep(0.01)
 
 
 def _rodar_apos_sair(pid, spec):
     limite = time.monotonic() + 3
-    while vivo(pid) and time.monotonic() < limite:  # espera o popup sair
+    while vivo(pid) and time.monotonic() < limite:  # waits for the popup to exit
         time.sleep(0.005)
     for passo in spec.get("seq", [spec]):
         if not _passo(passo, time.monotonic() + 1.5):

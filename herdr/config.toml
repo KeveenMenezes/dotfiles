@@ -1,12 +1,12 @@
-# herdr — multiplexador de agents (~/.config/herdr/config.toml)
-# Referência completa: herdr --default-config · validar: herdr config check
-# Recarregar no servidor rodando: herdr server reload-config (ou prefix+shift+r)
+# herdr — agent multiplexer (~/.config/herdr/config.toml)
+# Full reference: herdr --default-config · validate: herdr config check
+# Reload on the running server: herdr server reload-config (or prefix+shift+r)
 
 onboarding = false
 
-# ── Tema Prometheus ────────────────────────────────────────────────────────
-# Base "terminal" segue a paleta ANSI do Ghostty (prom-wiki); os tokens abaixo
-# trazem a paleta do promo-wiki.nvim. Fundos em "reset" mantêm a transparência.
+# ── Prometheus theme ───────────────────────────────────────────────────────
+# The "terminal" base follows Ghostty's ANSI palette (prom-wiki); the tokens below
+# bring in the promo-wiki.nvim palette. "reset" backgrounds keep the transparency.
 [theme]
 name = "terminal"
 
@@ -36,23 +36,23 @@ peach = "#ff7d4d"
 default_shell = "/opt/homebrew/bin/nu"
 new_cwd = "follow"
 
-# ── Atalhos ────────────────────────────────────────────────────────────────
-# ctrl+a abre o which-key (menu com grupos mnemônicos: ctrl+a → w/t/p/a/g/o/s → ação), do plugin
-# keveen.workflow (whichkey.py + whichkey.toml). O prefixo nativo fica no ctrl+b (padrão do herdr):
-# é o que o layer Fluxo do teclado manda (macro hx) e o caminho para o que não tem API (detach,
-# settings, help: ctrl+b ?). Popups usam caminho absoluto: o servidor sobe com o PATH mínimo do Ghostty.
+# ── Shortcuts ──────────────────────────────────────────────────────────────
+# ctrl+a opens the which-key (menu with mnemonic groups: ctrl+a → w/t/p/a/g/o/s → action), from the
+# keveen.workflow plugin (whichkey.py + whichkey.toml). The native prefix stays on ctrl+b (herdr's default):
+# it is what the keyboard's Fluxo layer sends (hx macro) and the way to what has no API (detach,
+# settings, help: ctrl+b ?). Popups use absolute paths: the server starts with Ghostty's minimal PATH.
 [keys]
 prefix = "ctrl+b"
 next_agent = "prefix+a"
 previous_agent = "prefix+shift+a"
-# alt+1..9: workspace N do herdr (= tarefa N). O AeroSpace usa ctrl+alt+⌘ para workspaces e modos
-# (o teclado manda isso pelo Fluxo) e só mantém alt-h/j/k/l, que o herdr não deve usar.
+# alt+1..9: herdr workspace N (= task N). AeroSpace uses ctrl+alt+⌘ for workspaces and modes
+# (the keyboard sends those through Fluxo) and only keeps alt-h/j/k/l, which herdr must not use.
 switch_workspace = "alt+1..9"
-# worktrees: prefix+shift+g cria (padrão); estes abrem uma existente / removem a checkout
+# worktrees: prefix+shift+g creates (default); these open an existing one / remove the checkout
 open_worktree = "prefix+ctrl+o"
 remove_worktree = "prefix+ctrl+x"
-# leva a pane para a borda da tab com a altura/largura inteira, como o ctrl-w H/J/K/L do Neovim
-# (nativo do build local do herdr: pane.move_to_edge; ver README do dotfiles)
+# moves the pane to the tab's edge at full height/width, like Neovim's ctrl-w H/J/K/L
+# (native in the local herdr build: pane.move_to_edge; see the dotfiles README)
 move_pane_left = "prefix+shift+h"
 move_pane_down = "prefix+shift+j"
 move_pane_up = "prefix+shift+k"
@@ -74,7 +74,7 @@ description = "lazydocker"
 width = "90%"
 height = "90%"
 
-# senhas vêm do Keychain (bin/lazysql-kc); roda no cwd da pane, então acha o .lazysql.toml do projeto
+# passwords come from the Keychain (bin/lazysql-kc); runs in the pane's cwd, so it finds the project's .lazysql.toml
 [[keys.command]]
 key = "prefix+ctrl+s"
 type = "popup"
@@ -91,43 +91,43 @@ description = "gh dash (PRs)"
 width = "95%"
 height = "90%"
 
-# tarefas (bin/task): tarefas ativas, projetos e pastas do zoxide; ctrl-n cria, ctrl-x encerra
+# tasks (bin/task): active tasks, projects and zoxide folders; ctrl-n creates, ctrl-x closes
 [[keys.command]]
 key = "prefix+ctrl+t"
 type = "popup"
 command = "~/.local/bin/task pick"
-description = "tarefas"
+description = "tasks"
 width = "85%"
 height = "80%"
 
-# captura rápida: anota no TASK.md da tarefa da pane focada (ou no Inbox)
+# quick capture: notes into the TASK.md of the focused pane's task (or the Inbox)
 [[keys.command]]
 key = "prefix+ctrl+n"
 type = "popup"
 command = "~/.local/bin/task capture && sleep 0.8"
-description = "captura"
+description = "capture"
 width = "70%"
 height = 6
 
-# mapa do teclado (Crosses), um layer por vez; ←/→ troca
-# wiipo-pulse em modal (plugin keveen.workflow, pulse.sh): roda em segundo plano numa sessão dtach;
-# ctrl+q esconde sem parar o keepalive do túnel SSM, q encerra. Também em ctrl+a o p.
+# keyboard map (Crosses), one layer at a time; ←/→ switches
+# wiipo-pulse as a modal (keveen.workflow plugin, pulse.sh): runs in the background in a dtach session;
+# ctrl+q hides it without stopping the SSM tunnel keepalive, q quits. Also on ctrl+a o p.
 [[keys.command]]
 key = "prefix+ctrl+w"
 type = "popup"
 command = "~/Documents/projects/dotfiles/herdr/plugins/workflow/pulse.sh"
 description = "wiipo-pulse"
-# tamanho do conteúdo do pulse (diagrama de ~80 colunas, ~24 linhas); maior que isso sobra vazio
+# size of pulse's content (~80-column, ~24-line diagram); anything bigger is left empty
 width = 84
 height = 28
 
-# yazi (arquivos) na pasta da pane: c c copia o caminho, g espaço vai para um caminho, ~ mostra tudo.
-# Também em ctrl+a o y. Fora do herdr, `y` no nushell (ao sair, o shell fica na pasta).
+# yazi (files) in the pane's folder: c c copies the path, g space goes to a path, ~ shows everything.
+# Also on ctrl+a o y. Outside herdr, `y` in nushell (on exit, the shell stays in that folder).
 [[keys.command]]
 key = "prefix+ctrl+e"
 type = "popup"
 command = "EDITOR=/opt/homebrew/bin/nvim /opt/homebrew/bin/yazi"
-description = "yazi (arquivos)"
+description = "yazi (files)"
 width = "90%"
 height = "90%"
 
@@ -135,68 +135,68 @@ height = "90%"
 key = "prefix+ctrl+k"
 type = "popup"
 command = "PATH=$HOME/.local/bin:/opt/homebrew/bin:$PATH ~/.local/bin/keymap-view"
-description = "mapa do teclado"
+description = "keyboard map"
 width = "95%"
 height = 24
 
-# plugin keveen.workflow (herdr/plugins/workflow): PR do branch da pane atual em popup.
-# Ctrl+clique em link de PR/issue do GitHub abre o mesmo popup.
+# keveen.workflow plugin (herdr/plugins/workflow): PR of the current pane's branch in a popup.
+# Ctrl+click on a GitHub PR/issue link opens the same popup.
 [[keys.command]]
 key = "prefix+ctrl+r"
 type = "plugin_action"
 command = "keveen.workflow.current-pr"
-description = "PR do branch atual"
+description = "current branch PR"
 
-# "agente notif." do layer Fluxo: substitui o open_notification_target padrão, que só age sobre um
-# toast do herdr na tela (aqui as notificações vão para o macOS)
+# the Fluxo layer's "agente notif." key: replaces the default open_notification_target, which only acts on a
+# herdr toast on screen (here notifications go to macOS)
 [[keys.command]]
 key = "prefix+o"
 type = "plugin_action"
 command = "keveen.workflow.attention"
-description = "agente que precisa de você"
+description = "agent that needs you"
 
-# which-key (ctrl+a). O buscador de panes (bring.py) ficou em ctrl+a p b.
+# which-key (ctrl+a). The pane finder (bring.py) lives at ctrl+a p b.
 [[keys.command]]
 key = "ctrl+a"
 type = "plugin_action"
 command = "keveen.workflow.whichkey"
-description = "menu de comandos (which-key)"
+description = "command menu (which-key)"
 
 [[keys.command]]
 key = "prefix+f"
 type = "popup"
 command = "/opt/homebrew/bin/nu"
-description = "shell flutuante"
+description = "floating shell"
 width = "85%"
 height = "80%"
 
 # ── Interface ──────────────────────────────────────────────────────────────
 [ui]
 accent = "#29b8db"
-# popup aberto acompanha a tab em foco em vez de ficar escondido na tab onde abriu (build local)
+# an open popup follows the focused tab instead of staying hidden in the tab where it opened (local build)
 popup_follows_focus = true
 tab_bar_position = "top"
-# fila de atenção: agents bloqueados primeiro, depois os que terminaram
+# attention queue: blocked agents first, then the ones that finished
 agent_panel_sort = "priority"
-# formas distintas por estado (além da cor), mais fácil de ler que só os pontos
+# distinct shapes per state (besides color), easier to read than dots alone
 status_indicators = "symbols"
 show_agent_labels_on_pane_borders = true
 prompt_new_tab_name = false
-# título da janela do Ghostty (AeroSpace, Mission Control, cmd+tab)
+# Ghostty window title (AeroSpace, Mission Control, cmd+tab)
 window_title = "herdr · {workspace} · {tab}"
 
-# barra de abas: zoom + estado do wiipo-pulse + cota do plano Claude (5h / 7d), gravada pelo statusLine do Claude Code
+# tab bar: zoom + wiipo-pulse state + Claude plan quota (5h / 7d), saved by Claude Code's statusLine
 tab_bar_right = [
   { type = "zoom" },
-  # wiipo-pulse (só dentro de ~/Documents/wiipo): ● ok · ◐ alerta · ✕ elo quebrado · ◌ painel fechado
+  # wiipo-pulse (only inside ~/Documents/wiipo): ● ok · ◐ warning · ✕ broken link · ◌ panel closed
   { type = "command", command = "~/.config/herdr/scripts/pulse-status.sh", interval_seconds = 10, timeout_seconds = 2 },
   { type = "command", command = "~/.config/herdr/scripts/claude-quota.sh", interval_seconds = 30, timeout_seconds = 2 },
 ]
 tab_bar_right_separator = " · "
 
-# Linhas de cada agent. Para o Claude: onde está, no que está trabalhando (título do
-# terminal) e modelo + contexto. O contexto chega como um de três tokens ($ctx_ok,
-# $ctx_warn, $ctx_high) para cada faixa ter sua cor: verde < 50% <= laranja < 80% <= vermelho.
+# Rows for each agent. For Claude: where it is, what it is working on (terminal
+# title) and model + context. Context arrives as one of three tokens ($ctx_ok,
+# $ctx_warn, $ctx_high) so each band gets its color: green < 50% <= orange < 80% <= red.
 [ui.sidebar.agents]
 rows = [["state_icon", "workspace", "tab"], ["agent"]]
 
@@ -215,6 +215,6 @@ claude = [
 [ui.sidebar.spaces]
 rows = [["state_icon", "workspace"], [{ token = "branch", fg = "#a579c3" }, "git_status"]]
 
-# notificação do macOS (via Ghostty) quando um agent em segundo plano termina ou precisa de você
+# macOS notification (via Ghostty) when a background agent finishes or needs you
 [ui.toast]
 delivery = "terminal"

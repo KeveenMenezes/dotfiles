@@ -1,8 +1,8 @@
 #!/bin/bash
-# Abre o popup do which-key (ação keveen.workflow.whichkey, ligada ao ctrl+a). Em bash para abrir
-# rápido: o contexto da pane focada vai para o popup em WK_CTX; $1 opcional abre já num grupo.
-# Se o popup anterior ainda está fechando (ctrl+a logo depois de esc), o herdr responde ui_busy:
-# tenta de novo por até ~0,4 s em vez de ignorar a tecla. WK_TREE é a árvore de teste (tests/e2e.sh).
+# Opens the which-key popup (action keveen.workflow.whichkey, bound to ctrl+a). In bash so it opens
+# fast: the focused pane's context goes to the popup in WK_CTX; an optional $1 opens straight into a group.
+# If the previous popup is still closing (ctrl+a right after esc), herdr answers ui_busy:
+# retries for up to ~0.4 s instead of dropping the key. WK_TREE is the test tree (tests/e2e.sh).
 herdr="${HERDR_BIN_PATH:-/opt/homebrew/bin/herdr}"
 args=(plugin pane open --plugin keveen.workflow --entrypoint whichkey --focus
       --env "WK_CTX=${HERDR_PLUGIN_CONTEXT_JSON:-}")

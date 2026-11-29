@@ -1,25 +1,25 @@
-# Plugin local do herdr (linkado pelo install.sh: herdr plugin link <este diretório>)
-#   - Ctrl+clique num link de PR/issue do GitHub: abre o preview em popup (gh) em vez do navegador
-#   - prefix+ctrl+r: PR do branch da pane atual, no mesmo popup
-#   - prefix+o: foca o agente bloqueado (ou pronto e não visto) há mais tempo
-#   - worktree.created: copia os arquivos locais ignorados (.env, .envrc, *.local…) da worktree
-#     principal para a nova e roda direnv allow
-#   - ctrl+a: which-key do herdr — painel com grupos mnemônicos (w workspaces, t tabs, p panes,
-#     a agents, g git, o abrir, s sistema); a árvore fica em whichkey.toml (whichkey.py)
-#   - ctrl+a p b: buscador de panes de todos os workspaces, com preview ao vivo, para trazer uma
-#     para a tab atual (enter à direita, ctrl-j embaixo, ctrl-o só vai até ela) (bring.py)
-#   - startup: mantém ~/.claude/skills/herdr/SKILL.md igual ao `herdr --skill` da versão instalada
+# Local herdr plugin (linked by install.sh: herdr plugin link <this directory>)
+#   - Ctrl+click on a GitHub PR/issue link: opens the preview in a popup (gh) instead of the browser
+#   - prefix+ctrl+r: PR of the current pane's branch, in the same popup
+#   - prefix+o: focuses the agent blocked (or done and unseen) the longest
+#   - worktree.created: copies the ignored local files (.env, .envrc, *.local…) from the main
+#     worktree into the new one and runs direnv allow
+#   - ctrl+a: herdr which-key — panel with mnemonic groups (w workspaces, t tabs, p panes,
+#     a agents, g git, o open, s system); the tree lives in whichkey.toml (whichkey.py)
+#   - ctrl+a p b: finder for panes across all workspaces, with a live preview, to bring one
+#     into the current tab (enter to the right, ctrl-j below, ctrl-o just goes to it) (bring.py)
+#   - startup: keeps ~/.claude/skills/herdr/SKILL.md identical to the installed version's `herdr --skill`
 id = "keveen.workflow"
 name = "Workflow"
 version = "0.1.0"
 min_herdr_version = "0.9.0"
-description = "GitHub link preview, worktree bootstrap e sync da skill do herdr"
+description = "GitHub link preview, worktree bootstrap and herdr skill sync"
 platforms = ["macos"]
 
 [[startup]]
 command = ["bash", "sync-skill.sh"]
 
-# valida o whichkey.toml (e os bind contra o config.toml); erro vira notificação
+# validates whichkey.toml (and the binds against config.toml); an error becomes a notification
 [[startup]]
 command = ["/opt/homebrew/bin/python3", "-I", "-S", "whichkey.py", "check", "--notify"]
 
@@ -29,33 +29,33 @@ command = ["bash", "worktree-bootstrap.sh"]
 
 [[actions]]
 id = "github-preview"
-title = "Preview do link do GitHub"
+title = "GitHub link preview"
 command = ["bash", "github-open.sh"]
 
 [[actions]]
 id = "current-pr"
-title = "PR do branch atual"
+title = "Current branch PR"
 contexts = ["workspace"]
 command = ["bash", "github-open.sh", "--current"]
 
 [[actions]]
 id = "attention"
-title = "Agente que precisa de você (bloqueado, depois pronto)"
+title = "Agent that needs you (blocked, then done)"
 command = ["bash", "attention.sh"]
 
 [[actions]]
 id = "whichkey"
-title = "Menu de comandos (which-key)"
+title = "Command menu (which-key)"
 command = ["bash", "whichkey-open.sh"]
 
 [[actions]]
 id = "bring"
-title = "Trazer pane de outra tab/workspace para cá"
+title = "Bring a pane here from another tab/workspace"
 command = ["/opt/homebrew/bin/python3", "-I", "-S", "bring.py", "open"]
 
 [[actions]]
 id = "sync-skill"
-title = "Atualizar a skill do herdr no Claude Code"
+title = "Update the herdr skill in Claude Code"
 command = ["bash", "sync-skill.sh"]
 
 [[panes]]
@@ -68,13 +68,13 @@ command = ["bash", "github-preview.sh"]
 
 [[link_handlers]]
 id = "github-pr-issue"
-title = "Preview de PR/issue do GitHub"
+title = "GitHub PR/issue preview"
 pattern = "^https://github\\.com/[^/]+/[^/]+/(issues|pull)/[0-9]+(/.*)?([?#].*)?$"
 action = "github-preview"
 
 [[panes]]
 id = "bring"
-title = "Trazer pane"
+title = "Bring pane"
 placement = "popup"
 width = "88%"
 height = "85%"
