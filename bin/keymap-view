@@ -3,11 +3,11 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
 # ///
-"""keymap-view — mapa do teclado (Crosses 3x6+3) no terminal, um layer por vez.
+"""keymap-view — keyboard map (Crosses 3x6+3) in the terminal, one layer at a time.
 
-Lê o YAML que o keymap-drawer gera no repositório do teclado (img/crosses.yaml).
-←/→ ou h/l troca de layer · 1–9 vai direto · q/esc sai.
-KEYMAP_YAML aponta para outro arquivo.
+Reads the YAML that keymap-drawer generates in the keyboard repository (img/crosses.yaml).
+←/→ or h/l switches layer · 1–9 jumps straight to one · q/esc quits.
+KEYMAP_YAML points to another file.
 """
 import os
 import sys
@@ -17,13 +17,13 @@ import tty
 import yaml
 
 PATH = os.environ.get("KEYMAP_YAML", os.path.expanduser("~/Documents/projects/zmk-for-crosses/img/crosses.yaml"))
-FIRST = ["Fluxo", "Func", "NumSetas", "Pontuacao", "Base", "Mouse"]
-W = 12  # largura de cada tecla
+FIRST = ["Fluxo", "Func", "NumSetas", "Pontuacao", "Base", "Mouse"]  # layer names as defined in the keymap
+W = 12  # width of each key
 ACC, DIM, TXT, HOLD, BOLD, R = "\033[38;2;41;184;219m", "\033[38;2;80;80;80m", "\033[38;2;182;182;182m", "\033[38;2;165;121;195m", "\033[1m", "\033[0m"
 
 
 def key(k):
-    """(tap, hold, tipo) de uma entrada do YAML do keymap-drawer."""
+    """(tap, hold, type) of a keymap-drawer YAML entry."""
     if k is None:
         return "", "", None
     if isinstance(k, (str, int, float)):
@@ -38,7 +38,7 @@ def cell(k):
     if typ == "trans":
         return f"{DIM}{fit('▽')}{R}", " " * (W - 2)
     if typ == "held":
-        return f"{ACC}{BOLD}{fit('● segurado')}{R}", " " * (W - 2)
+        return f"{ACC}{BOLD}{fit('● held')}{R}", " " * (W - 2)
     color = TXT if t else DIM
     return f"{color}{fit(t)}{R}", f"{HOLD}{fit(h)}{R}"
 
@@ -80,7 +80,7 @@ def render(layers, names, i):
     out.append("  " + pad + lb + gap + rb)
     eb = border(3, "╰", "┴", "╯")
     out.append("  " + pad + eb + gap + eb)
-    out += ["", f"  {DIM}←/→ ou h/l troca de layer · 1–{min(len(names), 9)} vai direto · q sai · roxo = segurar{R}"]
+    out += ["", f"  {DIM}←/→ or h/l switches layer · 1–{min(len(names), 9)} jumps straight to one · q quits · purple = hold{R}"]
     return "\n".join(out)
 
 
@@ -102,13 +102,13 @@ def main():
     try:
         data = yaml.safe_load(open(PATH))
     except OSError:
-        sys.exit(f"keymap-view: não achei {PATH} (KEYMAP_YAML)")
+        sys.exit(f"keymap-view: could not find {PATH} (KEYMAP_YAML)")
     layers = data["layers"]
     names = [n for n in FIRST if n in layers] + [n for n in layers if n not in FIRST]
     i = 0
     if len(sys.argv) > 1 and sys.argv[1] in names:
         i = names.index(sys.argv[1])
-    if not sys.stdin.isatty():  # modo não interativo: imprime o layer e sai
+    if not sys.stdin.isatty():  # non-interactive mode: print the layer and exit
         print(render(layers, names, i))
         return
     sys.stdout.write("\033[?25l")

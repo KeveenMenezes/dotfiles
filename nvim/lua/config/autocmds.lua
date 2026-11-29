@@ -93,9 +93,9 @@ vim.api.nvim_create_autocmd({ "InsertLeave", "TextChanged", "FocusLost", "BufLea
   end,
 })
 
--- herdr (prefix+e) abre o scrollback em $EDITOR num arquivo herdr-scrollback-*.
--- Ao copiar dali, remove o recuo comum e a quebra de linha final, para colar
--- comandos no shell sem espaços na frente nem Enter no fim.
+-- herdr (prefix+e) opens the scrollback in $EDITOR in a herdr-scrollback-* file.
+-- When yanking from it, strip the common indent and the trailing newline, so commands
+-- paste into the shell without leading spaces or an Enter at the end.
 local herdr_scrollback_group = vim.api.nvim_create_augroup("keveen_herdr_scrollback", { clear = true })
 
 vim.api.nvim_create_autocmd("TextYankPost", {
