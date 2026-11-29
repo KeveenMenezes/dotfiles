@@ -235,7 +235,7 @@ def enviar(side: str, pkg: pathlib.Path, scan: int) -> int:
         bin_path, dat_path = pathlib.Path(tmp) / "app.bin", pathlib.Path(tmp) / "app.dat"
         bin_path.write_bytes(z.read(man["bin_file"]))
         dat_path.write_bytes(z.read(man["dat_file"]))
-        return subprocess.run([str(helper), str(bin_path), str(dat_path), str(scan)]).returncode
+        return subprocess.run([str(helper), str(bin_path), str(dat_path), str(scan), side]).returncode
 
 
 def send(side: str, pkg, scan: int):

@@ -1,7 +1,13 @@
 // kb-ota-ble — sends a firmware to the Adafruit nRF52 Bootloader over Bluetooth (Nordic Legacy DFU),
 // using only macOS CoreBluetooth. Called by `kb-ota send`; do not use it directly.
 //
-//   kb-ota-ble <application.bin> <application.dat> [scan seconds]
+//   kb-ota-ble <application.bin> <application.dat> [scan seconds] [left|right]
+//
+// Both halves' bootloaders advertise "AdaDFU", so with a side given it checks which half is in OTA
+// mode before writing: the right half is the central, the one connected to the Mac. If the left is in
+// OTA mode the keyboard ("Crosses…") is still connected; if the right is, that link has dropped. A
+// firmware for the other side is never written (that turns the right half into a second left one,
+// and getting it back takes the USB cable).
 //
 // Protocol (Adafruit_nRF52_Bootloader, lib/sdk11/.../ble_dfu.c e dfu_transport_ble.c):
 //   service 00001530-1212-EFDE-1523-785FEABCD123 · control point …1531 (write + notify)
@@ -37,6 +43,12 @@ guard args.count >= 3 else { fail("usage: kb-ota-ble <application.bin> <applicat
 guard let image = FileManager.default.contents(atPath: args[1]) else { fail("could not read \(args[1])") }
 guard let initPacket = FileManager.default.contents(atPath: args[2]) else { fail("could not read \(args[2])") }
 let scanTimeout = args.count > 3 ? (Double(args[3]) ?? 90) : 90
+let side = args.count > 4 ? args[4] : ""
+guard ["", "left", "right"].contains(side) else { fail("side must be left or right, not \(side)") }
+let keyboardName = ProcessInfo.processInfo.environment["KB_OTA_KEYBOARD_NAME"] ?? "Crosses"
+/// Seconds to wait after finding "AdaDFU" before checking the keyboard's link to the Mac: when the
+/// right half reboots into the bootloader, macOS takes a few seconds (supervision timeout) to notice.
+let settleSeconds = 8.0
 
 func u32(_ v: UInt32) -> [UInt8] { [UInt8(v & 0xff), UInt8((v >> 8) & 0xff), UInt8((v >> 16) & 0xff), UInt8((v >> 24) & 0xff)] }
 
@@ -46,7 +58,7 @@ let statusText: [UInt8: String] = [
 ]
 
 final class DFU: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
-    enum Step { case scanning, connecting, waitStart, waitInit, sending, waitReceived, waitValidate, activating, waitingTimeout }
+    enum Step { case scanning, checkingSide, connecting, waitStart, waitInit, sending, waitReceived, waitValidate, activating, waitingTimeout }
     var central: CBCentralManager!
     var peripheral: CBPeripheral?
     var ctrl: CBCharacteristic?
@@ -89,11 +101,41 @@ final class DFU: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         let name = (ad[CBAdvertisementDataLocalNameKey] as? String) ?? p.name ?? ""
         let services = (ad[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID]) ?? []
         guard step == .scanning, name == "AdaDFU" || services.contains(svcUUID) else { return }
-        log("found \"\(name.isEmpty ? "no name" : name)\" (RSSI \(rssi)); connecting…")
-        step = .connecting
         peripheral = p
         c.stopScan()
         p.delegate = self
+        guard !side.isEmpty else {
+            log("found \"\(name.isEmpty ? "no name" : name)\" (RSSI \(rssi)); connecting…")
+            step = .connecting
+            c.connect(p, options: nil)
+            return
+        }
+        log("found \"\(name.isEmpty ? "no name" : name)\" (RSSI \(rssi)); checking it is the \(side.uppercased()) half…")
+        step = .checkingSide
+        DispatchQueue.main.asyncAfter(deadline: .now() + settleSeconds) { self.checkSideThenConnect(c, p) }
+    }
+
+    /// The keyboard as macOS sees it: the right half (central) connected over Bluetooth. macOS hides
+    /// the HID service from apps, but the battery and device information services are visible.
+    func keyboardConnected(_ c: CBCentralManager) -> Bool {
+        c.retrieveConnectedPeripherals(withServices: [CBUUID(string: "180F"), CBUUID(string: "180A")])
+            .contains { ($0.name ?? "").hasPrefix(keyboardName) }
+    }
+
+    func checkSideThenConnect(_ c: CBCentralManager, _ p: CBPeripheral) {
+        let connected = keyboardConnected(c)
+        if side == "left" && !connected {
+            fail("the half in OTA mode looks like the RIGHT one: \"\(keyboardName)\" is not connected to the Mac."
+                + "\n  Nothing was written. Turn that half off and on to leave OTA mode, check the keyboard types"
+                + "\n  over Bluetooth (not only the USB cable), then press Func + OTA on the LEFT corner.")
+        }
+        if side == "right" && connected {
+            fail("the half in OTA mode looks like the LEFT one: \"\(keyboardName)\" is still connected to the Mac."
+                + "\n  Nothing was written. Turn that half off and on to leave OTA mode, then press Func + OTA on the RIGHT corner.")
+        }
+        log(side == "left" ? "it is the left half (the right one is still connected to the Mac); connecting…"
+                           : "it is the right half (the keyboard left the Mac); connecting…")
+        step = .connecting
         c.connect(p, options: nil)
     }
 

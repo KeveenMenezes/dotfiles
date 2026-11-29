@@ -306,6 +306,11 @@ ZMK's reset behavior with `type = 0xA8`, the bootloader's `DFU_MAGIC_OTA_RESET`.
    Left goes first because `Func` + `OTA` on either half goes through the right half (the central, which runs
    the layers), and if the left fails the right keeps working with the Mac. Both bootloaders advertise the same
    name (`AdaDFU`), so only one half is ever in OTA mode; a failure on the left stops before touching the right.
+   Before writing, `kb-ota send left|right|both` checks which half it found: the right half is the central,
+   so while the left is in OTA mode the keyboard is still connected to the Mac over Bluetooth, and while the
+   right is, that link has dropped. A mismatch stops with nothing written (flashing the left firmware into
+   the right half makes it a second left one, which then needs the USB cable: double-press reset and copy
+   `crosses_right-nice_nano_v2-zmk.uf2` to the `NICENANO` drive).
 
 If a transfer fails, the half stays in the bootloader's Bluetooth mode. After 6 minutes without
 activity, the bootloader drops the broken transfer and restarts in Bluetooth mode
