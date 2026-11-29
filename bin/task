@@ -8,7 +8,7 @@
 #   task open <id> [--no-agent] [--no-focus] opens the task's tab in its epic workspace + the implementer
 #   task agent <id> [implementer|tester|reviewer] [--focus]   starts or finds a role agent, prints its name
 #   task agent <epic> controller             the epic's controller
-#   task epic list|open <epic>|sync [--all|ids]|new --github owner/repo "title"|pick
+#   task epic list|open <epic> [--no-agent] [--no-focus]|sync [--all|ids]|new --github owner/repo "title"|pick
 #   task new <ticket|-> <slug> [--repo R…] [--epic E] [--personal] [--base B] [--variant V] [--title T] [--no-open]
 #   task add-repo <id> <repo> [--base B] [--variant V] [--branch EXISTING]
 #   task close <id>                          checks (clean + merged), confirms, removes the worktrees and the tab

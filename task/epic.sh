@@ -489,15 +489,19 @@ epic_list() { # [--json]
     fi
 }
 
-epic_open() { # epic [--no-agent]
-    local e ws t name
-    require_epic "${1:?usage: task epic open <epic>}"
+epic_open() { # epic [--no-agent] [--no-focus]
+    local e ws t name agent=1 focus=1 a
+    require_epic "${1:?usage: task epic open <epic> [--no-agent] [--no-focus]}"
     e=$EPIC
+    shift
+    for a in "$@"; do case $a in --no-agent) agent=0 ;; --no-focus) focus=0 ;; esac; done
     ws=$(epic_workspace "$e")
     while read -r t; do [[ -n $t ]] && task_tab "$t" >/dev/null; done < <(epic_tasks "$e")
-    hj workspace focus "$ws" >/dev/null || true
-    hj tab focus "$(tab_find "$ws" control)" >/dev/null || true
-    if [[ ${2:-} != --no-agent ]]; then
+    if ((focus)); then
+        hj workspace focus "$ws" >/dev/null || true
+        hj tab focus "$(tab_find "$ws" control)" >/dev/null || true
+    fi
+    if ((agent)); then
         name=$(role_up epic "$e" controller) && info "controller: $name"
     fi
 }
