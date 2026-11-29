@@ -279,7 +279,7 @@ The split keyboard ([zmk-for-crosses](https://github.com/KeveenMenezes/zmk-for-c
 		- panes on the same keys as the arrows of the number layer: ← → on the home row (`E`, `A`), ↓ ↑ below them (`J`, `K`)
 		- home row: lazydocker · lazysql · (pane ← →) · zoom
 		- bottom row: lazygit · gh dash · (pane ↓ ↑) · PR of current branch
-	- **Right thumbs:** next agent · previous agent · notified agent.
+	- **Right thumbs:** previous agent · next agent · notified agent.
 	- **Right hand, AeroSpace** (sent as `ctrl+alt+⌘`): workspaces on the same keys as the digits of the number layer (code 1 … scratch 9, web 0) and the service/windows/resize/move/infra modes; outer column: floating shell · workspace picker · goto.
 - **Func layer** (sticky): left home row `ão` (index) and `ões` (middle), volume −/+ and mute around them; bottom row previous · play/pause · next · microphone mute (toggles the input volume via `aerospace/scripts/mic-toggle.sh`, bound to `ctrl+alt+⌘+shift+M`). F-keys on the right in numpad shape; Bluetooth on the left top row; brightness and screenshots on the thumbs. For `ão`/`ões`: the sticky `Func` key, then one key. Other accents use the dead keys (`'`, `~`, `^` and `` ` ``) of the punctuation layer with the macOS "Brazilian – Pro" input source. macOS must see the keyboard as ANSI (`/Library/Preferences/com.apple.keyboardtype`, value 40); as ISO it swaps `` ` ``/`~` for `§`/`±`.
 - **Trackball:** moving it turns on the Mouse layer (ZMK `zip_temp_layer`) for 450 ms after the last movement, but only if no key was pressed in the previous 400 ms, so a ball that wobbles while typing does not trigger it. In that layer the left thumbs are right click · Scroll (hold and roll) · click; any other key turns the layer off and types normally. The base layer has no mouse keys.
@@ -301,6 +301,11 @@ ZMK's reset behavior with `type = 0xA8`, the bootloader's `DFU_MAGIC_OTA_RESET`.
    `~/.cache/kb-ota`), implementing the bootloader's Nordic legacy DFU: start → init packet → image in
    20-byte packets with receipts every 10 → validate (CRC16) → activate. Without a Mac, the
    **nRF Connect** phone app (DFU) also takes the zip.
+   `kb-ota send ambos [--latest]` does both halves in one run: it checks both packages first, updates the left
+   half, and only after you confirm the left one is back (press Enter) asks for `Func` + `OTA` on the right one.
+   Left goes first because `Func` + `OTA` on either half goes through the right half (the central, which runs
+   the layers), and if the left fails the right keeps working with the Mac. Both bootloaders advertise the same
+   name (`AdaDFU`), so only one half is ever in OTA mode; a failure on the left stops before touching the right.
 
 If a transfer fails, the half stays in the bootloader's Bluetooth mode. After 6 minutes without
 activity, the bootloader drops the broken transfer and restarts in Bluetooth mode

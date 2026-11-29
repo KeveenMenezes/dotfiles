@@ -9,6 +9,7 @@ padrão do Python. O envio é feito pelo app nRF Connect (iPhone/Android), funç
   kb-ota verify PACOTE.zip                                       confere manifesto, cabeçalho e CRC
   kb-ota info ARQ.uf2                                            mostra endereços e tamanho
   kb-ota send left|right [--latest] [--zip PACOTE] [--scan SEG]   envia pelo Bluetooth do Mac (CoreBluetooth)
+  kb-ota send ambos [--latest] [--scan SEG]                      esquerda e depois direita, com confirmação
   kb-ota fetch [--branch 36]                                     baixa o último build verde do CI
 
 Fluxo: `kb-ota send right` (ou left) → aperte Func + OTA (canto superior externo daquele lado) → o
@@ -211,7 +212,8 @@ def fetch(branch: str):
     print(f"  {len(uf2s)} arquivo(s) em {dest}", file=sys.stderr)
 
 
-def send(side: str, pkg, scan: int):
+def preparar(side: str, pkg=None) -> pathlib.Path:
+    """Pacote do lado, gerado do .uf2 se faltar ou estiver mais velho que ele."""
     if pkg is None:
         pkg = DEFAULT_DIR / "ota" / f"crosses_{side}-ota.zip"
         uf2 = DEFAULT_DIR / "firmware" / f"crosses_{side}-nice_nano_v2-zmk.uf2"
@@ -221,6 +223,10 @@ def send(side: str, pkg, scan: int):
             build_package(uf2, pkg)  # pacote ausente ou mais velho que o .uf2
     elif not pkg.exists():
         die(f"não achei {pkg}")
+    return pkg
+
+
+def enviar(side: str, pkg: pathlib.Path, scan: int) -> int:
     r = verify(pkg)
     print(f"{pkg.name}: {r['size']} bytes, CRC16 {r['crc']:#06x}", file=sys.stderr)
     helper = ble_helper()
@@ -229,8 +235,37 @@ def send(side: str, pkg, scan: int):
         bin_path, dat_path = pathlib.Path(tmp) / "app.bin", pathlib.Path(tmp) / "app.dat"
         bin_path.write_bytes(z.read(man["bin_file"]))
         dat_path.write_bytes(z.read(man["dat_file"]))
-        rc = subprocess.run([str(helper), str(bin_path), str(dat_path), str(scan)]).returncode
-    sys.exit(rc)
+        return subprocess.run([str(helper), str(bin_path), str(dat_path), str(scan)]).returncode
+
+
+def send(side: str, pkg, scan: int):
+    sys.exit(enviar(side, preparar(side, pkg), scan))
+
+
+def send_both(scan: int):
+    """Esquerda e depois direita, nunca as duas ao mesmo tempo.
+
+    A esquerda vai primeiro: o Func + OTA de uma metade passa pela direita (a central, que processa
+    os layers), então a direita precisa estar ligada; e, se a esquerda falhar, a direita continua
+    funcionando com o Mac. Os bootloaders das duas anunciam o mesmo nome ("AdaDFU"), por isso só uma
+    metade fica em modo OTA por vez e a direita só começa depois de você confirmar que a esquerda
+    voltou."""
+    if not sys.stdin.isatty():
+        die("kb-ota send ambos pede confirmação entre as metades; rode num terminal")
+    pkgs = {side: preparar(side) for side in ("left", "right")}
+    for pkg in pkgs.values():
+        verify(pkg)  # os dois pacotes conferidos antes de tocar no teclado
+    print("1/2 esquerda: quando aparecer \"procurando\", aperte Func + OTA na metade ESQUERDA.", file=sys.stderr)
+    if enviar("left", pkgs["left"], scan) != 0:
+        die("a esquerda não terminou e a direita não foi mexida; tente de novo com kb-ota send left")
+    try:
+        input("2/2 direita: espere a esquerda voltar (digite algo nela) e aperte Enter… ")
+    except (EOFError, KeyboardInterrupt):
+        die("\nparei antes da direita; a esquerda já está atualizada (kb-ota send right quando quiser)")
+    print("quando aparecer \"procurando\", aperte Func + OTA na metade DIREITA.", file=sys.stderr)
+    if enviar("right", pkgs["right"], scan) != 0:
+        die("a direita não terminou; tente de novo com kb-ota send right")
+    print("as duas metades foram atualizadas", file=sys.stderr)
 
 
 def main():
@@ -245,7 +280,7 @@ def main():
     i = sub.add_parser("info")
     i.add_argument("uf2", type=pathlib.Path)
     sd = sub.add_parser("send")
-    sd.add_argument("side", choices=["left", "right"])
+    sd.add_argument("side", choices=["left", "right", "ambos"])
     sd.add_argument("--zip", type=pathlib.Path)
     sd.add_argument("--latest", action="store_true", help="baixa o último build verde do CI antes de enviar")
     sd.add_argument("--branch", default="36", help="branch do CI para --latest (padrão: 36)")
@@ -264,7 +299,12 @@ def main():
             if a.zip:
                 die("--latest e --zip não combinam")
             fetch(a.branch)
-        send(a.side, a.zip, a.scan)
+        if a.side == "ambos":
+            if a.zip:
+                die("--zip vale para um lado só: kb-ota send left --zip PACOTE")
+            send_both(a.scan)
+        else:
+            send(a.side, a.zip, a.scan)
     elif a.cmd == "info":
         start, image, family = uf2_to_bin(a.uf2)
         sp, reset = sanity_check(start, image, a.uf2.name)
