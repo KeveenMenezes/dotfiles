@@ -2,12 +2,17 @@
 // using only macOS CoreBluetooth. Called by `kb-ota send`; do not use it directly.
 //
 //   kb-ota-ble <application.bin> <application.dat> [scan seconds] [left|right]
+//   kb-ota-ble --learn [scan seconds]          only tells which half is in OTA mode, writes nothing
 //
-// Both halves' bootloaders advertise "AdaDFU", so with a side given it checks which half is in OTA
-// mode before writing: the right half is the central, the one connected to the Mac. If the left is in
-// OTA mode the keyboard ("Crosses…") is still connected; if the right is, that link has dropped. A
-// firmware for the other side is never written (that turns the right half into a second left one,
-// and getting it back takes the USB cable).
+// Both halves' bootloaders advertise "AdaDFU", so with a side given it makes sure it writes to that
+// half (a left firmware in the right half turns it into a second left one, which then needs the USB
+// cable). After the first "AdaDFU" it keeps scanning for a few seconds to see every half in OTA mode:
+//   - a known Bluetooth identity for the side (env KB_OTA_LEFT_ID / KB_OTA_RIGHT_ID) picks that device;
+//   - one half only: the right half is the central, the one connected to the Mac, so the keyboard
+//     ("Crosses…") still connected means the left is in OTA mode, and a dropped link means the right;
+//   - both halves (one key puts both into OTA mode): the unknown one is the side whose identity is
+//     not known yet; with neither known it refuses.
+// Every side it works out is written as "side identifier" lines to env KB_OTA_LEARN_FILE.
 //
 // Protocol (Adafruit_nRF52_Bootloader, lib/sdk11/.../ble_dfu.c e dfu_transport_ble.c):
 //   service 00001530-1212-EFDE-1523-785FEABCD123 · control point …1531 (write + notify)
@@ -39,13 +44,22 @@ func log(_ s: String) { FileHandle.standardError.write((s + "\n").data(using: .u
 func fail(_ s: String) -> Never { log("kb-ota: " + s); exit(1) }
 
 let args = CommandLine.arguments
-guard args.count >= 3 else { fail("usage: kb-ota-ble <application.bin> <application.dat> [scan seconds]") }
-guard let image = FileManager.default.contents(atPath: args[1]) else { fail("could not read \(args[1])") }
-guard let initPacket = FileManager.default.contents(atPath: args[2]) else { fail("could not read \(args[2])") }
-let scanTimeout = args.count > 3 ? (Double(args[3]) ?? 90) : 90
-let side = args.count > 4 ? args[4] : ""
+let learnOnly = args.count > 1 && args[1] == "--learn"
+guard learnOnly || args.count >= 3 else {
+    fail("usage: kb-ota-ble <application.bin> <application.dat> [scan seconds] [left|right] | --learn [scan seconds]")
+}
+let image = learnOnly ? Data() : (FileManager.default.contents(atPath: args[1]) ?? { fail("could not read \(args[1])") }())
+let initPacket = learnOnly ? Data() : (FileManager.default.contents(atPath: args[2]) ?? { fail("could not read \(args[2])") }())
+let scanArg = learnOnly ? 2 : 3
+let scanTimeout = args.count > scanArg ? (Double(args[scanArg]) ?? 90) : 90
+let side = !learnOnly && args.count > 4 ? args[4] : ""
 guard ["", "left", "right"].contains(side) else { fail("side must be left or right, not \(side)") }
-let keyboardName = ProcessInfo.processInfo.environment["KB_OTA_KEYBOARD_NAME"] ?? "Crosses"
+let env = ProcessInfo.processInfo.environment
+let keyboardName = env["KB_OTA_KEYBOARD_NAME"] ?? "Crosses"
+let knownIds: [String: UUID] = ["left": env["KB_OTA_LEFT_ID"], "right": env["KB_OTA_RIGHT_ID"]]
+    .compactMapValues { $0.flatMap(UUID.init(uuidString:)) }
+let learnFile = env["KB_OTA_LEARN_FILE"]
+func otherSide(_ s: String) -> String { s == "left" ? "right" : "left" }
 /// Seconds to wait after finding "AdaDFU" before checking the keyboard's link to the Mac: when the
 /// right half reboots into the bootloader, macOS takes a few seconds (supervision timeout) to notice.
 let settleSeconds = 8.0
@@ -58,7 +72,7 @@ let statusText: [UInt8: String] = [
 ]
 
 final class DFU: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
-    enum Step { case scanning, checkingSide, connecting, waitStart, waitInit, sending, waitReceived, waitValidate, activating, waitingTimeout }
+    enum Step { case scanning, settling, connecting, waitStart, waitInit, sending, waitReceived, waitValidate, activating, waitingTimeout }
     var central: CBCentralManager!
     var peripheral: CBPeripheral?
     var ctrl: CBCharacteristic?
@@ -69,6 +83,7 @@ final class DFU: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     var lastPercent = -5
     var attempt = 1
     var started = Date()
+    var seen: [UUID: CBPeripheral] = [:]
     let image: Data
     let initPacket: Data
     let scanTimeout: Double
@@ -84,7 +99,8 @@ final class DFU: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     func centralManagerDidUpdateState(_ c: CBCentralManager) {
         switch c.state {
         case .poweredOn:
-            log("searching for the keyboard in OTA mode (\"AdaDFU\")… press Func + OTA on the half to update")
+            log(learnOnly ? "searching for a half in OTA mode (\"AdaDFU\")… press Func + OTA; nothing will be written"
+                          : "searching for the keyboard in OTA mode (\"AdaDFU\")… press Func + OTA on the half to update")
             c.scanForPeripherals(withServices: nil, options: nil)
             DispatchQueue.main.asyncAfter(deadline: .now() + self.scanTimeout) {
                 if self.step == .scanning { fail("no device in OTA mode within \(Int(self.scanTimeout)) s") }
@@ -100,19 +116,21 @@ final class DFU: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     func centralManager(_ c: CBCentralManager, didDiscover p: CBPeripheral, advertisementData ad: [String: Any], rssi: NSNumber) {
         let name = (ad[CBAdvertisementDataLocalNameKey] as? String) ?? p.name ?? ""
         let services = (ad[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID]) ?? []
-        guard step == .scanning, name == "AdaDFU" || services.contains(svcUUID) else { return }
-        peripheral = p
-        c.stopScan()
-        p.delegate = self
-        guard !side.isEmpty else {
-            log("found \"\(name.isEmpty ? "no name" : name)\" (RSSI \(rssi)); connecting…")
-            step = .connecting
-            c.connect(p, options: nil)
+        guard step == .scanning || step == .settling, name == "AdaDFU" || services.contains(svcUUID) else { return }
+        guard seen[p.identifier] == nil else { return }
+        seen[p.identifier] = p
+        let known = knownIds.first { $0.value == p.identifier }?.key
+        log("found \"\(name.isEmpty ? "no name" : name)\" (RSSI \(rssi))" + (known.map { ", the \($0.uppercased()) half" } ?? ""))
+        if side.isEmpty && !learnOnly {  // no side given: the old behavior, connect right away
+            c.stopScan()
+            connect(c, p)
             return
         }
-        log("found \"\(name.isEmpty ? "no name" : name)\" (RSSI \(rssi)); checking it is the \(side.uppercased()) half…")
-        step = .checkingSide
-        DispatchQueue.main.asyncAfter(deadline: .now() + settleSeconds) { self.checkSideThenConnect(c, p) }
+        if step == .scanning {
+            step = .settling
+            log("waiting \(Int(settleSeconds)) s to see every half in OTA mode…")
+            DispatchQueue.main.asyncAfter(deadline: .now() + settleSeconds) { self.decide(c) }
+        }
     }
 
     /// The keyboard as macOS sees it: the right half (central) connected over Bluetooth. macOS hides
@@ -122,19 +140,60 @@ final class DFU: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             .contains { ($0.name ?? "").hasPrefix(keyboardName) }
     }
 
-    func checkSideThenConnect(_ c: CBCentralManager, _ p: CBPeripheral) {
-        let connected = keyboardConnected(c)
-        if side == "left" && !connected {
-            fail("the half in OTA mode looks like the RIGHT one: \"\(keyboardName)\" is not connected to the Mac."
-                + "\n  Nothing was written. Turn that half off and on to leave OTA mode, check the keyboard types"
-                + "\n  over Bluetooth (not only the USB cable), then press Func + OTA on the LEFT corner.")
+    /// Which side each half in OTA mode is, from the known identities, the link check and elimination.
+    func identify(_ c: CBCentralManager) -> [UUID: String] {
+        var sides: [UUID: String] = [:]
+        for (id, _) in seen { if let s = knownIds.first(where: { $0.value == id })?.key { sides[id] = s } }
+        let unknown = seen.keys.filter { sides[$0] == nil }
+        if seen.count == 1, let id = unknown.first {
+            sides[id] = keyboardConnected(c) ? "left" : "right"
+        } else if seen.count == 2, unknown.count == 1, let other = sides.values.first {
+            sides[unknown[0]] = otherSide(other)
         }
-        if side == "right" && connected {
-            fail("the half in OTA mode looks like the LEFT one: \"\(keyboardName)\" is still connected to the Mac."
-                + "\n  Nothing was written. Turn that half off and on to leave OTA mode, then press Func + OTA on the RIGHT corner.")
+        return sides
+    }
+
+    func remember(_ sides: [UUID: String]) {
+        guard let path = learnFile else { return }
+        let lines = sides.filter { knownIds[$0.value] != $0.key }.map { "\($0.value) \($0.key.uuidString)\n" }.joined()
+        guard !lines.isEmpty else { return }
+        if let h = FileHandle(forWritingAtPath: path) {
+            h.seekToEndOfFile(); h.write(Data(lines.utf8)); h.closeFile()
+        } else {
+            FileManager.default.createFile(atPath: path, contents: Data(lines.utf8))
         }
-        log(side == "left" ? "it is the left half (the right one is still connected to the Mac); connecting…"
-                           : "it is the right half (the keyboard left the Mac); connecting…")
+    }
+
+    func decide(_ c: CBCentralManager) {
+        c.stopScan()
+        let sides = identify(c)
+        if seen.count > 2 { fail("found \(seen.count) devices in OTA mode; expected at most 2. Nothing was written.") }
+        if sides.count < seen.count {
+            fail("both halves are in OTA mode and I don't know which is which yet. Nothing was written."
+                + "\n  Turn both halves off and on, then teach it the left one: kb-ota learn, and press Func + the"
+                + "\n  LEFT top outer key (that one puts only the left half into OTA mode).")
+        }
+        remember(sides)
+        if learnOnly {
+            for (id, s) in sides { log("the \(s.uppercased()) half is \(id.uuidString)") }
+            log("learned. Turn the half (or halves) in OTA mode off and on to get back to typing.")
+            exit(0)
+        }
+        guard let target = sides.first(where: { $0.value == side })?.key, let p = seen[target] else {
+            let found = sides.values.map { $0.uppercased() }.sorted().joined(separator: " and ")
+            fail("the half in OTA mode is the \(found) one, not the \(side.uppercased()). Nothing was written."
+                + "\n  Turn it off and on to leave OTA mode, then press Func + OTA for the \(side.uppercased()) half.")
+        }
+        if let other = sides.first(where: { $0.value != side }) {
+            log("the \(other.value.uppercased()) half is also in OTA mode; it waits there (kb-ota send \(other.value), or turn it off and on)")
+        }
+        log("writing to the \(side.uppercased()) half (\(target.uuidString.prefix(8))…); connecting…")
+        connect(c, p)
+    }
+
+    func connect(_ c: CBCentralManager, _ p: CBPeripheral) {
+        peripheral = p
+        p.delegate = self
         step = .connecting
         c.connect(p, options: nil)
     }
@@ -258,7 +317,7 @@ final class DFU: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         step = .waitingTimeout
         if let p = peripheral { central.cancelPeripheralConnection(p) }
         offset = 0; sinceReceipt = 0; lastPercent = -5
-        ctrl = nil; pkt = nil; peripheral = nil
+        ctrl = nil; pkt = nil; peripheral = nil; seen = [:]
         let wait = 390
         log("the bootloader has a previous transfer left halfway; it drops it after 6 min of inactivity.")
         for m in stride(from: 60, to: wait, by: 60) {

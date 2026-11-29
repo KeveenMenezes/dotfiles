@@ -9,7 +9,8 @@ standard library. The upload is done with the nRF Connect app (iPhone/Android), 
   kb-ota verify PACKAGE.zip                                      checks manifest, header and CRC
   kb-ota info FILE.uf2                                           shows addresses and size
   kb-ota send left|right [--latest] [--zip PACKAGE] [--scan SEC] sends over the Mac's Bluetooth (CoreBluetooth)
-  kb-ota send both [--latest] [--scan SEC]                       left and then right, with confirmation
+  kb-ota send both [--latest] [--scan SEC]                       both halves; one Func + OTA once both are known
+  kb-ota learn [--scan SEC]                                      tells which half is in OTA mode and remembers it
   kb-ota fetch [--branch 36]                                     downloads the latest green CI build
 
 Flow: `kb-ota send right` (or left) → press Func + OTA (outer top corner of that side) → the
@@ -226,16 +227,50 @@ def preparar(side: str, pkg=None) -> pathlib.Path:
     return pkg
 
 
+HALVES = pathlib.Path.home() / ".config" / "kb-ota" / "halves.json"
+
+
+def halves() -> dict:
+    """Bluetooth identity (CoreBluetooth identifier on this Mac) of each half's bootloader."""
+    try:
+        return json.loads(HALVES.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def run_helper(argv: list) -> int:
+    """Runs the Bluetooth helper with the known identities and stores the ones it works out."""
+    known = halves()
+    env = {**os.environ, **{f"KB_OTA_{s.upper()}_ID": known[s] for s in ("left", "right") if s in known}}
+    with tempfile.TemporaryDirectory() as tmp:
+        learned_file = pathlib.Path(tmp) / "learned"
+        env["KB_OTA_LEARN_FILE"] = str(learned_file)
+        rc = subprocess.run([str(ble_helper()), *argv], env=env).returncode
+        if learned_file.exists():
+            pairs = [l.split() for l in learned_file.read_text().splitlines() if l.strip()]
+            for side, ident in pairs:
+                if known.get(side) not in (None, ident):
+                    print(f"note: the {side} half's identity changed ({known[side][:8]}… → {ident[:8]}…)", file=sys.stderr)
+                known[side] = ident
+            HALVES.parent.mkdir(parents=True, exist_ok=True)
+            HALVES.write_text(json.dumps(known, indent=2) + "\n")
+            print(f"remembered: {', '.join(s for s, _ in pairs)} ({HALVES})", file=sys.stderr)
+    return rc
+
+
+def learn(scan: int):
+    sys.exit(run_helper(["--learn", str(scan)]))
+
+
 def enviar(side: str, pkg: pathlib.Path, scan: int) -> int:
     r = verify(pkg)
     print(f"{pkg.name}: {r['size']} bytes, CRC16 {r['crc']:#06x}", file=sys.stderr)
-    helper = ble_helper()
     with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(pkg) as z:
         man = json.loads(z.read("manifest.json"))["manifest"]["application"]
         bin_path, dat_path = pathlib.Path(tmp) / "app.bin", pathlib.Path(tmp) / "app.dat"
         bin_path.write_bytes(z.read(man["bin_file"]))
         dat_path.write_bytes(z.read(man["dat_file"]))
-        return subprocess.run([str(helper), str(bin_path), str(dat_path), str(scan), side]).returncode
+        return run_helper([str(bin_path), str(dat_path), str(scan), side])
 
 
 def send(side: str, pkg, scan: int):
@@ -243,25 +278,35 @@ def send(side: str, pkg, scan: int):
 
 
 def send_both(scan: int):
-    """Left and then right, never both at the same time.
+    """Both halves, one after the other, never mixing their firmwares.
 
-    The left goes first: Func + OTA on either half goes through the right one (the central, which
-    processes the layers), so the right must be on; and, if the left fails, the right keeps working
-    with the Mac. Both bootloaders advertise the same name ("AdaDFU"), so only one half is in OTA
-    mode at a time and the right only starts after you confirm the left is back."""
-    if not sys.stdin.isatty():
-        die("kb-ota send both asks for confirmation between the halves; run it in a terminal")
+    Once both identities are known (kb-ota learn, or any single-side send), one Func + the RIGHT top
+    outer key (&otaall) puts both halves into OTA mode and each one gets its own firmware by identity.
+    Until then: left first with the LEFT corner (only the left goes into OTA mode; the right, the
+    central, stays connected and confirms it), then the right."""
     pkgs = {side: preparar(side) for side in ("left", "right")}
     for pkg in pkgs.values():
         verify(pkg)  # both packages checked before touching the keyboard
-    print("1/2 left: when \"searching\" shows up, press Func + OTA on the LEFT half.", file=sys.stderr)
+    if all(s in halves() for s in ("left", "right")):
+        print("press Func + the RIGHT top outer key once: both halves go into OTA mode.", file=sys.stderr)
+        if enviar("left", pkgs["left"], scan) != 0:
+            die("the left did not finish and the right was not written; run kb-ota send both again")
+        print("left done; now the right (it has been waiting in OTA mode).", file=sys.stderr)
+        if enviar("right", pkgs["right"], scan) != 0:
+            die("the right did not finish; kb-ota send right (press Func + the RIGHT top outer key if it left OTA mode)")
+        print("both halves were updated", file=sys.stderr)
+        return
+    if not sys.stdin.isatty():
+        die("the halves are not known yet, so this asks for confirmation between them; run it in a terminal")
+    print("1/2 left: when \"searching\" shows up, press Func + the LEFT top outer key (only the left half).",
+          file=sys.stderr)
     if enviar("left", pkgs["left"], scan) != 0:
         die("the left did not finish and the right was not touched; try again with kb-ota send left")
     try:
         input("2/2 right: wait for the left to come back (type something on it) and press Enter… ")
     except (EOFError, KeyboardInterrupt):
         die("\nstopped before the right; the left is already updated (kb-ota send right whenever you want)")
-    print("when \"searching\" shows up, press Func + OTA on the RIGHT half.", file=sys.stderr)
+    print("when \"searching\" shows up, press Func + the RIGHT top outer key.", file=sys.stderr)
     if enviar("right", pkgs["right"], scan) != 0:
         die("the right did not finish; try again with kb-ota send right")
     print("both halves were updated", file=sys.stderr)
@@ -283,6 +328,8 @@ def main():
     sd.add_argument("--zip", type=pathlib.Path)
     sd.add_argument("--latest", action="store_true", help="download the latest green CI build before sending")
     sd.add_argument("--branch", default="36", help="CI branch for --latest (default: 36)")
+    le = sub.add_parser("learn")
+    le.add_argument("--scan", type=int, default=90, help="seconds searching for a half in OTA mode")
     fe = sub.add_parser("fetch")
     fe.add_argument("--branch", default="36")
     sd.add_argument("--scan", type=int, default=90, help="seconds spent searching for the keyboard in OTA mode")
@@ -291,7 +338,9 @@ def main():
     # CRC self-test with the standard CCITT-FALSE vector ("123456789" → 0x29B1)
     assert crc16_nordic(b"123456789") == 0x29B1 == binascii.crc_hqx(b"123456789", 0xFFFF)
 
-    if a.cmd == "fetch":
+    if a.cmd == "learn":
+        learn(a.scan)
+    elif a.cmd == "fetch":
         fetch(a.branch)
     elif a.cmd == "send":
         if a.latest:

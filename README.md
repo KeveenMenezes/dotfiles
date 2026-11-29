@@ -288,29 +288,35 @@ The split keyboard ([zmk-for-crosses](https://github.com/KeveenMenezes/zmk-for-c
 
 ### Keyboard firmware over Bluetooth (no cable)
 
-The keyboard's bootloader (Adafruit nRF52) can take firmware over Bluetooth. The `OTA` key of the
-`Func` layer (top outer corner of each side) reboots **that half** into the bootloader's Bluetooth mode:
-ZMK's reset behavior with `type = 0xA8`, the bootloader's `DFU_MAGIC_OTA_RESET`.
+The keyboard's bootloader (Adafruit nRF52) can take firmware over Bluetooth. On the `Func` layer, the left
+top outer key reboots **the left half** into the bootloader's Bluetooth mode (ZMK's reset behavior with
+`type = 0xA8`, the bootloader's `DFU_MAGIC_OTA_RESET`), and the right top outer key reboots **both halves**
+into it (`&otaall`, see below).
 
 1. `kb-ota fetch` downloads the latest green CI build of branch `36` (`--branch` for another) into `~/Downloads/firmware-crosses/firmware/`. Or skip this step: `kb-ota send right --latest` fetches and sends in one go.
 2. `kb-ota package` builds `~/Downloads/firmware-crosses/ota/crosses_{left,right}-ota.zip`. These are Nordic
    legacy DFU packages: the image from `0x26000`, device type `0x0052`, SoftDevice `0xFFFE` and CRC16,
    made with the Python standard library only. `kb-ota verify <zip>` checks a package.
-3. `kb-ota send right` (or `left`), then press `Func` + `OTA` on that half. The upload starts by itself
+3. `kb-ota send left` (or `right`, or `both`), then press `Func` + the top outer key (left: left half only;
+   right: both halves). The upload starts by itself
    over the Mac's Bluetooth (`bin/kb-ota-ble.swift`, CoreBluetooth only, compiled once into
    `~/.cache/kb-ota`), implementing the bootloader's Nordic legacy DFU: start → init packet → image in
    20-byte packets with receipts every 10 → validate (CRC16) → activate. Without a Mac, the
    **nRF Connect** phone app (DFU) also takes the zip.
-   `kb-ota send both [--latest]` does both halves in one run: it checks both packages first, updates the left
-   half, and only after you confirm the left one is back (press Enter) asks for `Func` + `OTA` on the right one.
-   Left goes first because `Func` + `OTA` on either half goes through the right half (the central, which runs
-   the layers), and if the left fails the right keeps working with the Mac. Both bootloaders advertise the same
-   name (`AdaDFU`), so only one half is ever in OTA mode; a failure on the left stops before touching the right.
-   Before writing, `kb-ota send left|right|both` checks which half it found: the right half is the central,
-   so while the left is in OTA mode the keyboard is still connected to the Mac over Bluetooth, and while the
-   right is, that link has dropped. A mismatch stops with nothing written (flashing the left firmware into
-   the right half makes it a second left one, which then needs the USB cable: double-press reset and copy
-   `crosses_right-nice_nano_v2-zmk.uf2` to the `NICENANO` drive).
+   Both bootloaders advertise the same name (`AdaDFU`), so `kb-ota` tells the halves apart by their
+   Bluetooth identity, kept in `~/.config/kb-ota/halves.json`. It learns them by itself: with one half in
+   OTA mode, the right half (the central) still connected to the Mac means it is the left one, and a
+   dropped link means the right one; with both in OTA mode and one already known, the other is the other
+   side. `kb-ota learn` only does that, without writing anything. It never writes a firmware into a half it
+   cannot identify, or into the wrong one (the left firmware in the right half makes it a second left one,
+   which then needs the USB cable: double-press reset and copy `crosses_right-nice_nano_v2-zmk.uf2` to the
+   `NICENANO` drive).
+   - `Func` + the **left** top outer key (`&ota`) puts only the left half into OTA mode.
+   - `Func` + the **right** top outer key (`&otaall`, a small behavior in the keyboard repo) puts **both**
+     halves into OTA mode: the right forwards it to the left and reboots 500 ms later.
+   - `kb-ota send both [--latest]`: once both halves are known, one `Func` + right corner and it writes the
+     left and then the right, each with its own firmware. Until then it goes left (left corner) and then
+     right, asking you to confirm in between, and learns both on the way.
 
 If a transfer fails, the half stays in the bootloader's Bluetooth mode. After 6 minutes without
 activity, the bootloader drops the broken transfer and restarts in Bluetooth mode
