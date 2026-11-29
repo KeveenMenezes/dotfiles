@@ -93,8 +93,8 @@ alt-k = 'focus up'
 alt-l = 'focus right'
 
 # See: https://nikitabobko.github.io/AeroSpace/commands#workspace
-# Workspaces, modos e o script de infra usam ctrl+alt+⌘ (enviado pela camada Fluxo do teclado);
-# alt+1..9 fica livre para o herdr (workspace/tarefa N). alt-h/j/k/l continua aqui.
+# Workspaces, modes and the infra script use ctrl+alt+⌘ (sent by the keyboard's Fluxo layer);
+# alt+1..9 stays free for herdr (workspace/task N). alt-h/j/k/l stays here.
 ctrl-alt-cmd-0 = 'workspace web'
 ctrl-alt-cmd-1 = 'workspace code'
 ctrl-alt-cmd-2 = 'workspace infra'
@@ -112,7 +112,7 @@ ctrl-alt-cmd-w = 'mode windows'
 ctrl-alt-cmd-m = 'mode move'
 
 ctrl-alt-cmd-shift-i = 'exec-and-forget /Users/keveenmenezes/Documents/projects/dotfiles/aerospace/scripts/infra.sh'
-# microfone mudo/ligado (tecla "mic" do layer Func do teclado)
+# microphone mute/unmute ("mic" key of the keyboard's Func layer)
 ctrl-alt-cmd-shift-m = 'exec-and-forget /Users/keveenmenezes/Documents/projects/dotfiles/aerospace/scripts/mic-toggle.sh'
 
 [mode.service.binding]

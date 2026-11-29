@@ -16,7 +16,7 @@ This repository contains configuration files and scripts for customizing your de
 	- `config`: Ghostty terminal config. Opens straight into herdr, so reopening Ghostty reattaches to the running agents.
 	- `themes/prom-wiki`: Prom-Wiki color theme for Ghostty.
 
-- **bin/tema** + **themes/** — switches the whole terminal theme: `tema prometheus | catppuccin | kanagawa | gruvbox | zenwritten` (or `ctrl+a s t`). Prometheus is the base; every other theme is a color table `themes/<tema>/map.tsv` (Prometheus hex → theme hex, bijective, so switching back is exact). It rewrites the colors of herdr, starship, nushell, Ghostty and the Claude statusline, points Ghostty/resterm/yazi/wiipo-pulse/Neovim at the theme by name (Neovim uses the official catppuccin, kanagawa, gruvbox and zenwritten colorschemes), writes the Claude Code theme `~/.claude*/themes/tema.json` (selected as `"theme": "custom:tema"` in settings; open sessions reload it on the spot): Catppuccin, Kanagawa, Gruvbox and Zenwritten have their own Claude colors (`claude/themes/<tema>.json`, generated from `claude/themes/fonte.json` by `tema gerar`, so they switch live); Prometheus uses Claude's `dark-ansi`, which takes the terminal palette (the Ghostty theme) and swaps the `# >>> tema` blocks of lazygit, lazydocker, gh-dash, atuin, lazysql and the nushell autoload (fzf, bat/delta). `tema gerar` regenerates the other themes' files (blocks, bat, atuin, resterm, Ghostty) from the prom-wiki ones.
+- **bin/theme** + **themes/** — switches the whole terminal theme: `theme prometheus | catppuccin | kanagawa | gruvbox | zenwritten` (or `ctrl+a s t`). Prometheus is the base; every other theme is a color table `themes/<theme>/map.tsv` (Prometheus hex → theme hex, bijective, so switching back is exact). It rewrites the colors of herdr, starship, nushell, Ghostty and the Claude statusline; points Ghostty/resterm/yazi/wiipo-pulse/Neovim at the theme by name (Neovim uses the official catppuccin, kanagawa, gruvbox and zenwritten colorschemes); writes the Claude Code theme `~/.claude*/themes/tema.json` (selected as `"theme": "custom:tema"` in settings; open sessions reload it on the spot): Catppuccin, Kanagawa, Gruvbox and Zenwritten have their own Claude colors (`claude/themes/<theme>.json`, generated from `claude/themes/fonte.json` by `theme generate`, so they switch live), while Prometheus uses Claude's `dark-ansi`, which takes the terminal palette (the Ghostty theme); and swaps the `# >>> tema` blocks of lazygit, lazydocker, gh-dash, atuin, lazysql and the nushell autoload (fzf, bat/delta). `theme generate` regenerates the other themes' files (blocks, bat, atuin, resterm, Ghostty) from the prom-wiki ones, and `theme restore` copies back the backup taken before the first switch. The current theme is kept in `~/.config/tema`.
 
 - **herdr/** — [herdr](https://herdr.dev), terminal multiplexer built for AI coding agents
 	- `config.toml`: Prometheus theme (promo-wiki palette over the Ghostty ANSI colors, transparent panels), nushell panes, agent sidebar with model/context for Claude, Claude plan quota in the tab bar, popups.
@@ -58,7 +58,7 @@ This repository contains configuration files and scripts for customizing your de
 	- `yazi.toml`: natural sort, folders first, modified date beside the name, hidden files shown; `Enter` opens in nvim, `O` offers VS Code, the default macOS app or Reveal in Finder.
 	- `keymap.toml`: `g o` Documents, `g D` Desktop, `g F` reveal in Finder. Defaults worth knowing: `c c` / `c d` / `c f` copy path / folder / name, `g <space>` type a path and go, `z` fzf, `Z` zoxide, `s` / `S` search by name / content, `~` all keys.
 	- `init.lua`: folders visited in yazi feed zoxide.
-	- Colors follow the terminal `tema` (`theme.toml` picks the flavor): `flavors/prom-wiki.yazi` lives here and `flavors/zenwritten.yazi` is generated from it by `tema gerar`; the official Catppuccin Mocha, Kanagawa and Gruvbox Dark flavors are installed by `install.sh` with `ya pkg add`.
+	- Colors follow the terminal `theme` (`theme.toml` picks the flavor): `flavors/prom-wiki.yazi` lives here and `flavors/zenwritten.yazi` is generated from it by `theme generate`; the official Catppuccin Mocha, Kanagawa and Gruvbox Dark flavors are installed by `install.sh` with `ya pkg add`.
 
 - **starship/** — `starship.toml`: prompt with Prom-Wiki colors; shows the .NET version, the active AWS profile, the dev RDS tunnel (port 14330, only with `AWS_PROFILE=dev`) and the duration of commands over 3s.
 
@@ -109,7 +109,7 @@ instead of staying hidden on the tab it opened in.
 The installed herdr is a local build: 0.9.5 plus four commits from the fork
 [KeveenMenezes/herdr](https://github.com/KeveenMenezes/herdr), branch `keveen/main` (worktree
 `~/Documents/projects/herdr-worktrees/keveen`, built with Zig 0.16.0 from `~/.local/share/zig`):
-`client.action.invoke` (menu leaves with `nativo = "<action>"`: copy mode, help, settings, detach, sidebar,
+`client.action.invoke` (menu leaves with `native = "<action>"`: copy mode, help, settings, detach, sidebar,
 swap panes, native dialogs…), `ui.popup_follows_focus` (an open popup follows the focused tab instead of being
 left hidden on its own), popup `position` (the `ctrl+a` menu sits at the bottom right) and `pane.move_to_edge`
 (`prefix shift+h/j/k/l`, `ctrl+a p h/j/k/l`). It replaces the Homebrew binary, so `brew upgrade herdr` or
@@ -301,7 +301,7 @@ ZMK's reset behavior with `type = 0xA8`, the bootloader's `DFU_MAGIC_OTA_RESET`.
    `~/.cache/kb-ota`), implementing the bootloader's Nordic legacy DFU: start → init packet → image in
    20-byte packets with receipts every 10 → validate (CRC16) → activate. Without a Mac, the
    **nRF Connect** phone app (DFU) also takes the zip.
-   `kb-ota send ambos [--latest]` does both halves in one run: it checks both packages first, updates the left
+   `kb-ota send both [--latest]` does both halves in one run: it checks both packages first, updates the left
    half, and only after you confirm the left one is back (press Enter) asks for `Func` + `OTA` on the right one.
    Left goes first because `Func` + `OTA` on either half goes through the right half (the central, which runs
    the layers), and if the left fails the right keeps working with the Mac. Both bootloaders advertise the same

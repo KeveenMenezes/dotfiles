@@ -7,17 +7,17 @@ background-opacity = 0.96
 theme = prom-wiki
 foreground = #b6b6b6
 
-# herdr como "shell" do Ghostty: anexa (ou cria) a sessão persistente padrão.
-# O shell dos painéis (nushell) é definido no config.toml do herdr (default_shell).
+# herdr as Ghostty's "shell": attaches to (or creates) the default persistent session.
+# The panes' shell (nushell) is set in herdr's config.toml (default_shell).
 command = /usr/bin/env EDITOR=/opt/homebrew/bin/nvim /opt/homebrew/bin/herdr
 
-# Option esquerdo funciona como Alt (fzf Alt+C no nushell); o direito continua digitando símbolos.
-# Acentos não dependem dele no layout Brazilian – Pro (teclas mortas). Os alt-* do AeroSpace
-# continuam com prioridade: ele captura a tecla antes do Ghostty.
+# Left Option works as Alt (fzf Alt+C in nushell); the right one still types symbols.
+# Accents don't depend on it with the Brazilian – Pro layout (dead keys). AeroSpace's alt-* keys
+# still take priority: it grabs the key before Ghostty does.
 macos-option-as-alt = left
 
-# Fechar a janela só desanexa do herdr; a sessão e os agents continuam rodando.
+# Closing the window only detaches from herdr; the session and the agents keep running.
 confirm-close-surface = false
 
-# Selecionar com o mouse copia para a área de transferência do macOS (a 1.4.0 passou o padrão para "none").
+# Selecting with the mouse copies to the macOS clipboard (1.4.0 changed the default to "none").
 copy-on-select = clipboard

@@ -1,2 +1,2 @@
--- As pastas que você abre no yazi entram no zoxide: `cd nome` no shell e `Z` aqui passam a achá-las.
+-- Folders you open in yazi go into zoxide: `cd name` in the shell and `Z` here can then find them.
 require("zoxide"):setup({ update_db = true })

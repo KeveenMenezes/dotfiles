@@ -156,16 +156,16 @@ format = '[[ $symbol( $version) ](fg:color_fg0 bg:color_blue)]($style)'
 [dotnet]
 symbol = "󰪮"
 style = "bg:color_blue"
-heuristic = true  # lê global.json/SDK sem rodar `dotnet --version` a cada prompt
+heuristic = true  # reads global.json/SDK without running `dotnet --version` on every prompt
 format = '[[ $symbol( $version) ](fg:color_fg0 bg:color_blue)]($style)'
 
-# Perfil AWS ativo (o direnv põe AWS_PROFILE=dev nas pastas do trabalho).
+# Active AWS profile (direnv sets AWS_PROFILE=dev in the work folders).
 [aws]
 symbol = ""
 style = "bg:color_bg3"
 format = '[[ $symbol( $profile) ](fg:#ff9e3b bg:color_bg3)]($style)'
 
-# Túnel do RDS de DEV (./scripts/open-tunner-rds.sh) aberto na 14330. Só aparece com AWS_PROFILE=dev.
+# DEV RDS tunnel (./scripts/open-tunner-rds.sh) open on 14330. Only shown with AWS_PROFILE=dev.
 [custom.rds_tunnel]
 when = '[ "$AWS_PROFILE" = dev ] && nc -z -G 1 127.0.0.1 14330 >/dev/null 2>&1'
 shell = ["sh"]
@@ -186,7 +186,7 @@ format = '[[ $symbol( $environment) ](fg:#83a598 bg:color_bg3)]($style)'
 style = "bg:color_bg3"
 format = '[[ $symbol( $version)( $environment) ](fg:color_fg0 bg:color_bg3)]($style)'
 
-# Duração de comandos com mais de 3s (build, dotnet test).
+# Duration of commands over 3s (build, dotnet test).
 [cmd_duration]
 min_time = 3000
 style = "bg:color_bg1"

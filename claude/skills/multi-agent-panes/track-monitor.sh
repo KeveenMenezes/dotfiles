@@ -75,10 +75,10 @@ stats_jq='
   def detail:
     if .name == "Bash" then (.input.description // .input.command)
     elif (.name | test("^(Read|Edit|Write|MultiEdit|NotebookEdit)$")) then (.input.file_path // .input.notebook_path)
-    elif .name == "Grep" then (.input.pattern + (if .input.path then "  em " + .input.path else "" end))
+    elif .name == "Grep" then (.input.pattern + (if .input.path then "  in " + .input.path else "" end))
     elif .name == "Glob" then .input.pattern
     elif (.name | test("^(Agent|Task)$")) then .input.description
-    elif .name == "TodoWrite" then "\(.input.todos | length) tarefas"
+    elif .name == "TodoWrite" then "\(.input.todos | length) tasks"
     elif .name == "Skill" then .input.skill
     else (.input.url // .input.query // .input.description // .input.prompt // ([.input[]? | strings][0]) // "")
     end // "" | tostring | oneline;
@@ -102,7 +102,7 @@ stats_jq='
        | map(tostring) | join("\t") else empty end),
     ($msgs[-60:][] | (epoch | if . then strflocaltime("%H:%M:%S") else "--:--:--" end) as $t
        | .message.content[]?
-       | if .type == "tool_use" then ["A", $t, (if .name == "SubagentHandback" then "Entrega" else .name end), detail] | join("\t")
+       | if .type == "tool_use" then ["A", $t, (if .name == "SubagentHandback" then "Handoff" else .name end), detail] | join("\t")
          elif .type == "text" and (.text | test("\\S")) then ["A", $t, "»", (.text | oneline)] | join("\t")
          else empty end),
     (if $final then "F\t" + ($final | gsub("\n"; "\u001f")) else empty end)'
@@ -147,7 +147,7 @@ tool_color() {
     Read|Grep|Glob) printf '%s' "${BLUE}" ;;
     Agent|Task|Skill) printf '%s' "${MAGENTA}" ;;
     ») printf '%s' "${MAGENTA}${B}" ;;
-    Entrega) printf '%s' "${GREEN}${B}" ;;
+    Handoff) printf '%s' "${GREEN}${B}" ;;
   esac
 }
 
@@ -163,11 +163,11 @@ render() {
   now=$(date +%s)
   age=$((file_age + now - loaded_at))
 
-  if [ "$stopped" = true ]; then state="interrompido" bg=${BG_RED} icon="■"
-  elif [ "$last_kind" = handback ] || { [ "$last_kind" = text ] && [ "$age" -gt 10 ]; }; then state="terminou" bg=${BG_GREEN} icon="✓"
-  elif [ "$age" -lt 90 ]; then state="trabalhando" bg=${BG_YELLOW} icon=${spinner[$((tick % ${#spinner[@]}))]}
-  else state="parado" bg=${BG_GREY} icon="◌"; fi
-  if [ "$state" = trabalhando ] && [ "${t_start:-0}" -gt 0 ]; then elapsed=$((now - t_start))
+  if [ "$stopped" = true ]; then state="interrupted" bg=${BG_RED} icon="■"
+  elif [ "$last_kind" = handback ] || { [ "$last_kind" = text ] && [ "$age" -gt 10 ]; }; then state="finished" bg=${BG_GREEN} icon="✓"
+  elif [ "$age" -lt 90 ]; then state="working" bg=${BG_YELLOW} icon=${spinner[$((tick % ${#spinner[@]}))]}
+  else state="stalled" bg=${BG_GREY} icon="◌"; fi
+  if [ "$state" = working ] && [ "${t_start:-0}" -gt 0 ]; then elapsed=$((now - t_start))
   else elapsed=$(( ${t_last:-0} - ${t_start:-0} )); fi
 
   out=()
@@ -177,9 +177,9 @@ render() {
   out+=("$bg${BLACK}${B}$(pad "$left" $((cols - ${#right})))$right${R}")
 
   local sub="⏱ $(duration "$elapsed")"
-  [ "$state" = trabalhando ] || [ "$state" = parado ] && sub+=" · última atividade há $(duration "$age")"
-  out+=("${D}$(fit "$sub · ${branch:-sem branch} · base ${base:0:7}" "$cols")${R}")
-  out+=("$(fit "ferramentas ${n_tools:-0} · edições ${n_edits:-0} · commits ${#commits[@]} · ctx $(( ${ctx:-0} / 1000 ))k" "$cols")")
+  [ "$state" = working ] || [ "$state" = stalled ] && sub+=" · last activity $(duration "$age") ago"
+  out+=("${D}$(fit "$sub · ${branch:-no branch} · base ${base:0:7}" "$cols")${R}")
+  out+=("$(fit "tools ${n_tools:-0} · edits ${n_edits:-0} · commits ${#commits[@]} · ctx $(( ${ctx:-0} / 1000 ))k" "$cols")")
 
   if [ -n "$todo" ]; then
     local done total task w filled
@@ -191,7 +191,7 @@ render() {
   fi
 
   if [ ! -d "${wt:-/nonexistent}" ]; then
-    section "Worktree"; out+=("  ${D}$(fit "removida: ${wt:-desconhecida}" $((cols - 2)))${R}")
+    section "Worktree"; out+=("  ${D}$(fit "removed: ${wt:-unknown}" $((cols - 2)))${R}")
   else
     if [ "${#commits[@]}" -gt 0 ]; then
       section "Commits (${#commits[@]})"
@@ -201,13 +201,13 @@ render() {
         out+=("  ${YELLOW}$hash${R} $(fit "$subj" $((cols - ${#hash} - 3)))")
       done
     fi
-    section "Arquivos (${#files[@]})" "$([ ${#files[@]} -gt 0 ] && printf ' +%s −%s' "$add_total" "$del_total")"
+    section "Files (${#files[@]})" "$([ ${#files[@]} -gt 0 ] && printf ' +%s −%s' "$add_total" "$del_total")"
     local st path a d n=0 counts color
     for line in "${files[@]+"${files[@]}"}"; do
-      if [ "$n" -ge "$max_files" ]; then out+=("  ${D}… mais $(( ${#files[@]} - n ))${R}"); break; fi
+      if [ "$n" -ge "$max_files" ]; then out+=("  ${D}… $(( ${#files[@]} - n )) more${R}"); break; fi
       IFS=$'\t' read -r st path a d <<<"$line"
-      case $st in '??'|A*|?A) color=${GREEN} counts="novo" ;; D*|?D) color=${RED} counts="removido" ;; *) color=${YELLOW} counts="+$a −$d" ;; esac
-      [ "$a" = "-" ] && counts="binário"
+      case $st in '??'|A*|?A) color=${GREEN} counts="new" ;; D*|?D) color=${RED} counts="deleted" ;; *) color=${YELLOW} counts="+$a −$d" ;; esac
+      [ "$a" = "-" ] && counts="binary"
       out+=("  $color$(pad "$st" 2)${R} $(pad "$(shorten "$path")" $((cols - ${#counts} - 7)))  ${D}$counts${R}")
       n=$((n + 1))
     done
@@ -215,18 +215,18 @@ render() {
 
   # Finished: the agent's last message is its hand-off, so show it before the activity log.
   local result=()
-  if [ "$state" = terminou ] && [ -n "$final" ]; then
+  if [ "$state" = finished ] && [ -n "$final" ]; then
     # Leave at least min_activity rows for the activity log below.
     local keep=$((rows - ${#out[@]} - min_activity - 3))
     [ "$keep" -gt "$max_result" ] && keep=$max_result
     [ "$keep" -lt 2 ] && keep=2
     while IFS= read -r line; do result+=("$line"); done < <(shorten "${final//$'\x1f'/$'\n'}" | grep -v "^[[:space:]]*$" | fold -s -w $((cols - 4)) | head -n "$keep")
-    section "Resultado"
+    section "Result"
     for line in "${result[@]+"${result[@]}"}"; do out+=("  ${IT}$line${R}"); done
   fi
 
   # The activity log takes whatever height is left (one row is kept free so the terminal never scrolls).
-  section "Atividade"
+  section "Activity"
   local room=$((rows - ${#out[@]} - 1))
   [ "$room" -lt "$min_activity" ] && room=$min_activity
   local start=$(( ${#activity[@]} > room ? ${#activity[@]} - room : 0 )) last=$(( ${#activity[@]} - 1 ))
@@ -239,7 +239,7 @@ render() {
     elif [ "$tool" = "»" ]; then out+=("   ${D}$t${R} $(tool_color "$tool")$label${R} ${IT}$det${R}")
     else out+=("   ${D}$t${R} $(tool_color "$tool")$label${R} ${D}$det${R}"); fi
   done
-  [ "${#activity[@]}" -eq 0 ] && out+=("   ${D}sem ações ainda${R}")
+  [ "${#activity[@]}" -eq 0 ] && out+=("   ${D}no actions yet${R}")
 
   # Repaint in place (no clear) to avoid flicker; \033[K clears each line's leftovers.
   printf '\033[H'
@@ -257,7 +257,7 @@ transcript=
 while :; do
   transcript=$(find "$projects" -path "*/subagents/agent-$agent.jsonl" -print -quit 2>/dev/null)
   [ -n "$transcript" ] && break
-  printf '\033[H\033[2J%s\n%s %saguardando transcrição de agent-%s…%s' \
+  printf '\033[H\033[2J%s\n%s %swaiting for the transcript of agent-%s…%s' \
     "${B}$title${R}" "${spinner[$((tick % ${#spinner[@]}))]}" "${D}" "$agent" "${R}"
   [ "$once" = 1 ] && exit 1
   sleep 1; tick=$((tick + 1))

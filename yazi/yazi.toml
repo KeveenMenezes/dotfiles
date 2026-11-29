@@ -1,13 +1,13 @@
 #:schema https://yazi-rs.github.io/schemas/yazi.json
-# yazi — gerenciador de arquivos no terminal (substitui o Finder). Só o que difere do padrão.
-# Abre com `y` no nushell (ao sair com q o shell fica na pasta) ou em modal: ctrl+a o y / ctrl+b ctrl+e.
+# yazi — terminal file manager (replaces Finder). Only what differs from the defaults.
+# Open with `y` in nushell (quitting with q leaves the shell in that folder) or as a popup: ctrl+a o y / ctrl+b ctrl+e.
 
 [mgr]
-ratio          = [ 1, 3, 4 ]   # pasta pai | pasta atual | prévia (prévia maior que o padrão)
-sort_by        = "natural"     # arquivo2 antes de arquivo10
+ratio          = [ 1, 3, 4 ]   # parent folder | current folder | preview (preview larger than the default)
+sort_by        = "natural"     # file2 before file10
 sort_dir_first = true
-linemode       = "mtime"       # data de modificação ao lado do nome, como no Finder (m s/p/n troca)
-show_hidden    = true          # .env, .github, .gitignore… (. esconde/mostra)
+linemode       = "mtime"       # modified date beside the name, as in Finder (m s/p/n switches it)
+show_hidden    = true          # .env, .github, .gitignore… (. hides/shows them)
 show_symlink   = true
 scrolloff      = 5
 
@@ -15,8 +15,8 @@ scrolloff      = 5
 wrap     = "no"
 tab_size = 4
 
-# O padrão usa ${EDITOR:-vi}; aqui cai no nvim. Enter abre no nvim; O mostra as outras opções
-# (VS Code, abrir no app padrão do macOS, mostrar no Finder).
+# The default uses ${EDITOR:-vi}; here it falls back to nvim. Enter opens in nvim; O shows the other options
+# (VS Code, open in the default macOS app, reveal in Finder).
 [opener]
 edit = [
 	{ run = '${EDITOR:-nvim} %s', desc = "nvim", block = true, for = "unix" },
