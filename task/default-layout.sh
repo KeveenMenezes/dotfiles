@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Receita padrão de uma aba de repositório (usada quando não existe ~/.config/task/layouts/<repo>.sh).
+# Default recipe for a repository tab (used when ~/.config/task/layouts/<repo>.sh does not exist).
 #
-# Recebe no ambiente: TASK_ID, TASK_DIR, REPO (nome do repositório principal), REPO_DIR (worktree),
-# TAB_ID e ROOT_PANE, e as funções de task/lib.sh (pane_split, pane_type, pane_run, pane_label…).
+# Gets in the environment: TASK_ID, TASK_DIR, REPO (main repository name), REPO_DIR (worktree),
+# TAB_ID and ROOT_PANE, plus the task/lib.sh functions (pane_split, pane_type, pane_run, pane_label…).
 #
-# Layout: shell do repositório à esquerda; à direita, uma pane "run" com o comando do projeto
-# DIGITADO, sem executar — várias tarefas abertas não brigam por porta. Enter quando quiser.
+# Layout: the repository shell on the left; on the right, a "run" pane with the project's command
+# TYPED, not executed — several open tasks don't fight over ports. Press Enter when you want.
 
 run_cmd=""
 if [[ -f $REPO_DIR/package.json ]]; then

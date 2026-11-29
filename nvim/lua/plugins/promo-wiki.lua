@@ -1,4 +1,4 @@
--- Tema ativo no terminal (comando `tema`): "prometheus", "catppuccin", "kanagawa", "gruvbox" ou "zenwritten"
+-- Active terminal theme (`theme` command, state in ~/.config/tema/atual): "prometheus", "catppuccin", "kanagawa", "gruvbox" or "zenwritten"
 local function tema_atual()
   local ok, linhas = pcall(vim.fn.readfile, vim.fn.expand("~/.config/tema/atual"))
   return ok and linhas[1] or "prometheus"
@@ -8,10 +8,10 @@ local cores = {
   text = "#b6b6b6",
   subtext0 = "#969696",
   subtext1 = "#a4a4a4",
-  -- destaque no azul do Prometheus (#29b8db) em vez do ciano #00d0ff do plugin, como no resto do terminal
+  -- accent in Prometheus blue (#29b8db) instead of the plugin's cyan #00d0ff, like the rest of the terminal
   sky = "#29b8db",
 }
--- Catppuccin, Kanagawa, Gruvbox e Zenwritten usam os colorschemes oficiais; o Prometheus usa o promo-wiki.nvim
+-- Catppuccin, Kanagawa, Gruvbox and Zenwritten use the official colorschemes; Prometheus uses promo-wiki.nvim
 local esquema = ({ catppuccin = "catppuccin-mocha", kanagawa = "kanagawa-wave", gruvbox = "gruvbox", zenwritten = "zenwritten" })[tema_atual()] or "promo-wiki"
 
 return {

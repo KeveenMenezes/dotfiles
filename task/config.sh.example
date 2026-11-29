@@ -1,22 +1,22 @@
-# Modelo de ~/.config/task/config.sh (o real não é versionado: tem caminhos do trabalho).
+# Template for ~/.config/task/config.sh (the real one is not versioned: it has work paths).
 #   mkdir -p ~/.config/task && cp task/config.sh.example ~/.config/task/config.sh
 
-# Onde ficam as pastas de tarefa (uma por tarefa: TASK.md + uma worktree por repositório).
-# Dentro de um vault do Obsidian, o TASK.md vira nota.
+# Where the task folders live (one per task: TASK.md + one worktree per repository).
+# Inside an Obsidian vault, TASK.md becomes a note.
 TASK_ROOT="$HOME/Documents/empresa/tasks"
 
-# Onde ficam os clones principais dos repositórios (task new --repo <nome> usa $TASK_REPOS_DIR/<nome>)
+# Where the main repository clones live (task new --repo <name> uses $TASK_REPOS_DIR/<name>)
 TASK_REPOS_DIR="$HOME/Documents/empresa/projects"
 
-# Pastas com projetos pessoais (aparecem no seletor como projeto, sem tarefa)
+# Folders with personal projects (shown in the picker as projects, without a task)
 TASK_PROJECT_DIRS=("$HOME/Documents/projects")
 
-# Branch criado por task new: <prefixo>/<ticket>/<slug>[-<variante>]
+# Branch created by task new: <prefix>/<ticket>/<slug>[-<variant>]
 TASK_BRANCH_PREFIX=feature
 
-# Agente iniciado na aba "agente" da tarefa (tipos: herdr agent start --help)
+# Agent started in the task's "agent" tab (kinds: herdr agent start --help)
 TASK_AGENT_KIND=claude
 
-# Captura rápida fora de uma tarefa (task capture)
+# Quick capture outside a task (task capture)
 TASK_INBOX="$HOME/Documents/empresa/Inbox.md"
 TASK_PERSONAL_INBOX="$HOME/Documents/projects/Inbox.md"

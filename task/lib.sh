@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Funções compartilhadas pelo `task` e pelas receitas de layout (task/layouts/*.sh).
-# Só fala com o herdr pelo CLI (JSON); nenhuma regra de empresa aqui.
+# Functions shared by `task` and the layout recipes (task/layouts/*.sh).
+# Talks to herdr only through its CLI (JSON); no company-specific rules here.
 
 TASK_HERDR="${HERDR_BIN_PATH:-herdr}"
 
@@ -33,11 +33,11 @@ pane_split() { # pane right|down cwd [ratio] -> new pane id
     hj "${args[@]}" | jq -r '.result.pane.pane_id'
 }
 
-pane_run() { hj pane run "$1" "$2" >/dev/null; }     # executa (texto + Enter)
-pane_type() { hj pane send-text "$1" "$2" >/dev/null; } # só digita, você decide quando rodar
+pane_run() { hj pane run "$1" "$2" >/dev/null; }     # runs it (text + Enter)
+pane_type() { hj pane send-text "$1" "$2" >/dev/null; } # only types it, you decide when to run
 pane_label() { hj pane rename "$1" "$2" >/dev/null; }
 
-agent_start() { # pane name [args do agente...]
+agent_start() { # pane name [agent args...]
     local pane=$1 name=$2
     shift 2
     local kind="${TASK_AGENT_KIND:-claude}" n=$name i=2
@@ -50,7 +50,7 @@ agent_start() { # pane name [args do agente...]
 }
 
 # ── GitHub ───────────────────────────────────────────────────────────────────
-gh_use_account_for() { # owner/repo: se a conta ativa do gh não enxerga o repo, exporta GH_TOKEN de outra logada
+gh_use_account_for() { # owner/repo: if the active gh account cannot see the repo, exports GH_TOKEN from another logged-in one
     local repo=$1 login token
     [[ -n ${GH_TOKEN:-} ]] && return 0
     gh api "repos/$repo" --silent >/dev/null 2>&1 && return 0
@@ -65,11 +65,11 @@ gh_use_account_for() { # owner/repo: se a conta ativa do gh não enxerga o repo,
 }
 
 # ── git ──────────────────────────────────────────────────────────────────────
-git_main_of() { # caminho de uma worktree -> caminho do repositório principal
+git_main_of() { # path of a worktree -> path of the main repository
     git -C "$1" worktree list --porcelain 2>/dev/null | awk '/^worktree /{print substr($0, 10); exit}'
 }
 
-git_default_base() { # repo principal -> branch padrão do origin (develop, main…)
+git_default_base() { # main repo -> origin's default branch (develop, main…)
     local b
     b=$(git -C "$1" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null) && { echo "${b#origin/}"; return; }
     for b in develop main master; do
@@ -78,11 +78,11 @@ git_default_base() { # repo principal -> branch padrão do origin (develop, main
     echo main
 }
 
-ticket_of() { # branch -> ticket (primeiro número de 3 a 5 dígitos entre separadores)
+ticket_of() { # branch -> ticket (first 3- to 5-digit number between separators)
     sed -nE 's#(^|.*[/_-])([0-9]{3,5})([/_-].*|$)#\2#p' <<<"$1" | head -1
 }
 
-slugify() { # "Ação de Teste" -> acao-de-teste (NFD + remove marcas; o iconv do macOS translitera mal)
+slugify() { # "Ação de Teste" -> acao-de-teste (NFD + strips marks; macOS iconv transliterates poorly)
     perl -CSA -MUnicode::Normalize -e '
         my $s = NFD(lc join(" ", @ARGV)); $s =~ s/\pM//g; $s =~ s/[^a-z0-9]+/-/g; $s =~ s/^-+|-+$//g;
         $s = substr($s, 0, 40); $s =~ s/-+$//; print $s' -- "$1"

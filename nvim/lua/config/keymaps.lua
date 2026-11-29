@@ -110,8 +110,8 @@ vim.keymap.set({ "n", "t" }, "<C-S-t>", open_terminal, { desc = "Open terminal" 
 vim.keymap.set("n", "<A-d>", close_current_buffer, { desc = "Close buffer" })
 vim.keymap.set("n", "<M-d>", close_current_buffer, { desc = "Close buffer" })
 vim.keymap.set("n", "∂", close_current_buffer, { desc = "Close buffer" })
--- Fechar janela: <leader>wd (LazyVim). Alt/Option+w nunca chega aqui: o AeroSpace usa alt-w (modo windows).
--- ∂ e † continuam: no terminal do VS Code o Option não é Meta e chega como esses caracteres.
+-- Close window: <leader>wd (LazyVim). Alt/Option+w never gets here: AeroSpace uses alt-w (windows mode).
+-- ∂ and † stay: in the VS Code terminal Option is not Meta and arrives as these characters.
 
 vim.keymap.set("n", "<leader>dn", function()
   dotnet.build(dotnet.find_root())

@@ -1,20 +1,20 @@
-// kb-ota-ble — envia um firmware ao Adafruit nRF52 Bootloader por Bluetooth (Nordic Legacy DFU),
-// usando só o CoreBluetooth do macOS. Chamado pelo `kb-ota send`; não use direto.
+// kb-ota-ble — sends a firmware to the Adafruit nRF52 Bootloader over Bluetooth (Nordic Legacy DFU),
+// using only macOS CoreBluetooth. Called by `kb-ota send`; do not use it directly.
 //
-//   kb-ota-ble <application.bin> <application.dat> [segundos de busca]
+//   kb-ota-ble <application.bin> <application.dat> [scan seconds]
 //
-// Protocolo (Adafruit_nRF52_Bootloader, lib/sdk11/.../ble_dfu.c e dfu_transport_ble.c):
-//   serviço 00001530-1212-EFDE-1523-785FEABCD123 · ponto de controle …1531 (write + notify)
-//   pacotes …1532 (write without response) · o bootloader anuncia "AdaDFU", sem pareamento
-//   1 START [0x01,0x04] + tamanhos (sd, bl, app: 3×u32 LE) no …1532 → resposta [0x10,0x01,0x01]
-//   2 INIT  [0x02,0x00] + init packet no …1532 + [0x02,0x01]      → resposta [0x10,0x02,0x01]
-//   3 PRN   [0x08, N u16]   (confirmação [0x11, bytes u32] a cada N pacotes; N ≤ 8)
-//   falha → só desconectar. NUNCA [0x06] SYS_RESET: ele reinicia sem a marca de OTA e, sem app válido,
-//   o nice!nano volta no modo USB (sem DEFAULT_TO_OTA_DFU). Desconectado, o bootloader descarta a
-//   transferência após 6 min sem atividade (DFU_TIMEOUT_INTERVAL 360000) e reinicia de volta em OTA.
-//   4 FW    [0x03] + imagem em pacotes de 20 bytes                 → resposta [0x10,0x03,0x01]
-//   5 VALIDATE [0x04] (o bootloader confere o CRC16)               → resposta [0x10,0x04,0x01]
-//   6 ACTIVATE [0x05] → o bootloader grava e reinicia no firmware novo
+// Protocol (Adafruit_nRF52_Bootloader, lib/sdk11/.../ble_dfu.c e dfu_transport_ble.c):
+//   service 00001530-1212-EFDE-1523-785FEABCD123 · control point …1531 (write + notify)
+//   packets …1532 (write without response) · the bootloader advertises "AdaDFU", no pairing
+//   1 START [0x01,0x04] + sizes (sd, bl, app: 3×u32 LE) on …1532   → response [0x10,0x01,0x01]
+//   2 INIT  [0x02,0x00] + init packet on …1532 + [0x02,0x01]      → response [0x10,0x02,0x01]
+//   3 PRN   [0x08, N u16]   (receipt [0x11, bytes u32] every N packets; N ≤ 8)
+//   failure → just disconnect. NEVER [0x06] SYS_RESET: it reboots without the OTA flag and, with no valid
+//   app, the nice!nano comes back in USB mode (no DEFAULT_TO_OTA_DFU). Once disconnected, the bootloader
+//   drops the transfer after 6 min of inactivity (DFU_TIMEOUT_INTERVAL 360000) and reboots back into OTA.
+//   4 FW    [0x03] + image in 20-byte packets                      → response [0x10,0x03,0x01]
+//   5 VALIDATE [0x04] (the bootloader checks the CRC16)            → response [0x10,0x04,0x01]
+//   6 ACTIVATE [0x05] → the bootloader writes it and reboots into the new firmware
 import CoreBluetooth
 import Foundation
 
@@ -23,26 +23,26 @@ let svcUUID = CBUUID(string: "00001530" + base)
 let ctrlUUID = CBUUID(string: "00001531" + base)
 let pktUUID = CBUUID(string: "00001532" + base)
 
-let packetSize = 20  // múltiplo de 4 (o bootloader grava a flash em palavras de 32 bits)
-// confirmação a cada 4 pacotes: a fila de recebimento do bootloader por BLE tem 8 posições
-// (hci_mem_pool_internal.h: RX_BUF_QUEUE_SIZE 8u) e a confirmação sai quando o pacote CHEGA,
-// não quando é gravado; com 10 a fila estourava ("operação falhou" no passo 3).
+let packetSize = 20  // multiple of 4 (the bootloader writes flash in 32-bit words)
+// receipt every 4 packets: the bootloader's BLE receive queue has 8 slots
+// (hci_mem_pool_internal.h: RX_BUF_QUEUE_SIZE 8u) and the receipt is sent when the packet ARRIVES,
+// not when it is written; with 10 the queue overflowed ("operation failed" in step 3).
 let prn: UInt16 = 4
 
 func log(_ s: String) { FileHandle.standardError.write((s + "\n").data(using: .utf8)!) }
 func fail(_ s: String) -> Never { log("kb-ota: " + s); exit(1) }
 
 let args = CommandLine.arguments
-guard args.count >= 3 else { fail("uso: kb-ota-ble <application.bin> <application.dat> [segundos de busca]") }
-guard let image = FileManager.default.contents(atPath: args[1]) else { fail("não consegui ler \(args[1])") }
-guard let initPacket = FileManager.default.contents(atPath: args[2]) else { fail("não consegui ler \(args[2])") }
+guard args.count >= 3 else { fail("usage: kb-ota-ble <application.bin> <application.dat> [scan seconds]") }
+guard let image = FileManager.default.contents(atPath: args[1]) else { fail("could not read \(args[1])") }
+guard let initPacket = FileManager.default.contents(atPath: args[2]) else { fail("could not read \(args[2])") }
 let scanTimeout = args.count > 3 ? (Double(args[3]) ?? 90) : 90
 
 func u32(_ v: UInt32) -> [UInt8] { [UInt8(v & 0xff), UInt8((v >> 8) & 0xff), UInt8((v >> 16) & 0xff), UInt8((v >> 24) & 0xff)] }
 
 let statusText: [UInt8: String] = [
-    2: "estado inválido", 3: "operação não suportada", 4: "tamanho de dados acima do limite",
-    5: "CRC não confere (pacote corrompido na transferência)", 6: "operação falhou",
+    2: "invalid state", 3: "operation not supported", 4: "data size over the limit",
+    5: "CRC mismatch (packet corrupted in transfer)", 6: "operation failed",
 ]
 
 final class DFU: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
@@ -72,15 +72,15 @@ final class DFU: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     func centralManagerDidUpdateState(_ c: CBCentralManager) {
         switch c.state {
         case .poweredOn:
-            log("procurando o teclado em modo OTA (\"AdaDFU\")… aperte Func + OTA na metade que vai atualizar")
+            log("searching for the keyboard in OTA mode (\"AdaDFU\")… press Func + OTA on the half to update")
             c.scanForPeripherals(withServices: nil, options: nil)
             DispatchQueue.main.asyncAfter(deadline: .now() + self.scanTimeout) {
-                if self.step == .scanning { fail("nenhum dispositivo em modo OTA em \(Int(self.scanTimeout)) s") }
+                if self.step == .scanning { fail("no device in OTA mode within \(Int(self.scanTimeout)) s") }
             }
         case .unauthorized:
-            fail("sem permissão de Bluetooth: Ajustes do Sistema → Privacidade e Segurança → Bluetooth → libere o terminal (Ghostty)")
-        case .poweredOff: fail("o Bluetooth do Mac está desligado")
-        case .unsupported: fail("Bluetooth indisponível neste Mac")
+            fail("no Bluetooth permission: System Settings → Privacy & Security → Bluetooth → allow the terminal (Ghostty)")
+        case .poweredOff: fail("the Mac's Bluetooth is off")
+        case .unsupported: fail("Bluetooth unavailable on this Mac")
         default: break
         }
     }
@@ -89,7 +89,7 @@ final class DFU: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         let name = (ad[CBAdvertisementDataLocalNameKey] as? String) ?? p.name ?? ""
         let services = (ad[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID]) ?? []
         guard step == .scanning, name == "AdaDFU" || services.contains(svcUUID) else { return }
-        log("achei \"\(name.isEmpty ? "sem nome" : name)\" (RSSI \(rssi)); conectando…")
+        log("found \"\(name.isEmpty ? "no name" : name)\" (RSSI \(rssi)); connecting…")
         step = .connecting
         peripheral = p
         c.stopScan()
@@ -99,47 +99,47 @@ final class DFU: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
     func centralManager(_ c: CBCentralManager, didConnect p: CBPeripheral) { p.discoverServices([svcUUID]) }
     func centralManager(_ c: CBCentralManager, didFailToConnect p: CBPeripheral, error: Error?) {
-        fail("não conectou: \(error?.localizedDescription ?? "?")")
+        fail("could not connect: \(error?.localizedDescription ?? "?")")
     }
     func centralManager(_ c: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?) {
         if step == .activating {
-            log(String(format: "pronto: firmware gravado em %.0f s; a metade reiniciou com a versão nova", Date().timeIntervalSince(started)))
+            log(String(format: "done: firmware written in %.0f s; the half rebooted with the new version", Date().timeIntervalSince(started)))
             exit(0)
         }
         if step == .waitingTimeout { return }
-        fail("a conexão caiu no meio (\(step)); a metade fica no bootloader: rode de novo ou use o cabo")
+        fail("the connection dropped midway (\(step)); the half stays in the bootloader: run again or use the cable")
     }
 
     func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {
-        guard error == nil, let s = p.services?.first(where: { $0.uuid == svcUUID }) else { fail("serviço DFU não encontrado") }
+        guard error == nil, let s = p.services?.first(where: { $0.uuid == svcUUID }) else { fail("DFU service not found") }
         p.discoverCharacteristics([ctrlUUID, pktUUID], for: s)
     }
 
     func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor s: CBService, error: Error?) {
         ctrl = s.characteristics?.first { $0.uuid == ctrlUUID }
         pkt = s.characteristics?.first { $0.uuid == pktUUID }
-        guard let ctrl, pkt != nil else { fail("características DFU não encontradas") }
+        guard let ctrl, pkt != nil else { fail("DFU characteristics not found") }
         p.setNotifyValue(true, for: ctrl)
     }
 
     func peripheral(_ p: CBPeripheral, didUpdateNotificationStateFor ch: CBCharacteristic, error: Error?) {
-        if let error { fail("não consegui ativar as notificações: \(error.localizedDescription)") }
+        if let error { fail("could not enable notifications: \(error.localizedDescription)") }
         guard ch.uuid == ctrlUUID, step == .connecting else { return }
         started = Date()
-        log("iniciando: \(image.count) bytes")
+        log("starting: \(image.count) bytes")
         step = .waitStart
-        writeCtrl([0x01, 0x04])  // START_DFU, tipo aplicação
-        writePkt(Data(u32(0) + u32(0) + u32(UInt32(image.count))))  // tamanhos: SoftDevice, bootloader, aplicação
+        writeCtrl([0x01, 0x04])  // START_DFU, application type
+        writePkt(Data(u32(0) + u32(0) + u32(UInt32(image.count))))  // sizes: SoftDevice, bootloader, application
     }
 
     func peripheral(_ p: CBPeripheral, didWriteValueFor ch: CBCharacteristic, error: Error?) {
-        if let error { fail("escrita recusada no ponto de controle: \(error.localizedDescription)") }
+        if let error { fail("write rejected on the control point: \(error.localizedDescription)") }
     }
 
     func peripheral(_ p: CBPeripheral, didUpdateValueFor ch: CBCharacteristic, error: Error?) {
         guard ch.uuid == ctrlUUID, let v = ch.value, !v.isEmpty else { return }
         let b = [UInt8](v)
-        if b[0] == 0x11 {  // confirmação de recebimento
+        if b[0] == 0x11 {  // packet receipt
             sinceReceipt = 0
             sendPackets()
             return
@@ -147,12 +147,12 @@ final class DFU: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         guard b[0] == 0x10, b.count >= 3 else { return }
         let (op, status) = (b[1], b[2])
         if op == 0x01 && status == 2 && attempt == 1 {
-            // transferência anterior pela metade: reinicia o bootloader e tenta de novo
+            // a previous transfer left halfway: reset the bootloader and try again
             attempt += 1
             waitBootloaderTimeout()
             return
         }
-        guard status == 1 else { abort("o bootloader respondeu erro no passo \(op): \(statusText[status] ?? "código \(status)")") }
+        guard status == 1 else { abort("the bootloader returned an error in step \(op): \(statusText[status] ?? "code \(status)")") }
         switch (op, step) {
         case (0x01, .waitStart):
             step = .waitInit
@@ -169,15 +169,15 @@ final class DFU: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             step = .sending
             sendPackets()
         case (0x03, .waitReceived):
-            log("firmware recebido; validando o CRC…")
+            log("firmware received; validating the CRC…")
             step = .waitValidate
             writeCtrl([0x04])
         case (0x04, .waitValidate):
-            log("validado; ativando e reiniciando…")
+            log("validated; activating and rebooting…")
             step = .activating
             writeCtrl([0x05])
             DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
-                log("pronto: o bootloader confirmou o firmware e foi reiniciar")
+                log("done: the bootloader confirmed the firmware and is rebooting")
                 exit(0)
             }
         default: break
@@ -189,7 +189,7 @@ final class DFU: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     func sendPackets() {
         guard step == .sending, let p = peripheral, let pkt else { return }
         while offset < image.count && sinceReceipt < Int(prn) {
-            guard p.canSendWriteWithoutResponse else { return }  // retoma em peripheralIsReady
+            guard p.canSendWriteWithoutResponse else { return }  // resumes in peripheralIsReady
             let end = min(offset + packetSize, image.count)
             p.writeValue(image.subdata(in: offset..<end), for: pkt, type: .withoutResponse)
             offset = end
@@ -203,31 +203,31 @@ final class DFU: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         if offset >= image.count { step = .waitReceived }
     }
 
-    /// Falha depois de conectado: só desconecta (ver o cabeçalho: SYS_RESET derrubaria o modo OTA).
+    /// Failure after connecting: just disconnect (see the header: SYS_RESET would drop OTA mode).
     func abort(_ msg: String) -> Never {
         if let p = peripheral { central.cancelPeripheralConnection(p) }
         RunLoop.main.run(until: Date().addingTimeInterval(1))
-        fail(msg + "\n  o bootloader descarta essa transferência sozinho após 6 min sem atividade e volta ao modo OTA;"
-            + "\n  rode `kb-ota send` de novo depois disso (ou na hora: ele espera e repete sozinho)")
+        fail(msg + "\n  the bootloader drops this transfer on its own after 6 min of inactivity and goes back to OTA mode;"
+            + "\n  run `kb-ota send` again after that (or right away: it waits and retries on its own)")
     }
 
-    /// "Estado inválido" no início: desconecta, espera o bootloader zerar (6 min) e procura de novo.
+    /// "Invalid state" at the start: disconnect, wait for the bootloader to reset (6 min) and search again.
     func waitBootloaderTimeout() {
         step = .waitingTimeout
         if let p = peripheral { central.cancelPeripheralConnection(p) }
         offset = 0; sinceReceipt = 0; lastPercent = -5
         ctrl = nil; pkt = nil; peripheral = nil
         let wait = 390
-        log("o bootloader está com uma transferência anterior pela metade; ele a descarta após 6 min sem atividade.")
+        log("the bootloader has a previous transfer left halfway; it drops it after 6 min of inactivity.")
         for m in stride(from: 60, to: wait, by: 60) {
-            DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(m)) { log("  aguardando… \((wait - m) / 60 + 1) min") }
+            DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(m)) { log("  waiting… \((wait - m) / 60 + 1) min") }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(wait)) {
             self.step = .scanning
-            log("procurando de novo…")
+            log("searching again…")
             self.central.scanForPeripherals(withServices: nil, options: nil)
             DispatchQueue.main.asyncAfter(deadline: .now() + 120) {
-                if self.step == .scanning { fail("o bootloader não voltou a anunciar; aperte o reset da metade duas vezes e use o cabo") }
+                if self.step == .scanning { fail("the bootloader did not advertise again; double-press the half's reset and use the cable") }
             }
         }
     }
@@ -237,5 +237,5 @@ final class DFU: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 }
 
 let dfu = DFU(image: image, initPacket: initPacket, scanTimeout: scanTimeout)
-signal(SIGINT) { _ in log("\ninterrompido; a metade fica no bootloader até você rodar de novo ou apertar reset"); exit(130) }
+signal(SIGINT) { _ in log("\ninterrupted; the half stays in the bootloader until you run again or press reset"); exit(130) }
 RunLoop.main.run()
