@@ -1,8 +1,8 @@
 #!/bin/bash
-# Ajuda o which-key com o bin/task:
-#   task-atual.sh          id da tarefa da pane focada (pasta dela, nome do workspace ou ticket no nome)
-#   task-atual.sh repos    repositórios disponíveis para `task add-repo`
-# A pasta vem de WK_CWD (ou do diretório atual) e o workspace de WK_WORKSPACE_LABEL ou WK_CTX.
+# Helps the which-key with bin/task:
+#   task-current.sh          id of the focused pane's task (its folder, workspace name or ticket in the name)
+#   task-current.sh repos    repositories available for `task add-repo`
+# The folder comes from WK_CWD (or the current directory) and the workspace from WK_WORKSPACE_LABEL or WK_CTX.
 export PATH="/opt/homebrew/bin:$HOME/.local/bin:$PATH"
 if [[ ${1:-} == repos ]]; then
     . "$HOME/.config/task/config.sh"
@@ -15,5 +15,5 @@ id=$(task list --json | jq -r --arg d "$dir/" --arg w "$ws" \
     '[.[] | .dir as $t | (.ticket // "") as $k
       | select(($d | startswith($t + "/")) or (.label == $w) or ($k != "" and ($w | startswith($k + " "))))
      ][0].id // empty')
-[[ -n $id ]] || { echo "a pane focada não está numa tarefa (task list)" >&2; exit 1; }
+[[ -n $id ]] || { echo "the focused pane is not in a task (task list)" >&2; exit 1; }
 echo "$id"

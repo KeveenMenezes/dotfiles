@@ -1,20 +1,20 @@
-"""which-key do herdr: ctrl+a abre um painel com grupos mnemônicos (w workspaces, p panes, g git…),
-uma letra entra no grupo e outra executa, com o mapa sempre visível. `/` busca qualquer comando.
-A árvore fica em whichkey.toml (formato documentado no topo dele).
+"""herdr which-key: ctrl+a opens a panel with mnemonic groups (w workspaces, p panes, g git…);
+one letter enters a group and another runs an action, with the map always visible. `/` searches any command.
+The tree lives in whichkey.toml (format documented at its top).
 
-    whichkey.py menu                       o painel (roda no popup; contexto em WK_CTX)
-    whichkey.py pick <tipo>                seletor fzf (workspace|tab|agent|worktree-open|worktree-remove)
-    whichkey.py check [--json] [--notify]  valida a árvore (e os bind contra o config.toml); erro = exit 1
-    whichkey.py doc [--write|--check]      tabela markdown do menu (no README do dotfiles, entre marcadores)
+    whichkey.py menu                       the panel (runs in the popup; context in WK_CTX)
+    whichkey.py pick <type>                fzf picker (workspace|tab|agent|worktree-open|worktree-remove)
+    whichkey.py check [--json] [--notify]  validates the tree (and the binds against config.toml); error = exit 1
+    whichkey.py doc [--write|--check]      markdown table of the menu (in the dotfiles README, between markers)
 
-Roda com /opt/homebrew/bin/python3 -I -S. Variáveis para testes: WK_TREE (árvore), WK_HERDR_CONFIG
-(config.toml do herdr), WK_README (README), HERDR_SOCKET_PATH / HERDR_BIN_PATH (sessão do herdr).
+Runs with /opt/homebrew/bin/python3 -I -S. Variables for tests: WK_TREE (tree), WK_HERDR_CONFIG
+(herdr config.toml), WK_README (README), HERDR_SOCKET_PATH / HERDR_BIN_PATH (herdr session).
 """
 import os
 import sys
 
-# menu: entra em modo raw antes de tudo, sem descartar o que já foi digitado enquanto o popup abria
-# (TCSANOW em vez do TCSAFLUSH padrão do tty.setraw)
+# menu: switch to raw mode before anything else, without discarding what was typed while the popup opened
+# (TCSANOW instead of tty.setraw's default TCSAFLUSH)
 if __name__ == "__main__" and sys.argv[1:2] == ["menu"] and sys.stdin.isatty():
     import termios
     import tty
@@ -38,19 +38,19 @@ ARVORE = os.environ.get("WK_TREE") or os.path.join(DIR, "whichkey.toml")
 CONFIG = os.environ.get("WK_HERDR_CONFIG") or os.path.expanduser("~/.config/herdr/config.toml")
 MANIFESTO = os.path.join(DIR, "herdr-plugin.toml")
 README = os.environ.get("WK_README") or os.path.realpath(os.path.join(DIR, "..", "..", "..", "README.md"))
-LARGURA, ALTURA = 62, 22  # tamanho do popup (herdr-plugin.toml, [[panes]] whichkey)
+LARGURA, ALTURA = 62, 22  # popup size (herdr-plugin.toml, [[panes]] whichkey)
 
-ACOES = ("herdr", "api", "sh", "tool", "script", "pick", "fn", "info", "bind", "popup", "nativo")
+ACOES = ("herdr", "api", "sh", "tool", "script", "pick", "fn", "info", "bind", "popup", "native")
 COMUNS = {"desc", "prompt", "default", "allow_empty", "pattern", "confirm", "stay"}
-CAMPOS = {"herdr": {"timeout", "depois"}, "api": {"params", "depois"}, "sh": set(),
+CAMPOS = {"herdr": {"timeout", "after"}, "api": {"params", "after"}, "sh": set(),
           "tool": {"width", "height"}, "script": {"detach"}, "pick": {"width", "height"},
           "fn": {"arg"}, "info": set(), "bind": {"width", "height"}, "popup": {"env", "width", "height"},
-          "nativo": set()}
+          "native": set()}
 PLACEHOLDERS = {"pane", "tab", "workspace", "cwd", "input", "pane_label", "tab_label", "workspace_label", "dir"}
 PICKS = {"workspace", "tab", "agent", "worktree-open", "worktree-remove"}
-# Ações nativas do herdr ([keys] do config.toml) que o client.action.invoke aceita (build local do herdr;
-# ver README). As numeradas (switch_tab…) têm API própria: tab.focus, workspace.focus, agent.focus.
-NATIVOS = {
+# Native herdr actions ([keys] in config.toml) that client.action.invoke accepts (local herdr build;
+# see README). The numbered ones (switch_tab…) have their own API: tab.focus, workspace.focus, agent.focus.
+NATIVE = {
     "help", "settings", "workspace_picker", "goto", "new_workspace", "new_worktree", "open_worktree",
     "remove_worktree", "rename_workspace", "close_workspace", "previous_workspace", "next_workspace",
     "previous_agent", "next_agent", "new_tab", "rename_tab", "previous_tab", "next_tab", "move_tab_previous",
@@ -63,16 +63,16 @@ NATIVOS = {
     "move_pane_left", "move_pane_down", "move_pane_up", "move_pane_right",
 }
 RESERVADAS = {"/"}
-MOSTRA = {"ctrl+a": "^a"}  # como a tecla aparece no painel
+MOSTRA = {"ctrl+a": "^a"}  # how the key shows in the panel
 SETAS = {"left": "h", "down": "j", "up": "k", "right": "l"}
-# popup do herdr pertence à tab onde abriu: mudar o foco com ele aberto o deixa órfão (ver hlib.py).
-# Estas ações rodam só depois que o menu fecha.
+# a herdr popup belongs to the tab where it opened: changing focus while it is open orphans it (see hlib.py).
+# These actions only run after the menu closes.
 MUDA_FOCO = {"workspace.focus", "tab.focus", "agent.focus", "pane.focus"}
-FECHAR = object()  # executar(): ação agendada para depois do menu; fecha mesmo em grupo sticky
+FECHAR = object()  # executar(): action scheduled for after the menu; closes even in a sticky group
 SHELL_PH = re.compile(r"\{(" + "|".join(sorted(PLACEHOLDERS)) + r")\}")
 
 
-# ── árvore, config e manifesto ────────────────────────────────────────────────
+# ── tree, config and manifest ─────────────────────────────────────────────────
 def eh_folha(no):
     return any(a in no for a in ACOES)
 
@@ -96,7 +96,7 @@ def carregar_toml(caminho):
 
 
 def bindings():
-    """[[keys.command]] do config.toml do herdr, por tecla."""
+    """[[keys.command]] from the herdr config.toml, by key."""
     try:
         cfg = carregar_toml(CONFIG)
     except (OSError, tomllib.TOMLDecodeError):
@@ -143,10 +143,10 @@ def descricao(k, v):
     return k
 
 
-# ── contexto (pane/tab/workspace focados) ─────────────────────────────────────
+# ── context (focused pane/tab/workspace) ──────────────────────────────────────
 class Ctx(dict):
-    """Placeholders das folhas: {pane} {tab} {workspace} {cwd} {input} {pane_label} {tab_label}
-    {workspace_label} {dir}. Só entram em argv/params/env — nunca em string de shell."""
+    """Leaf placeholders: {pane} {tab} {workspace} {cwd} {input} {pane_label} {tab_label}
+    {workspace_label} {dir}. They only go into argv/params/env — never into a shell string."""
 
     erro = None
 
@@ -172,7 +172,7 @@ class Ctx(dict):
         return c
 
     def atualizar(self, refocar=True):
-        """Relê a pane focada da tab (muda depois de foco/split/move) e os rótulos."""
+        """Re-reads the tab's focused pane (it changes after focus/split/move) and the labels."""
         try:
             if refocar and self["tab"]:
                 self["pane"] = api("layout.export", {"tab_id": self["tab"]})["layout"]["focused_pane_id"]
@@ -185,7 +185,7 @@ class Ctx(dict):
         except (HerdrError, KeyError) as e:
             self.erro = str(e) or type(e).__name__
 
-    def plugin_json(self):  # o mesmo formato que o herdr entrega às ações do plugin
+    def plugin_json(self):  # the same format herdr hands to plugin actions
         return json.dumps({"focused_pane_id": self["pane"], "tab_id": self["tab"], "workspace_id": self["workspace"],
                            "focused_pane_cwd": self["cwd"], "workspace_cwd": self["cwd"],
                            "tab_label": self["tab_label"], "workspace_label": self["workspace_label"]})
@@ -200,7 +200,7 @@ class Ctx(dict):
 
 
 def fmt(v, ctx, vazio_none=False):
-    """Preenche placeholders em strings de argv/params/env/texto (nunca em shell)."""
+    """Fills placeholders in argv/params/env/text strings (never in shell)."""
     if isinstance(v, str):
         s = v.format_map(ctx)
         return None if vazio_none and s == "" else s
@@ -216,7 +216,7 @@ def usa_pane(folha):
     return "{pane}" in textos or "{pane_label}" in textos
 
 
-# ── ações internas (folhas fn = "...") ────────────────────────────────────────
+# ── internal actions (fn = "..." leaves) ──────────────────────────────────────
 def _tabs(ctx):
     return sorted(api("tab.list", {"workspace_id": ctx["workspace"]})["tabs"], key=lambda t: t["number"])
 
@@ -225,7 +225,7 @@ def _indice(itens, chave, valor, oque):
     for i, x in enumerate(itens):
         if x[chave] == valor:
             return i
-    raise HerdrError("contexto", f"{oque} atual não encontrada")
+    raise HerdrError("context", f"current {oque} not found")
 
 
 def fn_send_prefix(ctx, _):
@@ -243,13 +243,13 @@ def fn_tab_move(ctx, passo):
 def fn_tab_goto(ctx, n):
     tabs = _tabs(ctx)
     if int(n) > len(tabs):
-        raise HerdrError("tab", f"este workspace só tem {len(tabs)} tabs")
+        raise HerdrError("tab", f"this workspace only has {len(tabs)} tabs")
     hlib.apos_sair({"api": "tab.focus", "params": {"tab_id": tabs[int(n) - 1]["tab_id"]}})
     return FECHAR
 
 
 def fn_workspace_step(ctx, passo):
-    """Vai para o workspace vizinho e reabre o menu lá, no grupo w (j/k seguem funcionando)."""
+    """Goes to the neighboring workspace and reopens the menu there, in group w (j/k keep working)."""
     wss = sorted(api("workspace.list")["workspaces"], key=lambda w: w["number"])
     destino = wss[(_indice(wss, "workspace_id", ctx["workspace"], "workspace") + int(passo)) % len(wss)]
     tab = destino.get("active_tab_id") or ""
@@ -275,7 +275,7 @@ FN = {"send_prefix": fn_send_prefix, "tab_move": fn_tab_move, "tab_goto": fn_tab
       "workspace_step": fn_workspace_step}
 
 
-# ── execução das folhas ───────────────────────────────────────────────────────
+# ── running leaves ────────────────────────────────────────────────────────────
 def script_argv(cmd):
     p = cmd[0]
     if p.endswith(".py") and not p.startswith("/"):
@@ -295,8 +295,8 @@ def abrir_popup(entrypoint, env, largura=None, altura=None):
 
 
 def abrir_tool(ctx, comando, largura="90%", altura="90%"):
-    """Comando de shell num popup grande, no cwd da pane. O comando vem do TOML/config, sem
-    placeholders; os valores chegam por WK_* no ambiente."""
+    """Shell command in a large popup, in the pane's cwd. The command comes from the TOML/config, without
+    placeholders; the values arrive through WK_* in the environment."""
     env = {**ctx.vars(), "TOOL_CMD": comando, "TOOL_CWD": ctx["cwd"] or os.path.expanduser("~")}
     abrir_popup("tool", env, largura, altura)
 
@@ -307,16 +307,16 @@ def rodar(argv, ctx, cwd, timeout=30):
         r = subprocess.run(argv, env=ctx.env(), cwd=cwd or None, capture_output=True, text=True,
                            timeout=timeout, stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
-        return f"não terminou em {timeout}s"
+        return f"did not finish in {timeout}s"
     if r.returncode != 0:
-        return ((r.stderr or r.stdout).strip().splitlines() or [f"saiu com {r.returncode}"])[-1]
+        return ((r.stderr or r.stdout).strip().splitlines() or [f"exited with {r.returncode}"])[-1]
     return None
 
 
 def executar_bind(folha, ctx):
     b = bindings().get(folha["bind"])
     if not b:
-        return f"atalho {folha['bind']} não existe no config.toml"
+        return f"shortcut {folha['bind']} does not exist in config.toml"
     tipo = b.get("type")
     if tipo == "popup":
         abrir_tool(ctx, b["command"], folha.get("width", b.get("width", "90%")),
@@ -324,40 +324,40 @@ def executar_bind(folha, ctx):
         return None
     if tipo == "plugin_action":
         plug, _, acao = b["command"].rpartition(".")
-        if plug == hlib.PLUGIN:  # roda a action deste plugin direto, com o contexto da pane
+        if plug == hlib.PLUGIN:  # runs this plugin's action directly, with the pane context
             a = acoes_plugin().get(acao)
             if not a:
-                return f"ação {acao} não existe no herdr-plugin.toml"
+                return f"action {acao} does not exist in herdr-plugin.toml"
             hlib.apos_sair({"argv": a["command"], "cwd": DIR}, env=ctx.env())
         else:
             ctxj = json.loads(ctx.plugin_json())
             hlib.apos_sair({"api": "plugin.action.invoke",
                             "params": {"plugin_id": plug, "action_id": acao, "context": ctxj}})
         return None
-    return f"atalho {folha['bind']} é do tipo {tipo}, não suportado"
+    return f"shortcut {folha['bind']} is of type {tipo}, not supported"
 
 
 def executar(folha, ctx):
-    """Roda uma folha. Devolve mensagem de erro (str) ou None."""
+    """Runs a leaf. Returns an error message (str) or None."""
     try:
         if usa_pane(folha) and not ctx["pane"]:
-            return "não sei qual é a pane focada" + (f" ({ctx.erro})" if ctx.erro else "")
+            return "don't know which pane is focused" + (f" ({ctx.erro})" if ctx.erro else "")
         acao = acao_de(folha)
         if acao == "bind":
             return executar_bind(folha, ctx)
-        if acao == "nativo":  # o cliente roda a ação como se a tecla fosse apertada: só com o menu fechado
-            hlib.apos_sair({"api": "client.action.invoke", "params": {"action": folha["nativo"]}})
+        if acao == "native":  # the client runs the action as if the key were pressed: only with the menu closed
+            hlib.apos_sair({"api": "client.action.invoke", "params": {"action": folha["native"]}})
             return FECHAR
         if acao == "api":
             params = fmt(folha.get("params", {}), ctx, vazio_none=True)
-            if folha.get("depois") or folha["api"] in MUDA_FOCO or (
+            if folha.get("after") or folha["api"] in MUDA_FOCO or (
                     params.get("focus") and folha["api"] in ("workspace.create", "tab.create")):
                 hlib.apos_sair({"api": folha["api"], "params": params})
                 return FECHAR
             api(folha["api"], params)
         elif acao == "herdr":
             args = fmt(folha["herdr"], ctx)
-            if folha.get("depois"):
+            if folha.get("after"):
                 hlib.apos_sair({"argv": [hlib.HERDR, *args]})
                 return FECHAR
             hlib.cli(*args, timeout=folha.get("timeout", 30))
@@ -367,7 +367,7 @@ def executar(folha, ctx):
             return rodar(["/bin/bash", "-o", "pipefail", "-c", folha["sh"]], ctx, ctx["cwd"])
         elif acao == "script":
             argv = script_argv(fmt(folha["script"], ctx))
-            if folha.get("detach"):  # abre popup próprio: só depois que este fechar
+            if folha.get("detach"):  # opens its own popup: only after this one closes
                 hlib.apos_sair({"argv": argv, "cwd": DIR}, env=ctx.env())
                 return None
             return rodar(argv, ctx, DIR)
@@ -379,19 +379,19 @@ def executar(folha, ctx):
                        folha.get("width", "80%"), folha.get("height", "75%"))
         elif acao == "popup":
             abrir_popup(folha["popup"], fmt(folha.get("env", {}), ctx), folha.get("width"), folha.get("height"))
-    except Exception as e:  # noqa: BLE001 — qualquer falha vira mensagem no rodapé
+    except Exception as e:  # noqa: BLE001 — any failure becomes a footer message
         return str(e) or type(e).__name__
     return None
 
 
-# ── teclado ───────────────────────────────────────────────────────────────────
+# ── keyboard ──────────────────────────────────────────────────────────────────
 NOMES = {b"\x7f": "bs", b"\x08": "bs", b"\r": "enter", b"\n": "enter", b"\t": "tab",
          b"\x01": "ctrl+a", b"\x15": "ctrl+u", b"\x03": "esc"}
 FINAIS = {"A": "up", "B": "down", "C": "right", "D": "left"}
 
 
 def parse_teclas(buf):
-    """bytes -> (teclas, resto incompleto). Resto = ESC sozinho, CSI/SS3 sem byte final ou UTF-8 partido."""
+    """bytes -> (keys, incomplete rest). Rest = lone ESC, CSI/SS3 without a final byte, or split UTF-8."""
     out, i = [], 0
     while i < len(buf):
         b = buf[i]
@@ -407,7 +407,7 @@ def parse_teclas(buf):
                 out.append(FINAIS.get(chr(buf[j]), "?"))
                 i = j + 1
                 continue
-            out.append("esc")  # ESC + tecla (alt+x): fecha
+            out.append("esc")  # ESC + key (alt+x): closes
             i += 1
             continue
         nome = NOMES.get(bytes([b]))
@@ -424,7 +424,7 @@ def parse_teclas(buf):
 
 
 class Teclado:
-    """Teclas do tty em modo raw; aceita digitação adiantada (várias teclas num read)."""
+    """Keys from the tty in raw mode; accepts type-ahead (several keys in one read)."""
 
     def __init__(self, fd):
         self.fd, self.fila, self.resto = fd, [], b""
@@ -444,7 +444,7 @@ class Teclado:
             return
         teclas, self.resto = parse_teclas(self.resto + buf)
         self.fila += teclas
-        while self.resto:  # sequência partida: espera o resto por 30 ms
+        while self.resto:  # split sequence: waits 30 ms for the rest
             if not select.select([self.fd], [], [], 0.03)[0]:
                 self.fila.append("esc" if self.resto == b"\x1b" else "?")
                 self.resto = b""
@@ -458,21 +458,21 @@ class Teclado:
             self.fila += teclas
 
     def descartar(self):
-        """Joga fora o que foi digitado adiantado (antes de confirmar algo destrutivo)."""
+        """Throws away type-ahead (before confirming something destructive)."""
         self.fila.clear()
         self.resto = b""
         try:
             termios.tcflush(self.fd, termios.TCIFLUSH)
         except termios.error:
-            pass  # não é tty (testes)
-        while select.select([self.fd], [], [], 0)[0]:  # o que já estava no buffer do kernel
+            pass  # not a tty (tests)
+        while select.select([self.fd], [], [], 0)[0]:  # what was already in the kernel buffer
             if not os.read(self.fd, 64):
                 break
 
 
-# ── painel ────────────────────────────────────────────────────────────────────
+# ── panel ─────────────────────────────────────────────────────────────────────
 def rodape_padrao():
-    return f"{fg('dim')} esc fecha · ⌫ volta · / busca{R}"
+    return f"{fg('dim')} esc close · ⌫ back · / search{R}"
 
 
 def itens_do_grupo(no):
@@ -516,14 +516,14 @@ def tela(caminho, no, rodape="", corpo=None):
                 linha += cel + " " * (largura_item - vis[idx])
             out.append(linha.rstrip() + "\n")
     out.append("\n" + (rodape or rodape_padrao()))
-    sys.stdout.write("".join(out).replace("\n", "\r\n"))  # tty em modo raw: \n não volta o cursor
+    sys.stdout.write("".join(out).replace("\n", "\r\n"))  # tty in raw mode: \n does not return the cursor
     sys.stdout.flush()
 
 
 def ler_texto(teclado, caminho, no, pergunta, inicial=""):
     texto = inicial
     while True:
-        tela(caminho, no, rodape=f"{fg('dim')} enter confirma · esc cancela{R}",
+        tela(caminho, no, rodape=f"{fg('dim')} enter confirm · esc cancel{R}",
              corpo=[f"{fg('text')}{clean(pergunta)}{R}", "", f"{fg('accent', True)}›{R} {clean(texto)}\x1b[?25h"])
         k = next(teclado)
         if k == "enter":
@@ -539,10 +539,10 @@ def ler_texto(teclado, caminho, no, pergunta, inicial=""):
 
 
 def acionar(alvo, k, caminho, ctx, teclado, fica=False):
-    """Fluxo de uma folha (info, prompt, confirm, executar). Devolve (fechar?, rodapé)."""
+    """Flow of a leaf (info, prompt, confirm, run). Returns (close?, footer)."""
     cam = caminho + [(k, descricao(k, alvo))]
     if "info" in alvo:
-        tela(cam, alvo, corpo=[clean(fmt(x, ctx)) for x in alvo["info"]], rodape=f"{fg('dim')} qualquer tecla volta{R}")
+        tela(cam, alvo, corpo=[clean(fmt(x, ctx)) for x in alvo["info"]], rodape=f"{fg('dim')} any key goes back{R}")
         next(teclado)
         return False, ""
     ctx["input"] = ""
@@ -552,16 +552,16 @@ def acionar(alvo, k, caminho, ctx, teclado, fica=False):
             return False, ""
         txt = txt.strip()
         if not txt and not alvo.get("allow_empty"):
-            return False, f"{fg('peach')} vazio, nada feito{R}"
+            return False, f"{fg('peach')} empty, nothing done{R}"
         if txt and alvo.get("pattern") and not re.fullmatch(alvo["pattern"], txt):
-            return False, f"{fg('peach')} formato inválido: {clean(txt)[:40]}{R}"
+            return False, f"{fg('peach')} invalid format: {clean(txt)[:40]}{R}"
         ctx["input"] = txt
     if "confirm" in alvo:
-        teclado.descartar()  # tecla adiantada não confirma ação destrutiva
-        tela(cam, alvo, rodape=f"{fg('dim')} s confirma · qualquer outra cancela{R}",
+        teclado.descartar()  # a type-ahead key does not confirm a destructive action
+        tela(cam, alvo, rodape=f"{fg('dim')} s confirm · any other key cancels{R}",
              corpo=[f"{fg('peach')}⚠{R} {fg('text')}{clean(fmt(alvo['confirm'], ctx))}{R}"])
         if next(teclado).lower() != "s":
-            return False, f"{fg('dim')} cancelado{R}"
+            return False, f"{fg('dim')} cancelled{R}"
     erro = executar(alvo, ctx)
     if erro is FECHAR:
         return True, ""
@@ -569,12 +569,12 @@ def acionar(alvo, k, caminho, ctx, teclado, fica=False):
         return False, f"{fg('red')} ✗ {clean(erro)[:160]}{R}"
     if fica or alvo.get("stay"):
         ctx.atualizar()
-        return False, f"{fg('green')} ✓ {clean(descricao(k, alvo))}{R}{fg('dim')} · esc fecha · ⌫ volta{R}"
+        return False, f"{fg('green')} ✓ {clean(descricao(k, alvo))}{R}{fg('dim')} · esc close · ⌫ back{R}"
     return True, ""
 
 
 def folhas(no, caminho=()):
-    """(teclas, descrições do caminho, folha) de toda a subárvore."""
+    """(keys, path descriptions, leaf) for the whole subtree."""
     for k, v in filhos(no):
         if eh_folha(v):
             yield (*caminho, k), v
@@ -583,7 +583,7 @@ def folhas(no, caminho=()):
 
 
 def buscar(pilha, caminho, fd, antigo):
-    """fzf com as folhas do grupo atual; devolve (pilha, caminho, tecla) da escolhida ou None."""
+    """fzf with the current group's leaves; returns (stack, path, key) of the chosen one, or None."""
     base = pilha[-1]
     prefixo_teclas = " ".join(MOSTRA.get(k, k) for k, _ in caminho)
     linhas = []
@@ -598,7 +598,7 @@ def buscar(pilha, caminho, fd, antigo):
                       f"  {rgb('text', texto)}")
     termios.tcsetattr(fd, termios.TCSANOW, antigo)
     try:
-        r = hlib.fzf(linhas, label="buscar comando", footer="enter executa · esc volta")
+        r = hlib.fzf(linhas, label="search commands", footer="enter run · esc back")
     finally:
         tty.setraw(fd, termios.TCSANOW)
     if not r:
@@ -623,7 +623,7 @@ def menu():
             if isinstance(pilha[-1].get(k), dict) and not eh_folha(pilha[-1][k]):
                 caminho.append((k, pilha[-1][k].get("desc", k)))
                 pilha.append(pilha[-1][k])
-        tela(caminho, pilha[-1])  # desenha antes de ler o contexto do herdr
+        tela(caminho, pilha[-1])  # draws before reading the herdr context
         ctx = Ctx.carregar()
         rodape = ""
         while True:
@@ -649,7 +649,7 @@ def menu():
                 k = SETAS[k]
             alvo = no.get(k)
             if not isinstance(alvo, dict):
-                rodape = f"{fg('peach')} {clean(k)} não está mapeada aqui{R}{fg('dim')} · esc fecha · / busca{R}"
+                rodape = f"{fg('peach')} {clean(k)} is not mapped here{R}{fg('dim')} · esc close · / search{R}"
                 continue
             if not eh_folha(alvo):
                 pilha.append(alvo)
@@ -658,9 +658,9 @@ def menu():
             fechar, rodape = acionar(alvo, k, caminho, ctx, teclado, fica=bool(no.get("sticky")))
             if fechar:
                 return
-    except Exception as e:  # noqa: BLE001 — TOML quebrado etc.: mostra em vez de fechar mudo
-        sys.stdout.write("\x1b[H\x1b[2J" + f"{fg('red', True)} which-key falhou{R}\r\n\r\n "
-                         + clean(f"{type(e).__name__}: {e}")[:300] + f"\r\n\r\n{fg('dim')} qualquer tecla fecha{R}")
+    except Exception as e:  # noqa: BLE001 — broken TOML etc.: show it instead of closing silently
+        sys.stdout.write("\x1b[H\x1b[2J" + f"{fg('red', True)} which-key failed{R}\r\n\r\n "
+                         + clean(f"{type(e).__name__}: {e}")[:300] + f"\r\n\r\n{fg('dim')} any key closes{R}")
         sys.stdout.flush()
         try:
             next(teclado)
@@ -674,13 +674,13 @@ def menu():
 
 # ── check ─────────────────────────────────────────────────────────────────────
 def _campos_fmt(s):
-    """Nomes de placeholder em s; levanta ValueError se tiver índice/atributo/spec ou chave inválida."""
+    """Placeholder names in s; raises ValueError on an index/attribute/spec or an invalid key."""
     nomes = []
     for _, campo, spec, conv in string.Formatter().parse(s):
         if campo is None:
             continue
         if not campo or spec or conv or not campo.isidentifier():
-            raise ValueError(f"placeholder inválido {{{campo}{'!' + conv if conv else ''}{':' + spec if spec else ''}}}")
+            raise ValueError(f"invalid placeholder {{{campo}{'!' + conv if conv else ''}{':' + spec if spec else ''}}}")
         nomes.append(campo)
     return nomes
 
@@ -697,7 +697,7 @@ def _textos(v):
 
 
 def check(arvore, binds, acoes, base=DIR):
-    """Valida a árvore. Devolve (erros, avisos), cada um com 'teclas: problema'."""
+    """Validates the tree. Returns (errors, warnings), each as 'keys: problem'."""
     erros, avisos = [], []
     comandos_bind = {b.get("command"): k for k, b in binds.items() if b.get("type") == "popup"}
 
@@ -705,40 +705,40 @@ def check(arvore, binds, acoes, base=DIR):
         itens = filhos(no)
         extras = set(no) - {k for k, _ in itens} - {"desc", "sticky"}
         if caminho and extras:
-            erros.append(f"{caminho}: campos desconhecidos no grupo: {sorted(extras)}")
+            erros.append(f"{caminho}: unknown fields in group: {sorted(extras)}")
         if caminho and "desc" not in no:
-            erros.append(f"{caminho}: grupo sem desc")
+            erros.append(f"{caminho}: group without desc")
         if len(itens) + 4 > ALTURA - 2:
-            erros.append(f"{caminho or 'raiz'}: {len(itens)} itens não cabem no popup ({ALTURA - 6} no máximo)")
+            erros.append(f"{caminho or 'root'}: {len(itens)} items don't fit in the popup ({ALTURA - 6} at most)")
         for k, v in itens:
             onde = f"{caminho} {k}".strip()
             if k in RESERVADAS:
-                erros.append(f"{onde}: tecla reservada ({k} é a busca)")
+                erros.append(f"{onde}: reserved key ({k} is search)")
             elif not (k in MOSTRA or (len(k) == 1 and k.isprintable() and not k.isspace())):
-                erros.append(f"{onde}: tecla inválida {k!r} (uma tecla só, ou ctrl+a)")
+                erros.append(f"{onde}: invalid key {k!r} (a single key, or ctrl+a)")
             if not eh_folha(v):
                 if sticky:
-                    erros.append(f"{onde}: grupo sticky não pode ter subgrupos")
+                    erros.append(f"{onde}: sticky group cannot have subgroups")
                 visitar(v, onde, bool(v.get("sticky")))
                 continue
             acoes_folha = [a for a in ACOES if a in v]
             if len(acoes_folha) != 1:
-                erros.append(f"{onde}: precisa de exatamente uma ação, tem {acoes_folha}")
+                erros.append(f"{onde}: needs exactly one action, has {acoes_folha}")
                 continue
             a = acoes_folha[0]
             desconhecidos = set(v) - COMUNS - CAMPOS[a] - {a}
             if desconhecidos:
-                erros.append(f"{onde}: campos desconhecidos para {a}: {sorted(desconhecidos)}")
+                erros.append(f"{onde}: unknown fields for {a}: {sorted(desconhecidos)}")
             if "desc" not in v and a != "bind":
-                erros.append(f"{onde}: folha sem desc")
+                erros.append(f"{onde}: leaf without desc")
             if a in ("sh", "tool"):
                 if not isinstance(v[a], str):
-                    erros.append(f"{onde}: {a} precisa ser texto")
+                    erros.append(f"{onde}: {a} must be a string")
                 elif SHELL_PH.search(v[a]):
-                    erros.append(f"{onde}: placeholder em {a} vira código de shell; use $WK_… "
+                    erros.append(f"{onde}: placeholder in {a} becomes shell code; use $WK_… "
                                  f"({SHELL_PH.search(v[a]).group(0)} → $WK_{SHELL_PH.search(v[a]).group(1).upper()})")
                 if a == "tool" and v[a] in comandos_bind:
-                    avisos.append(f"{onde}: mesmo comando do atalho {comandos_bind[v[a]]}; use bind")
+                    avisos.append(f"{onde}: same command as shortcut {comandos_bind[v[a]]}; use bind")
             for campo in ("herdr", "params", "script", "env", "confirm", "prompt", "default", "info"):
                 for s in _textos(v.get(campo)):
                     try:
@@ -747,37 +747,37 @@ def check(arvore, binds, acoes, base=DIR):
                         erros.append(f"{onde}: {campo}: {e}")
                         continue
                     if ruins:
-                        erros.append(f"{onde}: {campo}: placeholder desconhecido {sorted(ruins)}")
+                        erros.append(f"{onde}: {campo}: unknown placeholder {sorted(ruins)}")
             if a == "fn" and v["fn"] not in FN:
-                erros.append(f"{onde}: fn desconhecida {v['fn']!r}")
-            if a == "nativo" and v["nativo"] not in NATIVOS:
-                erros.append(f"{onde}: ação nativa desconhecida {v['nativo']!r}")
+                erros.append(f"{onde}: unknown fn {v['fn']!r}")
+            if a == "native" and v["native"] not in NATIVE:
+                erros.append(f"{onde}: unknown native action {v['native']!r}")
             if a == "pick" and v["pick"] not in PICKS:
-                erros.append(f"{onde}: pick desconhecido {v['pick']!r}")
+                erros.append(f"{onde}: unknown pick {v['pick']!r}")
             if a == "script":
                 s0 = v["script"][0] if v["script"] else ""
                 if not s0.startswith("/") and not os.path.exists(os.path.join(base, s0)):
-                    erros.append(f"{onde}: script {s0!r} não existe em {base}")
+                    erros.append(f"{onde}: script {s0!r} does not exist in {base}")
             if a == "bind":
                 b = binds.get(v["bind"])
                 if not b:
-                    erros.append(f"{onde}: atalho {v['bind']!r} não existe no config.toml")
+                    erros.append(f"{onde}: shortcut {v['bind']!r} does not exist in config.toml")
                 elif b.get("type") not in ("popup", "plugin_action"):
-                    erros.append(f"{onde}: atalho {v['bind']!r} é {b.get('type')}, só popup/plugin_action")
+                    erros.append(f"{onde}: shortcut {v['bind']!r} is {b.get('type')}, only popup/plugin_action")
                 elif b.get("type") == "plugin_action":
                     plug, _, acao = b["command"].rpartition(".")
                     if plug == hlib.PLUGIN and acao not in acoes:
-                        erros.append(f"{onde}: ação {acao!r} não existe no herdr-plugin.toml")
+                        erros.append(f"{onde}: action {acao!r} does not exist in herdr-plugin.toml")
             if "pattern" in v:
                 try:
                     re.compile(v["pattern"])
                 except re.error as e:
-                    erros.append(f"{onde}: pattern inválido: {e}")
+                    erros.append(f"{onde}: invalid pattern: {e}")
             if sticky and k in "hjkl" and a == "info":
-                erros.append(f"{onde}: em grupo sticky h/j/k/l devem ser ações")
+                erros.append(f"{onde}: in a sticky group h/j/k/l must be actions")
         for k, d, _, h in itens_do_grupo(no):
             if len(d) + len(k) + 6 + (len(h) + 2 if h else 0) > LARGURA - 2:
-                avisos.append(f"{caminho or 'raiz'} {k}: descrição longa, vai cortar no popup")
+                avisos.append(f"{caminho or 'root'} {k}: long description, will be cut off in the popup")
 
     visitar(arvore, "")
     return erros, avisos
@@ -788,7 +788,7 @@ INICIO, FIM = "<!-- whichkey:begin -->", "<!-- whichkey:end -->"
 
 
 def doc(arvore):
-    linhas = ["| Teclas | Ação |", "| --- | --- |"]
+    linhas = ["| Keys | Action |", "| --- | --- |"]
 
     def esc(s):
         return s.replace("|", "\\|")
@@ -809,13 +809,13 @@ def doc(arvore):
 
 def doc_no_readme(texto_readme, tabela):
     if INICIO not in texto_readme or FIM not in texto_readme:
-        raise ValueError(f"README sem os marcadores {INICIO} / {FIM}")
+        raise ValueError(f"README without the markers {INICIO} / {FIM}")
     antes, resto = texto_readme.split(INICIO, 1)
     _, depois = resto.split(FIM, 1)
     return f"{antes}{INICIO}\n{tabela}{FIM}{depois}"
 
 
-# ── seletores fzf (rodam num popup grande aberto pelo menu) ───────────────────
+# ── fzf pickers (run in a large popup opened by the menu) ─────────────────────
 ICONE = {"working": ("◐", "yellow"), "blocked": ("▲", "red"), "done": ("✓", "green"), "idle": ("○", "dim")}
 
 
@@ -831,26 +831,26 @@ def pick(tipo):
         linhas = []
         for w in sorted(api("workspace.list")["workspaces"], key=lambda w: w["number"]):
             foco = api("layout.export", {"tab_id": w["active_tab_id"]})["layout"]["focused_pane_id"]
-            atual = rgb("mauve", " ← atual") if w["workspace_id"] == ctx["workspace"] else ""
+            atual = rgb("mauve", " ← current") if w["workspace_id"] == ctx["workspace"] else ""
             nome = clean(w.get("label") or w["workspace_id"])
             numero = str(w["number"]).rjust(2)
             tabs = f"{w.get('tab_count', '?')} tabs"
             linhas.append(f"{foco}\t{icone(w.get('agent_status'))} {rgb('accent', numero, True)}  "
                           f"{rgb('text', nome, True)}  {rgb('dim', tabs)}{atual}"
                           f"\t {nome} \t{w['workspace_id']}")
-        r = hlib.fzf(linhas, label="workspace", footer="enter vai para o workspace · esc fecha", preview=prev)
+        r = hlib.fzf(linhas, label="workspace", footer="enter go to workspace · esc close", preview=prev)
         if r:
             hlib.apos_sair({"api": "workspace.focus", "params": {"workspace_id": r[1].split("\t")[3]}})
     elif tipo == "tab":
         linhas = []
         for t in _tabs(ctx):
             foco = api("layout.export", {"tab_id": t["tab_id"]})["layout"]["focused_pane_id"]
-            atual = rgb("mauve", " ← atual") if t["tab_id"] == ctx["tab"] else ""
+            atual = rgb("mauve", " ← current") if t["tab_id"] == ctx["tab"] else ""
             nome = clean(t.get("label") or t["tab_id"])
             linhas.append(f"{foco}\t{icone(t.get('agent_status'))} {rgb('accent', str(t['number']).rjust(2), True)}  "
                           f"{rgb('text', nome, True)}  {rgb('dim', str(t['pane_count']) + ' panes')}{atual}"
                           f"\t {nome} \t{t['tab_id']}")
-        r = hlib.fzf(linhas, label=f"tab · {clean(ctx['workspace_label'])}", footer="enter vai para a tab · esc fecha",
+        r = hlib.fzf(linhas, label=f"tab · {clean(ctx['workspace_label'])}", footer="enter go to tab · esc close",
                      preview=prev)
         if r:
             hlib.apos_sair({"api": "tab.focus", "params": {"tab_id": r[1].split("\t")[3]}})
@@ -864,20 +864,20 @@ def pick(tipo):
             linhas.append(f"{a['pane_id']}\t{icone(a.get('agent_status'))}  {rgb('accent', onde)}  "
                           f"{rgb('dim', clean(a.get('agent')) + ' · ' + clean(a.get('terminal_title_stripped'))[:60])}"
                           f"\t {onde} ")
-        r = hlib.fzf(linhas, label="agents", footer="enter vai até o agent · bloqueados e prontos primeiro · esc fecha",
+        r = hlib.fzf(linhas, label="agents", footer="enter go to agent · blocked and done first · esc close",
                      preview=prev)
         if r:
             hlib.apos_sair({"api": "agent.focus", "params": {"target": r[1].split("\t")[0]}})
     elif tipo in ("worktree-open", "worktree-remove"):
         wts = hlib.cli("worktree", "list", "--workspace", ctx["workspace"]).get("worktrees", [])
         if not wts:
-            print("nenhuma worktree neste workspace")
-            input("enter fecha ")
+            print("no worktrees in this workspace")
+            input("enter to close ")
             return
         linhas = [f"{w.get('path')}\t{rgb('accent', clean(w.get('branch') or '(detached)'))}  {rgb('dim', clean(w.get('path')))}"
                   f"\t {clean(w.get('branch'))} " for w in wts]
-        acao = "abrir" if tipo == "worktree-open" else "remover"
-        r = hlib.fzf(linhas, label=f"{acao} worktree", footer=f"enter {acao} · esc fecha")
+        acao = "open" if tipo == "worktree-open" else "remove"
+        r = hlib.fzf(linhas, label=f"{acao} worktree", footer=f"enter {acao} · esc close")
         if not r:
             return
         caminho = r[1].split("\t")[0]
@@ -888,10 +888,10 @@ def pick(tipo):
         alvo = next((w for w in wts if w.get("path") == caminho), {})
         ws = alvo.get("open_workspace_id")
         if not ws:
-            print("essa worktree não está aberta como workspace; nada a remover pelo herdr")
-            input("enter fecha ")
+            print("this worktree is not open as a workspace; nothing for herdr to remove")
+            input("enter to close ")
             return
-        if input(f"remover a worktree {clean(caminho)}? [s/N] ").strip().lower() == "s":
+        if input(f"remove worktree {clean(caminho)}? [s/N] ").strip().lower() == "s":
             hlib.cli("worktree", "remove", "--workspace", ws, timeout=60)
 
 
@@ -905,8 +905,8 @@ def main(argv):
         try:
             pick(argv[1])
         except (HerdrError, KeyError) as e:
-            print(f"erro: {clean(str(e) or type(e).__name__)}")
-            input("enter fecha ")
+            print(f"error: {clean(str(e) or type(e).__name__)}")
+            input("enter to close ")
         return 0
     if acao == "check":
         try:
@@ -914,16 +914,16 @@ def main(argv):
         except (OSError, tomllib.TOMLDecodeError) as e:
             erros, avisos = [f"{ARVORE}: {e}"], []
         if "--json" in argv:
-            print(json.dumps({"erros": erros, "avisos": avisos}, ensure_ascii=False, indent=2))
+            print(json.dumps({"errors": erros, "warnings": avisos}, ensure_ascii=False, indent=2))
         else:
             for a in avisos:
-                print(f"aviso: {a}")
+                print(f"warning: {a}")
             for e in erros:
-                print(f"erro: {e}")
+                print(f"error: {e}")
             if not erros:
                 print(f"ok: {ARVORE}")
         if erros and "--notify" in argv:
-            hlib.notificar("which-key: erro no whichkey.toml", f"{erros[0]} (+{len(erros) - 1})" if len(erros) > 1 else erros[0])
+            hlib.notificar("which-key: error in whichkey.toml", f"{erros[0]} (+{len(erros) - 1})" if len(erros) > 1 else erros[0])
         return 1 if erros else 0
     if acao == "doc":
         tabela = doc(carregar_toml(ARVORE))
@@ -933,13 +933,13 @@ def main(argv):
             novo = doc_no_readme(atual, tabela)
             if "--check" in argv:
                 if novo != atual:
-                    print(f"desatualizado: rode whichkey.py doc --write ({README})")
+                    print(f"out of date: run whichkey.py doc --write ({README})")
                     return 1
-                print("README em dia")
+                print("README up to date")
                 return 0
             with open(README, "w", encoding="utf-8") as f:
                 f.write(novo)
-            print(f"tabela escrita em {README}")
+            print(f"table written to {README}")
             return 0
         sys.stdout.write(tabela)
         return 0

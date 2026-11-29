@@ -1,68 +1,68 @@
-# árvore de teste (e2e): só ações inofensivas; tarefas usam o fake-task
+# test tree (e2e): harmless actions only; tasks use fake-task
 [p]
 desc = "panes"
 [p.v]
-desc = "split à direita"
+desc = "split right"
 api = "pane.split"
 params = { target_pane_id = "{pane}", direction = "right", cwd = "{cwd}", focus = true }
 [p.r]
-desc = "renomear pane"
-prompt = "Novo nome:"
+desc = "rename pane"
+prompt = "New name:"
 api = "pane.rename"
 params = { pane_id = "{pane}", label = "{input}" }
 [p.x]
-desc = "fechar pane"
-confirm = "Fechar a pane {pane}?"
+desc = "close pane"
+confirm = "Close pane {pane}?"
 api = "pane.close"
 params = { pane_id = "{pane}" }
 [p.f]
-desc = "foco"
+desc = "focus"
 sticky = true
 [p.f.h]
-desc = "esquerda"
+desc = "left"
 api = "pane.focus_direction"
 params = { pane_id = "{pane}", direction = "left" }
 [p.f.l]
-desc = "direita"
+desc = "right"
 api = "pane.focus_direction"
 params = { pane_id = "{pane}", direction = "right" }
 
 [T]
-desc = "tarefas"
+desc = "tasks"
 [T.i]
 desc = "issue (fake)"
-prompt = "Issue (owner/repo número):"
+prompt = "Issue (owner/repo number):"
 pattern = '[\w.-]+/[\w.-]+ +\d+'
 tool = 'set -f; "$WK_DIR/tests/fixtures/fake-task" new-from-issue $WK_INPUT; sleep 1'
 width = 60
 height = 10
 [T.s]
-desc = "sh com input (fake)"
-prompt = "Texto:"
+desc = "sh with input (fake)"
+prompt = "Text:"
 sh = 'set -f; "$WK_DIR/tests/fixtures/fake-task" sh $WK_INPUT'
 
 [o]
-desc = "abrir"
+desc = "open"
 [o.e]
-desc = "eco em popup"
+desc = "echo in a popup"
 tool = 'echo POPUP-OK; sleep 3'
 width = 50
 height = 8
 [o.p]
-desc = "pulse falso em modal"
-# sem WK_E2E_PULSE_DIR recusa: senão o pulse.sh usaria o socket do pulse de verdade
-tool = 'if [ -z "$WK_E2E_PULSE_DIR" ]; then echo SEM-PULSE-DIR; sleep 3; exit 1; fi; PULSE_DIR="$WK_E2E_PULSE_DIR" PULSE_CMD="$WK_DIR/tests/fixtures/fake-pulse" exec "$WK_DIR/pulse.sh"'
+desc = "fake pulse in a modal"
+# refuses without WK_E2E_PULSE_DIR: otherwise pulse.sh would use the real pulse socket
+tool = 'if [ -z "$WK_E2E_PULSE_DIR" ]; then echo NO-PULSE-DIR; sleep 3; exit 1; fi; PULSE_DIR="$WK_E2E_PULSE_DIR" PULSE_CMD="$WK_DIR/tests/fixtures/fake-pulse" exec "$WK_DIR/pulse.sh"'
 width = 60
 height = 10
 [o.l]
-desc = "popup longo (segue o foco)"
-tool = 'echo POPUP-LONGO; sleep 60'
+desc = "long popup (follows focus)"
+tool = 'echo POPUP-LONG; sleep 60'
 width = 50
 height = 8
 
 [w]
 desc = "workspaces"
 [w.j]
-desc = "próximo workspace"
+desc = "next workspace"
 fn = "workspace_step"
 arg = 1
