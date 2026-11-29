@@ -1,0 +1,7 @@
+#:schema https://yazi-rs.github.io/schemas/theme.json
+# Tema do yazi: segue o `tema` do terminal (ctrl+a s t), que reescreve as linhas abaixo:
+# prom-wiki, catppuccin-mocha, kanagawa, gruvbox-dark ou zenwritten.
+# Os flavors prom-* ficam em yazi/flavors/; os outros são instalados pelo `ya pkg` (install.sh).
+[flavor]
+dark  = "prom-wiki"
+light = "prom-wiki"

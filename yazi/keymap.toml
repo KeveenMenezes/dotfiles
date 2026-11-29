@@ -1,0 +1,17 @@
+#:schema https://yazi-rs.github.io/schemas/keymap.json
+# Atalhos a mais (o resto é o padrão do yazi: ~ ou F1 mostra todos).
+#
+# Mais usados:   c c copia o caminho · c d copia a pasta · c f copia o nome
+#                g espaço digita um caminho e vai · z busca com fzf · Z pastas do zoxide
+#                s acha por nome · S acha por conteúdo · f filtra a pasta
+#                y copia · x recorta · p cola · d lixeira · r renomeia · a cria (termina com / = pasta)
+#                Enter abre no nvim · O abre com… (VS Code, app padrão, mostrar no Finder) · q sai
+
+[mgr]
+prepend_keymap = [
+	# pastas (g h home, g d Downloads e g c ~/.config já vêm no padrão)
+	{ on = [ "g", "o" ], run = "cd ~/Documents",                         desc = "Ir para ~/Documents" },
+	{ on = [ "g", "D" ], run = "cd ~/Desktop",                           desc = "Ir para a Mesa (Desktop)" },
+	# mostrar no Finder o arquivo sob o cursor (quando precisar arrastar algo para outro app)
+	{ on = [ "g", "F" ], run = "shell -- open -R %h",                    desc = "Mostrar no Finder" },
+]
