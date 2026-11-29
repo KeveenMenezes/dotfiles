@@ -10,14 +10,14 @@
 	rebase = true
 	ff = only
 [push]
-	# primeiro push de branch nova já cria o upstream (sem -u)
+	# the first push of a new branch already sets the upstream (no -u)
 	autoSetupRemote = true
 [rebase]
-	# branches empilhadas andam junto no rebase da de baixo
+	# stacked branches move along when the one below is rebased
 	updateRefs = true
 	autoStash = true
 [rerere]
-	# lembra conflitos resolvidos e repete a resolução no próximo rebase
+	# remembers resolved conflicts and replays the resolution on the next rebase
 	enabled = true
 [branch]
 	sort = -committerdate
@@ -45,7 +45,7 @@
 [diff]
 	colorMoved = default
 	algorithm = histogram
-# Config da máquina/empresa (includeIf por pasta, chave de assinatura, credential helper).
-# Não versionado; se o arquivo não existir o git ignora. Exemplo em git/gitconfig.local.example.
+# Machine/company config (includeIf per folder, signing key, credential helper).
+# Not versioned; git ignores it if the file doesn't exist. Example in git/gitconfig.local.example.
 [include]
 	path = ~/.gitconfig.local

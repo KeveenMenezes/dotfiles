@@ -1,20 +1,20 @@
-# lazysql — modelo de ~/Library/Application Support/lazysql/config.toml
+# lazysql — template for ~/Library/Application Support/lazysql/config.toml
 #
-# O arquivo real NÃO é versionado nem linkado: o lazysql grava nele as conexões que você
-# salva pela interface, e este repositório é público. Copie este modelo uma vez:
+# The real file is NOT versioned or linked: lazysql writes the connections you save
+# through the UI into it, and this repository is public. Copy this template once:
 #
 #   cp lazysql/config.toml.example ~/Library/Application\ Support/lazysql/config.toml
 #
-# Senhas nunca entram no arquivo: use ${env:NOME} e guarde o valor no Keychain com
-# `lazysql-kc set NOME`. O `lazysql-kc` (bin/) lê do Keychain e abre o lazysql; o herdr
-# abre ele em popup com prefix+ctrl+s. Ao salvar uma conexão, o lazysql 0.7+ preserva
-# os placeholders ${env:...} que você não alterou.
+# Passwords never go into the file: use ${env:NAME} and store the value in the Keychain with
+# `lazysql-kc set NAME`. `lazysql-kc` (bin/) reads from the Keychain and opens lazysql; herdr
+# opens it in a popup with prefix+ctrl+s. When saving a connection, lazysql 0.7+ keeps
+# the ${env:...} placeholders you didn't change.
 
 [[database]]
-Name = 'Exemplo DEV (túnel 15432)'
+Name = 'Example DEV (tunnel 15432)'
 Provider = 'postgres'
 DBName = 'app'
-URL = 'postgres://app_user:${env:LAZYSQL_EXEMPLO_DEV_PASSWORD}@127.0.0.1:15432/app?sslmode=disable'
+URL = 'postgres://app_user:${env:LAZYSQL_EXAMPLE_DEV_PASSWORD}@127.0.0.1:15432/app?sslmode=disable'
 ReadOnly = true
 
 [theme]

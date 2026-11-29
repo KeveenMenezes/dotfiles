@@ -1,17 +1,17 @@
 #:schema https://yazi-rs.github.io/schemas/keymap.json
-# Atalhos a mais (o resto é o padrão do yazi: ~ ou F1 mostra todos).
+# Extra keys (the rest are yazi's defaults: ~ or F1 shows them all).
 #
-# Mais usados:   c c copia o caminho · c d copia a pasta · c f copia o nome
-#                g espaço digita um caminho e vai · z busca com fzf · Z pastas do zoxide
-#                s acha por nome · S acha por conteúdo · f filtra a pasta
-#                y copia · x recorta · p cola · d lixeira · r renomeia · a cria (termina com / = pasta)
-#                Enter abre no nvim · O abre com… (VS Code, app padrão, mostrar no Finder) · q sai
+# Most used:     c c copy the path · c d copy the folder · c f copy the name
+#                g space type a path and go · z fzf search · Z zoxide folders
+#                s find by name · S find by content · f filter the folder
+#                y copy · x cut · p paste · d trash · r rename · a create (ending with / = folder)
+#                Enter opens in nvim · O open with… (VS Code, default app, reveal in Finder) · q quit
 
 [mgr]
 prepend_keymap = [
-	# pastas (g h home, g d Downloads e g c ~/.config já vêm no padrão)
-	{ on = [ "g", "o" ], run = "cd ~/Documents",                         desc = "Ir para ~/Documents" },
-	{ on = [ "g", "D" ], run = "cd ~/Desktop",                           desc = "Ir para a Mesa (Desktop)" },
-	# mostrar no Finder o arquivo sob o cursor (quando precisar arrastar algo para outro app)
-	{ on = [ "g", "F" ], run = "shell -- open -R %h",                    desc = "Mostrar no Finder" },
+	# folders (g h home, g d Downloads and g c ~/.config are already defaults)
+	{ on = [ "g", "o" ], run = "cd ~/Documents",                         desc = "Go to ~/Documents" },
+	{ on = [ "g", "D" ], run = "cd ~/Desktop",                           desc = "Go to the Desktop" },
+	# reveal the hovered file in Finder (when you need to drag something into another app)
+	{ on = [ "g", "F" ], run = "shell -- open -R %h",                    desc = "Reveal in Finder" },
 ]

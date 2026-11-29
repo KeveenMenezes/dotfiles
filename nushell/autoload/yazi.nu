@@ -1,6 +1,6 @@
-# Navegar pelos arquivos sem sair do terminal (yazi/ nos dotfiles tem a config e os atalhos).
+# Browse files without leaving the terminal (yazi/ in the dotfiles has the config and the keys).
 
-# y [pasta]: abre o yazi; ao sair com q o shell fica na pasta onde você parou (Q sai sem mudar)
+# y [dir]: opens yazi; quitting with q leaves the shell in the folder you stopped at (Q quits without changing it)
 def --env y [...args] {
     let tmp = (mktemp -t "yazi-cwd.XXXXXX")
     ^yazi ...$args --cwd-file $tmp
@@ -11,12 +11,12 @@ def --env y [...args] {
     rm -fp $tmp
 }
 
-# cpath [arquivo]: copia o caminho completo do arquivo (sem argumento, o da pasta atual)
-def cpath [arquivo?: path] {
-    let p = if $arquivo == null { $env.PWD } else { $arquivo | path expand }
+# cpath [file]: copies the file's full path (no argument: the current folder's)
+def cpath [file?: path] {
+    let p = if $file == null { $env.PWD } else { $file | path expand }
     if not ($p | path exists) {
-        error make { msg: $"não existe: ($p)" }
+        error make { msg: $"does not exist: ($p)" }
     }
     $p | ^pbcopy
-    print $"copiado: ($p)"
+    print $"copied: ($p)"
 }

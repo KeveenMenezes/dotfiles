@@ -1,63 +1,63 @@
 ---
 name: background-panes
-description: Use sempre que for rodar algo em background (Bash com run_in_background, deploys, builds longos, Monitor) estando no Herdr. Abre panes de acompanhamento ao vivo, com no máximo 4; acima disso consolida num painel único.
+description: Use whenever you run something in the background (Bash with run_in_background, deploys, long builds, Monitor) while inside Herdr. Opens live follow-up panes, at most 4; beyond that it consolidates everything into a single dashboard.
 ---
 
-# Panes de acompanhamento para tarefas em background
+# Follow-up panes for background tasks
 
-O usuário vê ao vivo o que roda em background; o controller não gasta tokens com isso. Toda a decisão de layout, fila e
-reciclagem fica no `bg-pool.sh` (determinístico), e os monitores são bash puro.
+The user watches what runs in the background live; the controller spends no tokens on it. Every layout, queue and
+recycling decision lives in `bg-pool.sh` (deterministic), and the monitors are plain bash.
 
-## Quando usar
-- Qualquer Bash com `run_in_background`, comando que deve passar de ~30s (deploy, build, testes, synth) ou Monitor.
-- Subagentes NÃO: esses usam a skill multi-agent-panes. As duas dividem o mesmo limite de 4 panes.
-- Não use para comandos rápidos nem fora do Herdr (`test "${HERDR_ENV:-}" = 1`; se falhar, siga sem panes e sem avisar).
-- Depende de `jq`. Se nenhuma skill do Herdr estiver no contexto, `herdr --skill` não é necessário: o `bg-pool.sh`
-  faz todas as chamadas.
+## When to use
+- Any Bash with `run_in_background`, a command expected to take more than ~30s (deploy, build, tests, synth) or Monitor.
+- NOT for subagents: those use the multi-agent-panes skill. Both share the same 4-pane limit.
+- Do not use it for quick commands or outside Herdr (`test "${HERDR_ENV:-}" = 1`; if it fails, carry on without panes and without saying so).
+- Requires `jq`. If no Herdr skill is in context, `herdr --skill` is not needed: `bg-pool.sh` makes every
+  call.
 
-## Como usar
-Variáveis abaixo: `S=~/.claude/skills/background-panes`, `D=<scratchpad da sessão>/bg-panes`.
+## How to use
+Variables below: `S=~/.claude/skills/background-panes`, `D=<session scratchpad>/bg-panes`.
 
-1. **Lance o comando** terminando com `; echo "__EXIT__ $?"` (marcador de fim). Em pipelines, comece com
-   `set -o pipefail;` para o código refletir a falha real. Guarde o arquivo de output que o Bash tool devolve
-   ("Output is being written to: …"). Para Monitor ou outro comando sem arquivo próprio, mande a saída para
-   `$D/<slug>.log` com `2>&1 | tee -a $D/<slug>.log` e use esse arquivo.
-2. **Registre e dê uma pane:** `bash $S/bg-pool.sh add $D '<rótulo curto>' <arquivo>` — uma chamada só, logo depois
-   do lançamento (várias tarefas podem ir num único Bash, uma linha cada). Ele imprime onde a tarefa ficou:
-   - `pane <id>` — pane própria (reaproveitada ou nova). Criada com `--no-focus`, empilhada na coluna da direita
-     dividindo a pane mais alta, o que mantém as alturas iguais.
-   - `dashboard <id>` — o pool de 4 está cheio (contando as panes de multi-agent-panes): na primeira vez a última pane
-     do pool vira o **painel consolidado**, com uma linha por tarefa (estado colorido, rótulo, decorrido, `▣` em pane /
-     `·` só no painel, última linha do output). Tarefas novas entram nele.
-   - `sem pane: …` — as 4 panes são de outra skill; a tarefa fica só registrada. Siga sem avisar.
-3. **Reciclagem é automática:** uma tarefa concluída segura a pane com ✓ por 60s (✗ por 5min, para dar tempo de ler o
-   erro). Depois, o próprio monitor da pane assume a tarefa ativa mais antiga que está só no painel e se renomeia;
-   sem fila, a pane fica livre para o próximo `add`. Não faça nada nem polling para isso.
-4. **Enquanto rodam:** espere as notificações de conclusão. Para conferir sem ler output: `bash $S/bg-pool.sh status $D`
-   (uma linha por tarefa + ocupação do pool). Para o conteúdo, `tail` pontual no arquivo — nunca leia o output inteiro
-   pelo monitor nem pelas panes; elas são para o usuário.
-5. **Encerramento:** quando `status` mostrar `ativas: 0` e não houver mais nada a lançar, `bash $S/bg-pool.sh close $D`
-   (ctrl+c nos monitores e fecha só as panes desta skill), a não ser que o usuário peça para mantê-las.
+1. **Launch the command** ending with `; echo "__EXIT__ $?"` (end marker). In pipelines, start with
+   `set -o pipefail;` so the code reflects the real failure. Keep the output file the Bash tool returns
+   ("Output is being written to: …"). For Monitor or another command without its own file, send the output to
+   `$D/<slug>.log` with `2>&1 | tee -a $D/<slug>.log` and use that file.
+2. **Register it and give it a pane:** `bash $S/bg-pool.sh add $D '<short label>' <file>` — a single call, right after
+   the launch (several tasks can go in one Bash, one line each). It prints where the task ended up:
+   - `pane <id>` — its own pane (reused or new). Created with `--no-focus`, stacked in the right column by
+     splitting the tallest pane, which keeps the heights even.
+   - `dashboard <id>` — the pool of 4 is full (counting the multi-agent-panes panes): the first time, the pool's last
+     pane becomes the **consolidated dashboard**, with one row per task (colored state, label, elapsed time, `▣` in a
+     pane / `·` only on the dashboard, last output line). New tasks join it.
+   - `no pane: …` — all 4 panes belong to the other skill; the task is only registered. Carry on without saying so.
+3. **Recycling is automatic:** a finished task holds its pane with ✓ for 60s (✗ for 5min, to leave time to read the
+   error). After that, the pane's own monitor takes over the oldest active task that is only on the dashboard and
+   renames itself; with no queue, the pane is free for the next `add`. Do nothing and do no polling for this.
+4. **While they run:** wait for the completion notifications. To check without reading output: `bash $S/bg-pool.sh status $D`
+   (one line per task + pool occupancy). For the content, an occasional `tail` on the file — never read the whole
+   output through the monitor or the panes; they are for the user.
+5. **Wrap-up:** when `status` shows `active: 0` and there is nothing else to launch, `bash $S/bg-pool.sh close $D`
+   (ctrl+c on the monitors, and it closes only this skill's panes), unless the user asks to keep them.
 
-## O que o monitor mostra (`bg-monitor.sh`, só lê o output, redesenha a cada 1s)
-- **Tarefa:** barra de título colorida pelo estado — amarela com spinner (rodando), verde ✓ (`__EXIT__ 0`), vermelha ✗
-  com o código (`__EXIT__ ≠0`), cinza ◌ (sem saída nova há 90s+). Embaixo: decorrido, há quanto tempo saiu a última
-  linha, tamanho do arquivo, e as últimas linhas do output ocupando a altura da pane (`tail`, nunca o arquivo inteiro).
-  ANSI removido, barras de progresso com `\r` reduzidas ao último estado, linhas com error/failed/exception/fatal em
-  vermelho e warn em amarelo (resumos como `0 Error(s)` e `Failed: 0` não contam), cortadas com … na largura atual.
-- **Painel:** ativas primeiro (mais antigas no topo), depois concluídas (mais recentes no topo); cabeçalho com
-  `N rodando · N ✓ · N ✗`, amarelo enquanto algo roda.
-- O marcador `[exited with code N]` que o Claude Code grava nos próprios arquivos de background também encerra a
-  tarefa, mas o `__EXIT__` tem prioridade (o código do harness é o do `echo` final, sempre 0).
+## What the monitor shows (`bg-monitor.sh`, only reads the output, redraws every 1s)
+- **Task:** title bar colored by state — yellow with a spinner (running), green ✓ (`__EXIT__ 0`), red ✗
+  with the code (`__EXIT__ ≠0`), grey ◌ (no new output for 90s+). Below it: elapsed time, how long ago the last
+  line came out, file size, and the last output lines filling the pane height (`tail`, never the whole file).
+  ANSI stripped, `\r` progress bars reduced to their last state, lines with error/failed/exception/fatal in
+  red and warn in yellow (summaries such as `0 Error(s)` and `Failed: 0` don't count), cut with … at the current width.
+- **Dashboard:** active tasks first (oldest at the top), then finished ones (most recent at the top); header with
+  `N running · N ✓ · N ✗`, yellow while something runs.
+- The `[exited with code N]` marker that Claude Code writes into its own background files also ends the
+  task, but `__EXIT__` takes priority (the harness code is that of the final `echo`, always 0).
 
-## Ajustes rápidos
-- Uso avulso, sem pool: `bash $S/bg-monitor.sh '<rótulo>' <arquivo>` ou `bash $S/bg-monitor.sh --dashboard $D`.
-- Teste um frame sem pane: `MONITOR_ONCE=1 COLUMNS=80 LINES=20 bash $S/bg-monitor.sh '<rótulo>' <arquivo>`.
-- Limites no topo de `bg-lib.sh`: `max_panes` (4), `stale_after` (90s), `done_hold` (60s), `fail_hold` (300s).
-- Estado em `$D`: `bg-tasks.tsv` (id, rótulo, arquivo, início, pane ou `-`) e `panes.tsv` (pane, `task`|`dashboard`),
-  escritos sob lock `mkdir`. As panes seguem esses arquivos sozinhas: mudar o papel ou a tarefa de uma pane não exige
-  reiniciar o monitor.
-- `herdr pane run` digita o comando no shell da pane (nushell aqui), por isso o pool só passa `bash <script> <args>`
-  com argumentos entre aspas simples — nada de sintaxe bash inline.
-- O pool é contado pelo layout real (`herdr pane layout`): toda pane da aba além da do usuário ocupa uma vaga.
-  `bash $S/bg-pool.sh count` mostra quantas estão ocupadas.
+## Quick tweaks
+- Standalone use, without the pool: `bash $S/bg-monitor.sh '<label>' <file>` or `bash $S/bg-monitor.sh --dashboard $D`.
+- Test one frame without a pane: `MONITOR_ONCE=1 COLUMNS=80 LINES=20 bash $S/bg-monitor.sh '<label>' <file>`.
+- Limits at the top of `bg-lib.sh`: `max_panes` (4), `stale_after` (90s), `done_hold` (60s), `fail_hold` (300s).
+- State in `$D`: `bg-tasks.tsv` (id, label, file, start, pane or `-`) and `panes.tsv` (pane, `task`|`dashboard`),
+  written under a `mkdir` lock. The panes follow these files on their own: changing a pane's role or task does not
+  require restarting the monitor.
+- `herdr pane run` types the command into the pane's shell (nushell here), so the pool only passes `bash <script> <args>`
+  with single-quoted arguments — no inline bash syntax.
+- The pool is counted from the real layout (`herdr pane layout`): every pane in the tab besides the user's takes a slot.
+  `bash $S/bg-pool.sh count` shows how many are taken.

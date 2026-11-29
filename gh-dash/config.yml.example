@@ -1,27 +1,27 @@
-# gh-dash — modelo de ~/.config/gh-dash/config.yml
+# gh-dash — template for ~/.config/gh-dash/config.yml
 #
-# O arquivo real não é versionado (tem a org e os caminhos do trabalho; este repositório é
-# público). O install.sh copia este modelo quando ainda não existe um config; troque SUA_ORG
-# e os caminhos. As cores entram pelo bloco "tema" (rode `tema prometheus`, `tema catppuccin`, `tema kanagawa`, `tema gruvbox` ou `tema zenwritten`).
-# No herdr: prefix+ctrl+p abre o gh-dash em popup.
-# Referência: https://www.gh-dash.dev/configuration/
+# The real file is not versioned (it has the work org and paths; this repository is
+# public). install.sh copies this template when there is no config yet; replace YOUR_ORG
+# and the paths. Colors come in through the `# >>> tema` block (run `theme prometheus`, `theme catppuccin`, `theme kanagawa`, `theme gruvbox` or `theme zenwritten`).
+# In herdr: prefix+ctrl+p opens gh-dash in a popup.
+# Reference: https://www.gh-dash.dev/configuration/
 
 
 prSections:
-  - title: Meus PRs
-    filters: is:open author:@me org:SUA_ORG
-  - title: Revisão pedida
-    filters: is:open review-requested:@me org:SUA_ORG
-  - title: Envolvido
-    filters: is:open involves:@me -author:@me org:SUA_ORG
-  - title: Mergeados (7 dias)
-    filters: is:merged author:@me org:SUA_ORG merged:>={{ nowModify "-1w" }}
+  - title: My PRs
+    filters: is:open author:@me org:YOUR_ORG
+  - title: Review requested
+    filters: is:open review-requested:@me org:YOUR_ORG
+  - title: Involved
+    filters: is:open involves:@me -author:@me org:YOUR_ORG
+  - title: Merged (7 days)
+    filters: is:merged author:@me org:YOUR_ORG merged:>={{ nowModify "-1w" }}
 
 issuesSections:
-  - title: Atribuídas a mim
-    filters: is:open assignee:@me org:SUA_ORG
+  - title: Assigned to me
+    filters: is:open assignee:@me org:YOUR_ORG
 
-# Sem isso, aberto dentro de um repo ele filtra só aquele repo; aqui queremos a org toda
+# Without this, when opened inside a repo it filters to that repo only; here we want the whole org
 smartFilteringAtLaunch: false
 
 defaults:
@@ -33,24 +33,24 @@ defaults:
     open: true
     width: 70
 
-# Onde fica o clone local de cada repo (usado no checkout pelo painel)
+# Where each repo's local clone lives (used for checkout from the dashboard)
 repoPaths:
-  SUA_ORG/*: ~/code/SUA_ORG/*
+  YOUR_ORG/*: ~/code/YOUR_ORG/*
 
-# Atalhos que ligam o gh-dash às tarefas (bin/task) e ao painel de PR (bin/pr-view).
-# Só passam repo e número; o resto (branch, título) é lido via gh, sem interpolar texto livre no shell.
+# Keys that connect gh-dash to tasks (bin/task) and the PR panel (bin/pr-view).
+# They only pass repo and number; the rest (branch, title) is read via gh, without interpolating free text into the shell.
 keybindings:
   prs:
     - key: T
-      name: abrir tarefa
+      name: open task
       command: ~/.local/bin/task review {{.RepoName}} {{.PrNumber}}
     - key: I
-      name: revisar com Claude
+      name: review with Claude
       command: ~/.local/bin/task review {{.RepoName}} {{.PrNumber}} --review
     - key: V
-      name: painel do PR
+      name: PR panel
       command: ~/.local/bin/pr-view {{.RepoName}} {{.PrNumber}}
   issues:
     - key: N
-      name: nova tarefa
+      name: new task
       command: ~/.local/bin/task new-from-issue {{.RepoName}} {{.IssueNumber}}

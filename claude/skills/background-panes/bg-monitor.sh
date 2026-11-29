@@ -82,11 +82,11 @@ bar() { # bar <bg> <left> <right>
 
 icon_for() { # sets icon/fg/bg/word for the current $st
   case $st in
-    run) icon=${spinner[$((tick % ${#spinner[@]}))]} fg=$YELLOW bg=$BG_YELLOW word="rodando" ;;
-    wait) icon=${spinner[$((tick % ${#spinner[@]}))]} fg=$GREY bg=$BG_GREY word="aguardando output" ;;
-    stale) icon="◌" fg=$GREY bg=$BG_GREY word="parado" ;;
-    ok) icon="✓" fg=$GREEN bg=$BG_GREEN word="concluído" ;;
-    fail) icon="✗" fg=$RED bg=$BG_RED word="falhou · código $code" ;;
+    run) icon=${spinner[$((tick % ${#spinner[@]}))]} fg=$YELLOW bg=$BG_YELLOW word="running" ;;
+    wait) icon=${spinner[$((tick % ${#spinner[@]}))]} fg=$GREY bg=$BG_GREY word="waiting for output" ;;
+    stale) icon="◌" fg=$GREY bg=$BG_GREY word="stalled" ;;
+    ok) icon="✓" fg=$GREEN bg=$BG_GREEN word="done" ;;
+    fail) icon="✗" fg=$RED bg=$BG_RED word="failed · code $code" ;;
   esac
 }
 
@@ -106,9 +106,9 @@ render_task() { # render_task <label> <file> <start> [hold-note]
 
   local sub
   case $st in
-    wait) sub="arquivo ainda não existe" ;;
-    ok|fail) sub="terminou há $(duration "$age")" ;;
-    *) sub="última saída há $(duration "$age")" ;;
+    wait) sub="file does not exist yet" ;;
+    ok|fail) sub="finished $(duration "$age") ago" ;;
+    *) sub="last output $(duration "$age") ago" ;;
   esac
   [ -e "$file" ] && sub+=" · $(human_size "$(fsize "$file")")"
   [ -n "${4:-}" ] && sub+=" · $4"
@@ -123,7 +123,7 @@ render_task() { # render_task <label> <file> <start> [hold-note]
   fi
   local i start=$(( ${#lines[@]} > room ? ${#lines[@]} - room : 0 ))
   for ((i = start; i < ${#lines[@]}; i++)); do out+=("$(highlight "$(fit "${lines[$i]}" "$cols")")"); done
-  [ "${#lines[@]}" -eq 0 ] && out+=("${D}sem saída ainda${R}")
+  [ "${#lines[@]}" -eq 0 ] && out+=("${D}no output yet${R}")
 }
 
 last_line() { # last non-blank cleaned line of a file
@@ -144,10 +144,10 @@ render_dashboard() { # render_dashboard <bg-tasks.tsv>
     else fin+=("$age"$'\t'"$rec"); [ "$st" = ok ] && n_ok=$((n_ok + 1)) || n_fail=$((n_fail + 1)); fi
   done <"$reg"
 
-  local head=" ▤ background · $n_run rodando · $n_ok ✓ · $n_fail ✗" hbg=$BG_GREEN
+  local head=" ▤ background · $n_run running · $n_ok ✓ · $n_fail ✗" hbg=$BG_GREEN
   if [ "$n_run" -gt 0 ]; then hbg=$BG_YELLOW; elif [ "$n_fail" -gt 0 ]; then hbg=$BG_RED; fi
   [ $((n_run + n_ok + n_fail)) -eq 0 ] && hbg=$BG_GREY
-  bar "$hbg" "$head" " ▣ em pane · · só aqui "
+  bar "$hbg" "$head" " ▣ in pane · · only here "
 
   local lw=$((cols / 3)); [ "$lw" -gt 28 ] && lw=28; [ "$lw" -lt 10 ] && lw=10
   local sorted=() k
@@ -158,20 +158,20 @@ render_dashboard() { # render_dashboard <bg-tasks.tsv>
   local room=$((rows - ${#out[@]})) shown=0 total=${#sorted[@]} key el place last tail_w
   for k in "${sorted[@]+"${sorted[@]}"}"; do
     if [ "$shown" -ge $((room - 1)) ] && [ "$total" -gt "$room" ]; then
-      out+=("${D}  … mais $((total - shown)) tarefas${R}"); break
+      out+=("${D}  … $((total - shown)) more tasks${R}"); break
     fi
     IFS=$'\t' read -r key st code label el pane file <<<"$k"
     icon_for
     if [ "$pane" = "-" ]; then place="·"; else place="▣"; fi
     last=$(last_line "$file")
-    [ "$st" = fail ] && last="código $code · $last"
-    [ "$st" = wait ] && last="aguardando output"
+    [ "$st" = fail ] && last="code $code · $last"
+    [ "$st" = wait ] && last="waiting for output"
     tail_w=$((cols - lw - 15))
     local lstyle=$B; is_active || lstyle=
     out+=(" $fg$icon${R} $lstyle$(pad "$label" "$lw")${R} ${D}$(pad "$(duration "$el")" 7)${R} $place  $(highlight "$(fit "$last" "$tail_w")")")
     shown=$((shown + 1))
   done
-  [ "$total" -eq 0 ] && out+=("${D}  nenhuma tarefa registrada${R}")
+  [ "$total" -eq 0 ] && out+=("${D}  no tasks registered${R}")
 }
 
 render_idle() { # render_idle <message>
@@ -210,7 +210,7 @@ case ${1:-} in
     [ -d "$reg" ] && reg="$reg/bg-tasks.tsv"
     while :; do
       measure
-      if [ -e "$reg" ]; then render_dashboard "$reg"; else render_idle "aguardando registro $(shorten "$reg")"; fi
+      if [ -e "$reg" ]; then render_dashboard "$reg"; else render_idle "waiting for the registry $(shorten "$reg")"; fi
       paint
       [ "$once" = 1 ] && exit 0
       sleep 1; tick=$((tick + 1))
@@ -223,7 +223,7 @@ case ${1:-} in
       case $role in
         dashboard)
           render_dashboard "$dir/bg-tasks.tsv"
-          rename_pane "background · painel" ;;
+          rename_pane "background · dashboard" ;;
         task)
           row=$(awk -F'\t' -v p="$pane_id" '$5 == p' "$dir/bg-tasks.tsv" 2>/dev/null | tail -n 1)
           if [ -n "$row" ]; then
@@ -233,10 +233,10 @@ case ${1:-} in
             rename_pane "$t_label"
             recycle "$t_id"
           else
-            render_idle "pane livre · aguardando próxima tarefa"
-            rename_pane "background · livre"
+            render_idle "free pane · waiting for the next task"
+            rename_pane "background · free"
           fi ;;
-        *) render_idle "pane fora do pool (bg-pool.sh close?)" ;;
+        *) render_idle "pane not in the pool (bg-pool.sh close?)" ;;
       esac
       paint
       [ "$once" = 1 ] && exit 0

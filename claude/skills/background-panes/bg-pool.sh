@@ -62,7 +62,7 @@ cmd_add() {
   local start; start=$(date +%s)
   [ -e "$file" ] && [ "$(btime "$file")" -lt "$start" ] && start=$(btime "$file")
   printf '%s\t%s\t%s\t%s\t-\n' "$id" "${label//$'\t'/ }" "$file" "$start" >>"$dir/bg-tasks.tsv"
-  pool_panes || { echo "erro: herdr pane layout falhou"; return 1; }
+  pool_panes || { echo "error: herdr pane layout failed"; return 1; }
   prune
 
   # 1. Reuse one of our task panes that is free or whose task finished and has passed its hold time.
@@ -96,7 +96,7 @@ cmd_add() {
     fi
   fi
   if [ -n "$dash" ]; then echo "dashboard $dash"
-  else echo "sem pane: o pool de $max_panes está cheio com panes de outra skill (tarefa registrada, sem monitor)"; fi
+  else echo "no pane: the pool of $max_panes is full of another skill's panes (task registered, no monitor)"; fi
 }
 
 cmd_status() {
@@ -108,7 +108,7 @@ cmd_status() {
     is_active && n_active=$((n_active + 1))
     printf '%-3s %-8s %-8s %-8s %s\n' "$id" "$st${code:+($code)}" "$(duration "$el")" "$pane" "$label"
   done <"$dir/bg-tasks.tsv"
-  pool_panes && echo "pool: $pool_n/$max_panes panes na aba ($(grep -c . "$dir/panes.tsv" || true) desta skill) · ativas: $n_active"
+  pool_panes && echo "pool: $pool_n/$max_panes panes in the tab ($(grep -c . "$dir/panes.tsv" || true) from this skill) · active: $n_active"
 }
 
 cmd_close() {
@@ -118,7 +118,7 @@ cmd_close() {
   while IFS=$'\t' read -r p _; do
     [ -n "$p" ] || continue
     herdr pane send-keys "$p" ctrl+c >/dev/null 2>&1
-    herdr pane close "$p" >/dev/null 2>&1 && echo "fechada $p"
+    herdr pane close "$p" >/dev/null 2>&1 && echo "closed $p"
   done <"$dir/panes.tsv"
   : >"$dir/panes.tsv"
   awk -F'\t' -v OFS='\t' '{ $5 = "-"; print }' "$dir/bg-tasks.tsv" >"$dir/bg-tasks.tsv.tmp" && mv "$dir/bg-tasks.tsv.tmp" "$dir/bg-tasks.tsv"

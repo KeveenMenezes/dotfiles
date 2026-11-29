@@ -1,10 +1,10 @@
-// Keybindings organizados estilo LazyVim — Ctrl é o "leader" global do VS Code.
-// Grupos: ctrl+w janelas | ctrl+t terminal | ctrl+shift+hjkl UI | ctrl+a Claude
-//         ctrl+g git | ctrl+q docker/tools | diretos: ctrl+e/n/p etc.
-// Leader do Vim (space) fica em settings.json, só para ações de editor.
+// Keybindings organized LazyVim-style — Ctrl is VS Code's global "leader".
+// Groups: ctrl+w windows | ctrl+t terminal | ctrl+shift+hjkl UI | ctrl+a Claude
+//         ctrl+g git | ctrl+q docker/tools | direct: ctrl+e/n/p etc.
+// The Vim leader (space) lives in settings.json, for editor actions only.
 [
-    // ── Janelas / splits (ctrl+w) ─────────────────────────────────────────
-    // ctrl+w = navegar | ctrl+shift+w = mover o editor na direção
+    // ── Windows / splits (ctrl+w) ─────────────────────────────────────────
+    // ctrl+w = navigate | ctrl+shift+w = move the editor in that direction
     {
         "key": "ctrl+w h",
         "command": "workbench.action.focusLeftGroup"
@@ -61,7 +61,7 @@
         "key": "ctrl+w n",
         "command": "workbench.action.moveEditorToNewWindow"
     },
-    // libera o ctrl+w como prefixo (vim e defaults do VS Code)
+    // frees ctrl+w as a prefix (vim and VS Code defaults)
     {
         "key": "ctrl+w",
         "command": "-extension.vim_ctrl+w",
@@ -102,7 +102,7 @@
         "command": "workbench.action.terminal.focusPrevious",
         "when": "terminalHasBeenCreated || terminalProcessSupported"
     },
-    // picker de terminais (digita p/ filtrar, Enter troca)
+    // terminal picker (type to filter, Enter switches)
     {
         "key": "ctrl+t s",
         "command": "workbench.action.quickOpenTerm",
@@ -119,8 +119,8 @@
         "when": "terminalProcessSupported || terminalWebExtensionContributedProfile"
     },
 
-    // ── UI / painéis (ctrl+shift + direção) ───────────────────────────────
-    // h = sidebar (esquerda), l = barra auxiliar (direita), j = painel (baixo), k = fecha tudo
+    // ── UI / panels (ctrl+shift + direction) ──────────────────────────────
+    // h = sidebar (left), l = auxiliary bar (right), j = panel (bottom), k = closes everything
     {
         "key": "ctrl+shift+h",
         "command": "workbench.action.toggleSidebarVisibility"
@@ -157,8 +157,8 @@
         "command": "-workbench.action.toggleAuxiliaryBar"
     },
 
-    // ── Claude (ctrl+a) — IA principal ────────────────────────────────────
-    // foca a lista de sessões do Claude (histórico Local/Web), ancorada no painel de baixo
+    // ── Claude (ctrl+a) — main AI ─────────────────────────────────────────
+    // focuses the Claude session list (Local/Web history), docked in the bottom panel
     {
         "key": "ctrl+a a",
         "command": "claudeVSCodeSessionsList.focus"
@@ -179,7 +179,7 @@
         "key": "ctrl+a r",
         "command": "claude-vscode.rejectProposedDiff"
     },
-    // desvincula os atalhos de chat do Copilot
+    // unbinds the Copilot chat keys
     {
         "key": "cmd+i",
         "command": "-inlineChat.start"
@@ -198,7 +198,7 @@
         "key": "ctrl+g g",
         "command": "workbench.view.scm"
     },
-    // foca direto a árvore de Changes (view -> pula a caixa de commit)
+    // focuses the Changes tree directly (view -> skips the commit box)
     {
         "key": "ctrl+g s",
         "command": "runCommands",
@@ -234,7 +234,7 @@
         "command": "gitlens.showGraph"
     },
 
-    // ── Docker / ferramentas (ctrl+q) ─────────────────────────────────────
+    // ── Docker / tools (ctrl+q) ───────────────────────────────────────────
     {
         "key": "ctrl+q d",
         "command": "workbench.view.extension.containersView"
@@ -252,8 +252,8 @@
         "command": "workbench.view.testing.focus"
     },
 
-    // ── Abas / buffers (ctrl+h / ctrl+l) ──────────────────────────────────
-    // substitui o Shift+h/l do Vim; vale também no terminal (commandsToSkipShell)
+    // ── Tabs / buffers (ctrl+h / ctrl+l) ──────────────────────────────────
+    // replaces Vim's Shift+h/l; also works in the terminal (commandsToSkipShell)
     {
         "key": "ctrl+h",
         "command": "workbench.action.previousEditor"
@@ -263,7 +263,7 @@
         "command": "workbench.action.nextEditor"
     },
 
-    // ── Navegação / busca (diretos) ───────────────────────────────────────
+    // ── Navigation / search (direct) ──────────────────────────────────────
     {
         "key": "ctrl+e",
         "command": "solutionExplorer.focus"
@@ -359,7 +359,7 @@
         "key": "ctrl+b",
         "command": "workbench.view.extension.sqltoolsActivityBarContainer"
     },
-    // libera o ctrl+r (sem conflito entre vim, terminal e chat)
+    // frees ctrl+r (no conflict between vim, terminal and chat)
     {
         "key": "ctrl+r",
         "command": "-extension.vim_ctrl+r",
@@ -388,13 +388,13 @@
         "key": "ctrl+a a",
         "command": "workbench.view.extension.claude-sessions-sidebar"
     },
-    // abre terminal externo (Ghostty), que já entra no herdr
+    // opens an external terminal (Ghostty), which goes straight into herdr
     {
         "key": "ctrl+t e",
         "command": "workbench.action.terminal.openNativeConsole",
         "when": "!isSessionsWindow && !terminalFocus"
     },
-    // abre terminal na área do editor (nushell, perfil padrão)
+    // opens a terminal in the editor area (nushell, default profile)
     {
         "key": "ctrl+t a",
         "command": "workbench.action.createTerminalEditor",
