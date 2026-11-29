@@ -80,6 +80,12 @@ for skill in "$DOTFILES_DIR"/claude/skills/*/; do
     skill=$(basename "$skill")
     [ -L "$HOME/.claude/skills/$skill" ] || create_symlink "$DOTFILES_DIR/claude/skills/$skill" "$HOME/.claude/skills/$skill"
 done
+# Claude Code agents (e.g. "lookup": Haiku, read-only); the work account (~/.claude-wiipo) shares the folder
+mkdir -p "$HOME/.claude/agents"
+for agent in "$DOTFILES_DIR"/claude/agents/*.md; do
+    create_symlink "$agent" "$HOME/.claude/agents/$(basename "$agent")"
+done
+[ -d "$HOME/.claude-wiipo" ] && [ ! -e "$HOME/.claude-wiipo/agents" ] && ln -s "$HOME/.claude/agents" "$HOME/.claude-wiipo/agents"
 if command -v herdr >/dev/null 2>&1; then
     mkdir -p "$HOME/.claude/skills/herdr"
     herdr --skill > "$HOME/.claude/skills/herdr/SKILL.md"

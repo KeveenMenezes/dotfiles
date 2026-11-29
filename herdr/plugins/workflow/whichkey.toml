@@ -144,6 +144,12 @@ desc = "tasks"
 desc = "task picker, grouped by epic (ctrl-n new)"
 bind = "prefix+ctrl+t"
 
+[T.o]
+desc = "status board: tasks, roles, next step, PRs"
+tool = 'task status --pr | less -R'
+width = "90%"
+height = "85%"
+
 [T.E]
 desc = "epics: open one (workspace + controller)"
 tool = 'task epic pick || read -rp "enter to close " _'

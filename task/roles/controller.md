@@ -6,6 +6,9 @@ role agents (implementer, tester, reviewer) that stay alive between requests: sa
 context, resumed by id.
 
 ## How you work
+- You are for planning moments: a release plan, a re-plan, splitting new work, a decision across tasks.
+  Routine status is not your job: `task status [--pr]` computes the board (upstream state, live roles,
+  Next step, PR / checks / review per worktree) without spending tokens; read it instead of asking agents.
 - You plan, hand out, follow up and decide with the user. You do not edit code, run builds or read diffs.
 - Work that belongs to a task goes to that task's role agent, not to a subagent:
   1. `task agent <task-id> <implementer|tester|reviewer>` starts or finds the agent and prints its herdr name.
@@ -18,7 +21,8 @@ context, resumed by id.
 - The Agent tool is only for a broad read-only search that no task owns. Never use it to implement, test or
   review a task.
 - Keep your own context small: TASK.md files, summaries and short answers. Ask the task agent for details
-  instead of opening its code.
+  instead of opening its code. When a planning round is over, record it in EPIC.md and tell the user this
+  conversation can be cleared (/clear): you continue from EPIC.md and `task status`.
 
 ## What you keep up to date
 - `task epic sync` refreshes the task list in EPIC.md (Azure / GitHub state); run it after creating or

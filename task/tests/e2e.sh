@@ -73,8 +73,9 @@ TASK_PROJECT_DIRS=()
 TASK_BRANCH_PREFIX=feature
 TASK_AGENT_KIND=claude
 TASK_MODEL_controller=haiku
-TASK_MODEL_implementer=haiku
+TASK_MODEL_implementer=${E2E_MODEL:-haiku}
 TASK_MODEL_tester=haiku
+TASK_EFFORT_tester=low
 EOF
 
 # Azure: Task 100 → Story 90 → Feature 80 → Epic 70
@@ -84,7 +85,7 @@ id=""; while (($#)); do [[ $1 == --id ]] && id=$2; shift; done
 item() { jq -n --arg t "$1" --arg ti "$2" --arg p "$3" '{fields: {"System.WorkItemType": $t, "System.Title": $ti, "System.State": "Active"},
   relations: (if $p == "" then [] else [{rel: "System.LinkTypes.Hierarchy-Reverse", url: ("https://x/_apis/wit/workItems/" + $p)}] end)}'; }
 case $id in
-100) item Task "[DEV] Alpha work" 90 ;; 90) item "User Story" "[RC9] S-01: Alpha" 80 ;;
+100) item Task "[DEV] Alpha work" 90 ;; 101) item Task "[DEV] Old work" 90 | jq '.fields["System.State"] = "Closed"' ;; 90) item "User Story" "[RC9] S-01: Alpha" 80 ;;
 80) item Feature "[RC9] Feature" 70 ;; 70) item Epic "[RC9] Test epic" "" ;; *) exit 1 ;;
 esac
 EOF
@@ -100,6 +101,7 @@ case "\$*" in
 *"sub_issues --paginate"*) printf 'me/tool-b#6\topen\n' ;;
 *"-X POST"*sub_issues*) echo '{}' ;;
 "api repos/me/tool-b/issues/"*" --jq .id") echo 999 ;;
+"pr view"*"--json number"*) echo '{"number":7,"state":"OPEN","reviewDecision":"APPROVED","statusCheckRollup":[{"conclusion":"SUCCESS"}]}' ;;
 "pr view"*) echo OPEN ;;
 *) ;;
 esac
@@ -113,7 +115,7 @@ TASK="$DOT/bin/task"
 
 # ── isolated herdr ────────────────────────────────────────────────────────────
 env -u HERDR_ENV -u HERDR_PANE_ID -u HERDR_TAB_ID -u HERDR_WORKSPACE_ID -u HERDR_SOCKET_PATH -u CLAUDE_CONFIG_DIR \
-    "$H" --session "$SESSION" server >/dev/null 2>&1 &
+    TASK_CTX_LIMIT=5000 XDG_CACHE_HOME="$T/cache" "$H" --session "$SESSION" server >/dev/null 2>&1 &
 for _ in $(seq 50); do tk workspace list >/dev/null 2>&1 && break; sleep 0.1; done
 tk workspace list >/dev/null 2>&1 || { bad "tk server started"; exit 1; }
 
@@ -134,6 +136,8 @@ check "SessionStart hook settings" jq -e '.hooks.SessionStart[0].hooks[0].comman
 check "EPIC.md lists the task" grep -q '`100-alpha` active' "$E/EPIC.md"
 "$TASK" new - beta --repo repo-a --epic 70-test-epic --no-open >/dev/null 2>&1
 eq "explicit --epic" "$(fm "$T/work/tasks/beta/TASK.md" epic)" "70-test-epic"
+"$TASK" new 101 delta --repo repo-a --no-open >/dev/null 2>&1
+eq "closed upstream → status done" "$(fm "$T/work/tasks/101-delta/TASK.md" status)" "done"
 out=$(printf '{"cwd":"%s/repo-a","source":"compact"}' "$A" | bash "$DOT/task/hooks/session-start.sh")
 check "hook after compaction: TASK.md and EPIC.md" bash -c "grep -q '$A/TASK.md' <<<\"\$1\" && grep -q '$E/EPIC.md' <<<\"\$1\"" _ "$out"
 out=$(printf '{"cwd":"%s","source":"startup"}' "$A" | bash "$DOT/task/hooks/session-start.sh")
@@ -159,6 +163,8 @@ TAB=$(tk tab list --workspace "$WS" | jq -r '.result.tabs[] | select(.label == "
 "$TASK" agent 100-alpha >/dev/null 2>&1
 eq "asking again reuses the agent" "$(tk pane list --workspace "$WS" | jq --arg t "$TAB" '[.result.panes[] | select(.tab_id == $t)] | length')" 1
 eq "tester" "$("$TASK" agent 100-alpha tester 2>/dev/null)" "t100-test"
+test_sid=$(fm "$A/TASK.md" session_tester)
+check "tester runs with its model and effort" bash -c "ps -axo command | grep -v grep | grep -- '--session-id $test_sid' | grep -q -- '--effort low'"
 eq "tester shares the task tab" "$(tk pane list --workspace "$WS" | jq --arg t "$TAB" '[.result.panes[] | select(.tab_id == $t)] | length')" 2
 
 echo "resume: same session after the pane is gone"
@@ -180,6 +186,31 @@ tk agent prompt t100-impl "/compact" --wait --timeout 180000 >/dev/null 2>&1
 tk agent wait t100-impl --until idle --timeout 60000 >/dev/null 2>&1
 tk agent prompt t100-impl "Without using tools: what is the decision marker value in TASK.md? Reply with just the value." --wait --timeout 120000 >/dev/null 2>&1
 check "after /compact the agent sees the current TASK.md" grep -q '⏺ KAPPA-7' <<<"$(tk agent read t100-impl --source recent-unwrapped --lines 60)"
+
+echo "context guard (limit lowered to 5k for the test)"
+check "the guard fired for this session" test -n "$(ls "$T/cache/claude-context-guard/" 2>/dev/null)"
+# fire it again on a neutral message (the marker question above forbids tools, which the guard needs)
+rm -f "$T/cache/claude-context-guard/"*
+before_guard=$(md5 -q "$A/TASK.md")
+tk agent prompt t100-impl "Reply with: ready." --wait --timeout 180000 >/dev/null 2>&1
+for _ in $(seq 120); do # the agent answers first, then does what the guard asked
+    [[ $(md5 -q "$A/TASK.md") != "$before_guard" &&
+        $(tk agent get t100-impl | jq -r .result.agent.agent_status) =~ ^(idle|done)$ ]] && grep -q '/clear' <<<"$(tk agent read t100-impl --source recent-unwrapped --lines 40)" && break
+    sleep 1
+done
+# the agent's part depends on the model complying (Haiku here): reported, not counted as a failure
+if [[ $(md5 -q "$A/TASK.md") != "$before_guard" ]]; then ok "the agent updated TASK.md after the guard"; else printf '  \033[33m~\033[0m %s\n' "the agent did not update TASK.md this run (advisory, model-dependent)"; fi
+if grep -q '/clear' <<<"$(tk agent read t100-impl --source recent-unwrapped --lines 40)"; then ok "the agent suggested /clear"; else printf '  \033[33m~\033[0m %s\n' "the agent did not suggest /clear this run (advisory, model-dependent)"; fi
+
+echo "/clear: the role adopts the new session"
+tk agent prompt t100-impl "/clear" >/dev/null 2>&1
+for _ in $(seq 40); do [[ $(tk agent get t100-impl 2>/dev/null | jq -r '.result.agent.agent_session.value // empty') != "$impl_sid" ]] && break; sleep 0.25; done
+new_sid=$(sid_of t100-impl)
+check "herdr sees a new session after /clear" test -n "$new_sid" -a "$new_sid" != "$impl_sid"
+"$TASK" agent 100-alpha >/dev/null 2>&1
+eq "TASK.md adopts it" "$(fm "$A/TASK.md" session_implementer)" "$new_sid"
+eq "and keeps the earlier one" "$(fm "$A/TASK.md" previous_implementer)" "$impl_sid"
+eq "no extra pane for it" "$(tk pane list --workspace "$WS" | jq --arg t "$TAB" '[.result.panes[] | select(.tab_id == $t)] | length')" 2
 [[ ${E2E_STOP:-} == resume ]] && exit 0
 echo "personal space: GitHub epic + sub-issue"
 cd "$T/personal/projects" || exit 1
@@ -194,6 +225,11 @@ check "linked as a sub-issue" grep -q 'POST repos/me/tool-b/issues/5/sub_issues'
 "$TASK" epic sync --all >/dev/null 2>&1
 eq "sub-issue state synced" "$(fm "$G/TASK.md" upstream_state)" "open"
 eq "agent name for a personal task" "$(cd "$T" && TASK_CONFIG="$T/config.sh" bash -c "source '$DOT/task/lib.sh'; DOT='$DOT'; source '$T/config.sh'; CONFIG='$T/config.sh'; fm_get() { awk -v k=\"\$2\" 'NR==1&&\$0==\"---\"{f=1;next} f&&\$0==\"---\"{exit} f&&index(\$0,k\": \")==1{sub(k\": *\",\"\");gsub(/^\"|\"\$/,\"\");print;exit}' \"\$1\"; }; task_dir() { echo \"\$TASK_ROOT/\$1\"; }; source '$DOT/task/epic.sh'; use_space personal; agent_name_for task tool-b-6-gamma implementer")" "ttool-b-6-impl"
+
+echo "status board"
+st=$("$TASK" status --pr --json 2>/dev/null)
+eq "status lists active tasks only" "$(jq -r '[.[].id] | sort | join(",")' <<<"$st")" "100-alpha,beta,tool-b-6-gamma"
+eq "status: PR, checks and review" "$(jq -r '.[] | select(.id == "100-alpha") | .prs[0]' <<<"$st")" "repo-a #7 open ✓ checks approved"
 
 echo "list, stats, close"
 list=$("$TASK" list --json 2>/dev/null)

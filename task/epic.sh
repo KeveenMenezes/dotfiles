@@ -37,7 +37,8 @@ space_root() { if [[ $1 == personal ]]; then echo "$TASK_PERSONAL_ROOT"; else ec
 
 space_of_id() { # task id -> space that has it
     local s
-    for s in $(all_spaces); do [[ -f $(space_root "$s")/$1/TASK.md ]] && { echo "$s"; return; }; done
+    for s in $(all_spaces); do [[ -f $(space_root "$s")/$1/TASK.md ]] && { echo "$s"; return 0; }; done
+    return 0
 }
 
 space_of_path() { # path -> space whose task root or repositories folder holds it (default work)
@@ -104,13 +105,15 @@ epic_find_by_ref() { # ref -> epic id in the current space
     local md
     for md in "$(epics_dir)"/*/EPIC.md; do
         [[ -f $md ]] || continue
-        [[ $(fm_get "$md" ref) == "$1" ]] && { basename "$(dirname "$md")"; return; }
+        [[ $(fm_get "$md" ref) == "$1" ]] && { basename "$(dirname "$md")"; return 0; }
     done
+    return 0
 }
 
 space_of_epic() { # epic id -> space
     local s
-    for s in $(all_spaces); do [[ -f $(space_root "$s")/_epics/$1/EPIC.md ]] && { echo "$s"; return; }; done
+    for s in $(all_spaces); do [[ -f $(space_root "$s")/_epics/$1/EPIC.md ]] && { echo "$s"; return 0; }; done
+    return 0
 }
 
 require_epic() { # epic id (or ref) -> switches space and sets EPIC (no subshell: the space must stick)
@@ -194,6 +197,19 @@ refresh_epic_block() { # epic id: rewrites the "Tasks" block of EPIC.md from the
     rm -f "$md.tmp" "$list"
 }
 
+# A task whose work item / issue is finished upstream stops being "active" (no tab, no agents on epic open);
+# its worktrees stay until `task close`.
+mark_done_if_finished() { # TASK.md upstream-state
+    case $2 in Closed | Done | Removed | closed | CLOSED) ;; *) return 0 ;; esac
+    case $(fm_get "$1" status) in
+    active | ativa)
+        fm_set "$1" status done
+        printf -- '- %s marked done: %s upstream\n' "$(date '+%F %H:%M')" "$2" >>"$1"
+        warn "$(basename "$(dirname "$1")"): $2 upstream → status done (task close $(basename "$(dirname "$1")") removes its worktrees)"
+        ;;
+    esac
+}
+
 # ── Azure Boards (work space; read-only) ─────────────────────────────────────
 AZ_CACHE=""
 az_cache_init() { [[ -n $AZ_CACHE ]] || { AZ_CACHE=$(mktemp -d); trap 'rm -rf "$AZ_CACHE"' EXIT; }; }
@@ -218,6 +234,7 @@ az_link_task() { # task id: finds the Azure epic above the task's ticket and lin
     [[ $ticket =~ ^[0-9]+$ ]] || return 1
     IFS=$'\t' read -r type title state parent < <(az_line "$ticket") || { warn "$id: work item $ticket not readable in Azure"; return 1; }
     fm_set "$md" upstream_state "$state"
+    mark_done_if_finished "$md" "$state"
     fm_set "$md" upstream_title "\"${title//\"/\'}\""
     cur=$parent
     while [[ -n $cur ]] && ((hops < 8)); do
@@ -245,7 +262,7 @@ az_link_task() { # task id: finds the Azure epic above the task's ticket and lin
 # ── GitHub (personal space) ──────────────────────────────────────────────────
 gh_personal() { # gh with the personal account (direnv of the personal repositories folder)
     if [[ ${TASK_DIRENV:-1} == 1 ]] && command -v direnv >/dev/null; then
-        (cd "${TASK_PERSONAL_REPOS_DIR:-$HOME}" && direnv exec . "${TASK_GH:-gh}" "$@")
+        (cd "${TASK_PERSONAL_REPOS_DIR:-$HOME}" && DIRENV_LOG_FORMAT= direnv exec . "${TASK_GH:-gh}" "$@")
     else
         "${TASK_GH:-gh}" "$@"
     fi
@@ -280,7 +297,10 @@ gh_sync_epic() { # epic id: copies the sub-issues' state into the tasks (upstrea
     for t in "$TASK_ROOT"/*/TASK.md; do
         [[ -f $t && $(fm_get "$t" epic) == "$e" ]] || continue
         ticket=$(fm_get "$t" ticket)
-        [[ -n ${states[$ticket]:-} ]] && fm_set "$t" upstream_state "${states[$ticket]}"
+        if [[ -n ${states[$ticket]:-} ]]; then
+            fm_set "$t" upstream_state "${states[$ticket]}"
+            mark_done_if_finished "$t" "${states[$ticket]}"
+        fi
     done
 }
 
@@ -331,6 +351,7 @@ agent_name_for() { # kind(task|epic) id role -> herdr agent name ([a-z][a-z0-9_-
     local key md
     if [[ $1 == epic ]]; then
         key=$(fm_get "$(epic_dir "$2")/EPIC.md" ref)
+        key=${key##*/} # owner/repo#1 -> repo#1
         [[ $key == - || -z $key ]] && key=$2
         printf 'e%s-ctl' "$(slugify "$key" | cut -c1-24)"
     else
@@ -400,7 +421,13 @@ role_up() { # kind(task|epic) id role [--focus] -> prints the herdr agent name o
     out=$(hj agent get "$name" | jq -r '.result.agent | "\(.pane_id) \(.agent_session.value // "")"' 2>/dev/null || true)
     if [[ -n $out && $out != "null "* ]]; then
         read -r pane live <<<"$out"
-        [[ -n $live ]] && fm_set "$md" "session_$role" "$live"
+        if [[ -n $live && $live != "$uuid" ]]; then
+            # keep the earlier sessions: task stats still attributes them to this role
+            local prev
+            prev=$(fm_get "$md" "previous_$role")
+            [[ -n $uuid ]] && fm_set "$md" "previous_$role" "$uuid${prev:+,$prev}"
+            fm_set "$md" "session_$role" "$live"
+        fi
         echo "$name"
         return 0
     fi
@@ -413,6 +440,8 @@ role_up() { # kind(task|epic) id role [--focus] -> prints the herdr agent name o
     model_var="TASK_MODEL_$role"
     model=${!model_var:-}
     [[ -n $model ]] && args+=(--model "$model")
+    model_var="TASK_EFFORT_$role"
+    [[ -n ${!model_var:-} ]] && args+=(--effort "${!model_var}")
     if session_exists "$uuid"; then
         args+=(--resume "$uuid")
         info "$name: resuming session $uuid" >&2
@@ -592,6 +621,83 @@ write_task_claude_md() { # id
     [[ -n $e && -f $(epic_dir "$e")/EPIC.md ]] && elabel=$(epic_label "$e")
     render "$TEMPLATES/CLAUDE-task.md" "LABEL=$(task_label "$1")" "EPIC_LABEL=$elabel" >"$d/CLAUDE.md"
     write_claude_settings "$d"
+}
+
+# ── task status: the epic board, computed (no agent, no tokens) ──────────────
+gh_in() { # dir gh-args… : gh with the account direnv picks for that folder
+    if [[ ${TASK_DIRENV:-1} == 1 ]] && command -v direnv >/dev/null; then
+        (cd "$1" && shift && DIRENV_LOG_FORMAT= direnv exec . "${TASK_GH:-gh}" "$@")
+    else
+        local d=$1
+        shift
+        (cd "$d" && "${TASK_GH:-gh}" "$@")
+    fi
+}
+
+pr_line() { # worktree -> "repo: #n STATE checks review" (empty when the branch has no PR)
+    local wt=$1 b j
+    b=$(git -C "$wt" branch --show-current 2>/dev/null) || return 0
+    [[ -n $b ]] || return 0
+    if ! j=$(gh_in "$wt" pr view "$b" --json number,state,reviewDecision,statusCheckRollup 2>&1); then
+        grep -qi 'no pull requests found' <<<"$j" && return 0
+        j=$(sed 's/\x1b\[[0-9;]*m//g' <<<"$j" | grep -v '^direnv:' | grep -v '^[[:space:]]*$' | head -1)
+        printf '%s: gh failed: %s\n' "$(basename "$wt")" "$(cut -c1-110 <<<"$j")"
+        return 0
+    fi
+    j=$(sed -n '/^{/,$p' <<<"$j")
+    jq -r --arg r "$(basename "$wt")" '
+        ([.statusCheckRollup[]? | (.conclusion // .state // "") | ascii_upcase]) as $c |
+        ($c | map(select(. == "FAILURE" or . == "ERROR" or . == "TIMED_OUT" or . == "CANCELLED")) | length) as $bad |
+        ($c | map(select(. == "" or . == "PENDING" or . == "IN_PROGRESS" or . == "QUEUED" or . == "EXPECTED")) | length) as $wait |
+        "\($r) #\(.number) \(.state | ascii_downcase)" +
+        (if ($c | length) == 0 then "" elif $bad > 0 then " ✗\($bad) checks" elif $wait > 0 then " … checks" else " ✓ checks" end) +
+        (if .reviewDecision == "APPROVED" then " approved" elif .reviewDecision == "CHANGES_REQUESTED" then " changes requested" else "" end)' <<<"$j"
+}
+
+cmd_status() { # [epic] [--pr] [--json]
+    local want="" pr=0 json=0 a s md id e roles agents rows=() prs t wt
+    for a in "$@"; do case $a in --pr) pr=1 ;; --json) json=1 ;; *) want=$a ;; esac; done
+    if [[ -n $want ]]; then require_epic "$want"; want=$EPIC; fi
+    agents=$(hj agent list || echo '{}')
+    for s in $(all_spaces); do
+        [[ -n $want && $s != "$TASK_SPACE" ]] && continue
+        use_space "$s"
+        for md in "$TASK_ROOT"/*/TASK.md; do
+            [[ -f $md ]] || continue
+            case $(fm_get "$md" status) in active | ativa) ;; *) continue ;; esac
+            id=$(basename "$(dirname "$md")")
+            e=$(fm_get "$md" epic)
+            [[ -n $want && $e != "$want" ]] && continue
+            prs=""
+            if ((pr)); then
+                for wt in "$(dirname "$md")"/*/; do
+                    wt=${wt%/}
+                    [[ -e $wt/.git ]] || continue
+                    t=$(pr_line "$wt")
+                    [[ -n $t ]] && prs+="$t"$'\n'
+                done
+            fi
+            rows+=("$(jq -n --arg id "$id" --arg epic "$e" --arg space "$s" --arg title "$(t_title "$md")" \
+                --arg state "$(fm_get "$md" upstream_state)" --arg next "$(section_first_line "$md" "Next step")" \
+                --arg prs "$prs" --argjson ag "$agents" \
+                --arg si "$(fm_get "$md" session_implementer)" --arg st "$(fm_get "$md" session_tester)" --arg sr "$(fm_get "$md" session_reviewer)" '
+                ($ag.result.agents // []) as $a |
+                def st($s): if $s == "" then null else ($a | map(select(.agent_session.value == $s)) | first | .agent_status // null) end;
+                {id: $id, epic: $epic, space: $space, title: $title, state: $state, next: $next,
+                 roles: ({implementer: st($si), tester: st($st), reviewer: st($sr)} | with_entries(select(.value))),
+                 prs: ($prs | split("\n") | map(select(. != "")))}')")
+        done
+    done
+    if ((json)); then printf '%s\n' "${rows[@]}" | jq -s 'sort_by(.space, .epic, .id)'; return; fi
+    local C=$'\033[38;2;41;184;219m' D=$'\033[38;2;107;107;107m' Y=$'\033[38;2;255;192;102m' R=$'\033[0m'
+    printf '%s\n' "${rows[@]}" | jq -r -s --arg C "$C" --arg D "$D" --arg Y "$Y" --arg R "$R" '
+        sort_by(.space, .epic, .id) | group_by(.epic)[] |
+        ("\n" + $C + "▸ " + .[0].epic + $R),
+        (.[] | "  " + .id + "  " + $D + (.state // "") + $R +
+            ([.roles | to_entries[] | " " + (if .value == "blocked" then $Y elif .value == "working" then $C else $D end) + .key[0:4] + ":" + .value + $R] | join("")),
+         "     " + $D + (.title | .[0:100]) + $R,
+         (if .next != "" then "     next: " + (.next | .[0:140]) else "     " + $Y + "next: (empty — TASK.md has no Next step)" + $R end),
+         (.prs[] | "     pr: " + .))'
 }
 
 # One-off move of an existing conversation's knowledge into TASK.md, by that conversation itself.

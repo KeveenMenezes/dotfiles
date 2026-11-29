@@ -48,15 +48,18 @@ def index_roles(roots):
             tid = os.path.basename(d)
             by_dir[d] = ("task", tid)
             for k, v in front_matter(md).items():
-                if k.startswith("session_") and v:
-                    by_session[v] = ("task", tid, k[len("session_"):])
+                for prefix in ("session_", "previous_"):
+                    if k.startswith(prefix) and v:
+                        for sid in v.split(","):
+                            by_session[sid.strip()] = ("task", tid, k[len(prefix):])
         for md in glob.glob(os.path.join(root, "_epics", "*", "EPIC.md")):
             d = os.path.dirname(md)
             eid = os.path.basename(d)
             by_dir[d] = ("epic", eid)
-            sid = front_matter(md).get("session_controller")
-            if sid:
-                by_session[sid] = ("epic", eid, "controller")
+            fm = front_matter(md)
+            for sid in ",".join(filter(None, [fm.get("session_controller"), fm.get("previous_controller")])).split(","):
+                if sid:
+                    by_session[sid.strip()] = ("epic", eid, "controller")
     return by_session, by_dir
 
 

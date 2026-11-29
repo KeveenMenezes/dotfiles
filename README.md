@@ -155,6 +155,7 @@ below, `prefix` = `ctrl+b`.
 | `ctrl+a t p` | next tab |
 | `ctrl+a T` | **tasks** |
 | `ctrl+a T t` | task picker, grouped by epic (ctrl-n new) (`^b ^t`) |
+| `ctrl+a T o` | status board: tasks, roles, next step, PRs |
 | `ctrl+a T E` | epics: open one (workspace + controller) |
 | `ctrl+a T s` | sync epics (Azure / GitHub) and EPIC.md task lists |
 | `ctrl+a T p` | role agent for this task (tester, reviewer…) |
@@ -357,7 +358,18 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   nothing: `task agent` brings the same conversation back. If an agent was `/clear`ed, its new session is
   adopted.
 - **Controller → roles:** the controller runs `task agent <id> <role>` (starts or finds the agent, prints its
-  name) and `herdr agent prompt <name> "…" --wait`, then reads TASK.md. No subagents for task work.
+  name) and `herdr agent prompt <name> "…" --wait`, then reads TASK.md. No subagents for task work. It is for
+  planning moments; routine status is `task status [--pr]` (`ctrl+a T o`), computed without tokens.
+- **Models per role:** `TASK_MODEL_<role>` / `TASK_EFFORT_<role>` in the config. Implementer and reviewer use
+  the account default (Opus); controller and tester run Sonnet with medium effort.
+- **Sessions per stage, not forever:** `task/hooks/context-guard.sh` (a global UserPromptSubmit hook in
+  `~/.claude/settings.json`) tells the agent, once the context passes 150k tokens (`TASK_CTX_LIMIT`), to bring
+  TASK.md up to date and suggest `/clear`. After a `/clear`, `task agent` adopts the new session and keeps the
+  old ids in `previous_<role>`, so `task stats` still counts them for the role.
+- **Finished upstream:** `task epic sync` marks a task `done` when its work item / issue is closed; done tasks
+  get no tab or agents (`task close` still removes their worktrees).
+- **Cheap lookups:** `claude/agents/lookup.md` (Haiku, read-only) answers Kibana / Azure / PR questions with
+  a short summary, so large raw outputs stay out of the main context.
 - **EPIC.md in every task agent:** a CLAUDE.md import from outside the folder makes Claude ask about external
   imports in every new folder, so the SessionStart hook adds EPIC.md instead (on start, resume and clear), and
   after a compaction it adds the current TASK.md too.
@@ -374,6 +386,7 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
 | `task review <owner/repo> <pr> [--review]` | Task of a PR (ticket from the branch), creating it if needed; `--review` hands `/code-review` to the task's reviewer |
 | `task new-from-issue <owner/repo> <issue>` | Task from an issue (title via `gh`) |
 | `task capture [text]` | Line in the current task's log, else the Inbox |
+| `task status [epic] [--pr] [--json]` | The board: per epic, active tasks with upstream state, live roles, Next step and, with `--pr`, each worktree's PR / checks / review |
 | `task handoff <id> <pane\|agent>` | Asks an existing conversation to write what it knows about the task into TASK.md (moving old sessions over) |
 | `task stats [--days N] [--json] [--save]` | Token use per session: average/peak context per call, compactions, subagents' share, sessions inside task folders; `--save` keeps the numbers in `_stats/` |
 | `task close <id>` | Refuses with pending changes; shows merge state; asks for the id; removes the worktrees (branches stay) and the task tab; `TASK.md` stays with `status: closed` |
