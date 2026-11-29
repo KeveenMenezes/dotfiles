@@ -4,10 +4,11 @@ return {
     event = { "WinLeave" },
     opts = {
       border = "bold",
-      -- destaque do tema ativo (comando `tema`): ciano do Prometheus ou a versão pastel do lilás
+      -- destaque do tema ativo (comando `tema`): o azul de cada tema
       highlight = (function()
         local ok, linhas = pcall(vim.fn.readfile, vim.fn.expand("~/.config/tema/atual"))
-        return (ok and linhas[1] == "prom-lilas") and "#6fc3e3" or "#29b8db"
+        local azul = { catppuccin = "#89b4fa", kanagawa = "#7e9cd8", gruvbox = "#83a598", zenwritten = "#8e8e8e" }
+        return (ok and azul[linhas[1]]) or "#29b8db"
       end)(),
       indicator_for_2wins = {
         position = "center",

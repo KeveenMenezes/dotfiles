@@ -1,0 +1,30 @@
+# Catppuccin Mocha (catppuccin) — Ghostty
+# Gerado do prom-wiki pela tabela themes/catppuccin/map.tsv
+
+background = #1e1e2e
+foreground = #cdd6f4
+cursor-color = #89b4fa
+cursor-text = #1e1e2e
+selection-background = #3e4566
+selection-foreground = #cdd6f4
+split-divider-color = #f9b77a
+
+# Normal colors (0-7)
+palette = 0=#11111b
+palette = 1=#f38ba8
+palette = 2=#a6e3a1
+palette = 3=#f9b77a
+palette = 4=#89b4fa
+palette = 5=#cba6f7
+palette = 6=#89dceb
+palette = 7=#9399b2
+
+# Bright colors (8-15)
+palette = 8=#6c7086
+palette = 9=#fab387
+palette = 10=#c0edbb
+palette = 11=#f9e2af
+palette = 12=#89b4fa
+palette = 13=#b4befe
+palette = 14=#a3e9f5
+palette = 15=#dde3f8

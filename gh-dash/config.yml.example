@@ -2,7 +2,7 @@
 #
 # O arquivo real não é versionado (tem a org e os caminhos do trabalho; este repositório é
 # público). O install.sh copia este modelo quando ainda não existe um config; troque SUA_ORG
-# e os caminhos. As cores entram pelo bloco "tema" (rode `tema prometheus` ou `tema lilas`).
+# e os caminhos. As cores entram pelo bloco "tema" (rode `tema prometheus`, `tema catppuccin`, `tema kanagawa`, `tema gruvbox` ou `tema zenwritten`).
 # No herdr: prefix+ctrl+p abre o gh-dash em popup.
 # Referência: https://www.gh-dash.dev/configuration/
 

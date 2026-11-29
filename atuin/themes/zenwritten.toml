@@ -1,0 +1,12 @@
+# Prom-Wiki (zenwritten-2026-dark) para o atuin
+[theme]
+name = "zenwritten"
+
+[colors]
+AlertInfo = "#819b69"
+AlertWarn = "#b77e64"
+AlertError = "#de6e7c"
+Annotation = "#6e6e6e"
+Base = "#bbbbbb"
+Guidance = "#828282"
+Important = "#a8a8a8"

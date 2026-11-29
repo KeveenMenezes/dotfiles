@@ -1,30 +1,48 @@
 #!/usr/bin/env bash
-# tema — alterna todo o terminal entre o Prometheus (prom-wiki) e o Prometheus Lilás (prom-lilas)
+# tema — troca as cores do terminal inteiro (também em ctrl+a s t)
 #
 #   tema              mostra o tema ativo
-#   tema prometheus   aplica o Prometheus (prom-wiki-2026-dark)
-#   tema lilas        aplica o Prometheus Lilás (mesmos cinzas, destaques em versão pastel)
-#   tema gerar        refaz os arquivos do lilás a partir dos do prom-wiki (rode após editar um prom-wiki)
+#   tema prometheus   Prometheus (prom-wiki-2026-dark)
+#   tema catppuccin   Catppuccin Mocha
+#   tema kanagawa     Kanagawa Wave
+#   tema gruvbox      Gruvbox Dark
+#   tema zenwritten   Zenwritten Dark (monocromático)
+#   tema gerar        refaz os arquivos dos outros temas a partir dos do prom-wiki (rode após editar um prom-wiki)
 #   tema restaurar    copia de volta o backup tirado antes da primeira troca
 #
+# O Prometheus é a base: os outros temas são tabelas de cores themes/<tema>/map.tsv (prometheus → tema).
 # Como cada ferramenta troca:
-#   1. tabela de cores (themes/prom-lilas/map.tsv), hex por hex, ida e volta: herdr, starship,
-#      nushell, ghostty (foreground) e a statusline do Claude (RGB);
-#   2. nome do tema: ghostty (theme =), resterm (default_theme), wiipo-pulse e neovim
-#      (o promo-wiki.lua lê ~/.config/tema/atual);
+#   1. tabela de cores, hex por hex: herdr, starship, nushell, ghostty (foreground) e a statusline do
+#      Claude (RGB). Trocar de A para B = volta de A para o Prometheus + ida para B (as tabelas são
+#      bijetoras e nenhum destino aparece no Prometheus, então a volta é exata);
+#   2. nome do tema: ghostty (theme =), resterm (default_theme), yazi (flavor), wiipo-pulse e neovim
+#      (promo-wiki.lua e colorful-winsep.lua leem ~/.config/tema/atual);
+#      Claude Code: escreve <config>/themes/tema.json, o tema "custom:tema" do settings.json (o Claude
+#      recarrega ao ver o arquivo mudar). Temas em CLAUDE_PROPRIO usam cores próprias, geradas do
+#      claude/themes/fonte.json pela tabela; os outros usam o "dark-ansi" (paleta do terminal);
 #   3. bloco entre marcadores `# >>> tema` / `# <<< tema`, trocado pelo do tema escolhido:
 #      lazygit, lazydocker, gh-dash, atuin, lazysql e o autoload do nushell (fzf + bat/delta).
-#      Os blocos de cada tema ficam em themes/<tema>/blocks/.
+#      Os blocos de cada tema ficam em themes/<tema>/blocks/ (gerados pelo `tema gerar`).
 set -euo pipefail
 
 DOT="${DOTFILES_DIR:-$HOME/Documents/projects/dotfiles}"
-MAP="$DOT/themes/prom-lilas/map.tsv"
 APP="$HOME/Library/Application Support"
 STATE_DIR="$HOME/.config/tema"
 STATE="$STATE_DIR/atual"
 BACKUP_ROOT="$HOME/.local/state/tema"
 MARK_START="# >>> tema"
 MARK_END="# <<< tema"
+
+# temas gerados do prom-wiki (cada um tem themes/<tema>/map.tsv) e seus nomes por extenso
+GERADOS=(catppuccin kanagawa gruvbox zenwritten)
+# temas com cores próprias no Claude (claude/themes/<tema>.json); o resto usa o dark-ansi
+CLAUDE_PROPRIO=(catppuccin kanagawa gruvbox zenwritten)
+# no Claude, o código destacado ignora as cores próprias e usa as do tema base; nestes a base é o
+# "dark-ansi" (o código sai na paleta do terminal, cinza no Zenwritten) em vez do roxo-claro do "dark"
+CLAUDE_BASE_ANSI=(zenwritten)
+# temas sem flavor oficial do yazi: o flavor sai do prom-wiki.yazi pela tabela (yazi/flavors/<tema>.yazi)
+YAZI_GERADO=(zenwritten)
+declare -A ROTULO=([prometheus]="Prometheus" [catppuccin]="Catppuccin Mocha" [kanagawa]="Kanagawa Wave" [gruvbox]="Gruvbox Dark" [zenwritten]="Zenwritten Dark")
 
 # 1. arquivos com cores trocadas pela tabela
 MAPPED=(
@@ -37,7 +55,10 @@ MAPPED=(
 # 2. troca de nome
 GHOSTTY_CFG="$DOT/ghostty/config"
 RESTERM_SETTINGS="$APP/resterm/settings.toml"
+YAZI_THEME="$DOT/yazi/theme.toml"
 PULSE_THEME="$HOME/.cache/wiipo-pulse/theme"
+# pastas de config do Claude Code (a do trabalho usa CLAUDE_CONFIG_DIR=~/.claude-wiipo)
+CLAUDE_DIRS=("$HOME/.claude" "$HOME/.claude-wiipo")
 # 3. blocos: arquivo-alvo|arquivo-do-bloco|onde (fim | depois da linha que casa com a regex)
 BLOCK_TARGETS=(
   "$DOT/lazygit/config.yml|lazygit.yml|^gui:$"
@@ -49,20 +70,42 @@ BLOCK_TARGETS=(
 NU_AUTOLOAD="$APP/nushell/autoload/zz-tema.nu"
 
 say() { printf '  %s\n' "$*"; }
+# Uma troca por vez: duas seguidas (ex.: dois ctrl+a s t rápidos) rodando juntas misturam os arquivos
+LOCK="$STATE_DIR/.troca"
+lock() {
+  local i=0
+  mkdir -p "$STATE_DIR"
+  until mkdir "$LOCK" 2>/dev/null; do
+    # trava de uma troca que morreu no meio (mais de 30 s): libera
+    if [[ -n $(find "$LOCK" -maxdepth 0 -mmin +0.5 2>/dev/null) ]]; then rmdir "$LOCK" 2>/dev/null; continue; fi
+    ((i++ < 150)) || { say "outra troca de tema ainda está rodando; tente de novo"; exit 1; }
+    sleep 0.1
+  done
+  trap 'rmdir "$LOCK" 2>/dev/null' EXIT
+}
 current() { cat "$STATE" 2>/dev/null || echo prometheus; }
-theme_name() { [[ $1 == prom-lilas ]] && echo prom-lilas || echo prom-wiki; }
+# nome dos arquivos do tema (o Prometheus é prom-wiki; os outros têm o próprio nome)
+theme_name() { [[ $1 == prometheus ]] && echo prom-wiki || echo "$1"; }
+# flavor do yazi: Catppuccin, Kanagawa e Gruvbox vêm do `ya pkg`; o prom-wiki é dos dotfiles
+yazi_flavor() {
+  case $1 in
+    catppuccin) echo catppuccin-mocha ;;
+    gruvbox) echo gruvbox-dark ;;
+    *) theme_name "$1" ;;
+  esac
+}
 
-# Script sed com a tabela (hex e, para a statusline, os mesmos pares em "38;2;R;G;Bm")
-sed_script() { # ida | volta
+# Script sed com a tabela do tema (hex e, para a statusline, os mesmos pares em "38;2;R;G;Bm")
+sed_script() { # tema ida|volta
   local from to _ r1 g1 b1 r2 g2 b2 t
   while IFS=$'\t' read -r from to _; do
     [[ $from =~ ^#[0-9a-f]{6}$ && $to =~ ^#[0-9a-f]{6}$ ]] || continue
-    [[ $1 == volta ]] && { t=$from; from=$to; to=$t; }
+    [[ $2 == volta ]] && { t=$from; from=$to; to=$t; }
     printf 's/%s/%s/g\n' "$from" "$to"
     r1=$((16#${from:1:2})) g1=$((16#${from:3:2})) b1=$((16#${from:5:2}))
     r2=$((16#${to:1:2})) g2=$((16#${to:3:2})) b2=$((16#${to:5:2}))
     printf 's/38;2;%d;%d;%dm/38;2;%d;%d;%dm/g\n' "$r1" "$g1" "$b1" "$r2" "$g2" "$b2"
-  done <"$MAP"
+  done <"$DOT/themes/$1/map.tsv"
 }
 
 # Reescreve o arquivo no lugar sem trocar dono, permissões nem o symlink
@@ -75,10 +118,10 @@ rewrite() { # arquivo comando...
   rm -f "$tmp"
 }
 
-apply_map() { # ida | volta
+apply_map() { # tema ida|volta
   local script f
   script=$(mktemp)
-  sed_script "$1" >"$script"
+  sed_script "$1" "$2" >"$script"
   for f in "${MAPPED[@]}"; do
     [[ -f $f ]] && rewrite "$f" sed -f "$script"
   done
@@ -111,7 +154,7 @@ block_add() { # alvo bloco onde
 }
 
 # Troca os blocos de tema de todas as ferramentas pelos do tema escolhido (idempotente)
-set_blocks() { # prom-wiki | prom-lilas
+set_blocks() { # prom-wiki | catppuccin | kanagawa | gruvbox | zenwritten
   local dir="$DOT/themes/$1/blocks" t target block where
   for t in "${BLOCK_TARGETS[@]}"; do
     IFS='|' read -r target block where <<<"$t"
@@ -121,12 +164,50 @@ set_blocks() { # prom-wiki | prom-lilas
   done
   cp "$dir/nushell.nu" "$NU_AUTOLOAD"
   mkdir -p "$(dirname "$PULSE_THEME")"
-  printf '%s' "$1" >"$PULSE_THEME"
+  # o wiipo-pulse não tem Zenwritten: usa o prom-wiki, que também é cinza
+  if [[ $1 == zenwritten ]]; then printf prom-wiki >"$PULSE_THEME"; else printf '%s' "$1" >"$PULSE_THEME"; fi
+}
+
+# Ghostty, resterm e yazi apontam para o tema pelo nome
+set_names() { # tema
+  local nome
+  nome=$(theme_name "$1")
+  rewrite "$GHOSTTY_CFG" sed -E "s/^theme = .*/theme = $nome/"
+  [[ -f $RESTERM_SETTINGS ]] && rewrite "$RESTERM_SETTINGS" sed -E "s/^default_theme = \".*\"$/default_theme = \"$nome\"/"
+  rewrite "$YAZI_THEME" sed -E "s/^(dark|light)( *)= *\".*\"$/\\1\\2= \"$(yazi_flavor "$1")\"/"
+  set_claude "$nome" "${ROTULO[$1]}"
+}
+
+# Claude Code: o tema "custom:tema" é <config>/themes/tema.json; reescrever no lugar dispara o
+# recarregamento nas sessões abertas
+set_claude() { # nome-do-tema rótulo (o rótulo aparece no /theme)
+  local d s jq tmp
+  jq=$(command -v jq || echo /opt/homebrew/bin/jq)
+  for d in "${CLAUDE_DIRS[@]}"; do
+    [[ -d $d ]] || continue
+    mkdir -p "$d/themes"
+    if [[ -f $DOT/claude/themes/$1.json ]]; then
+      cat "$DOT/claude/themes/$1.json" >"$d/themes/tema.json"
+    else
+      printf '{ "name": "%s", "base": "dark-ansi", "overrides": {} }\n' "$2" >"$d/themes/tema.json"
+    fi
+    # o /theme grava o que estiver marcado ao fechar (ex.: "auto"), e aí o Claude ignora o tema.json;
+    # aponta de volta para ele (o Claude aplica na hora ao ver o settings.json mudar)
+    s="$d/settings.json"
+    [[ -f $s && -x $jq ]] || continue
+    [[ $("$jq" -r '.theme // ""' "$s" 2>/dev/null) == custom:tema ]] && continue
+    tmp=$(mktemp)
+    if "$jq" '.theme = "custom:tema"' "$s" >"$tmp" 2>/dev/null && [[ -s $tmp ]]; then
+      cat "$tmp" >"$s"
+    fi
+    rm -f "$tmp"
+  done
 }
 
 all_files() {
   local t
-  printf '%s\n' "${MAPPED[@]}" "$GHOSTTY_CFG" "$RESTERM_SETTINGS" "$PULSE_THEME" "$NU_AUTOLOAD"
+  printf '%s\n' "${MAPPED[@]}" "$GHOSTTY_CFG" "$RESTERM_SETTINGS" "$YAZI_THEME" "$PULSE_THEME" "$NU_AUTOLOAD"
+  for t in "${CLAUDE_DIRS[@]}"; do [[ -d $t ]] && printf '%s\n' "$t/themes/tema.json"; done
   for t in "${BLOCK_TARGETS[@]}"; do printf '%s\n' "${t%%|*}"; done
 }
 
@@ -152,54 +233,66 @@ reload() {
   command -v herdr >/dev/null && HERDR_ENV=1 herdr server reload-config >/dev/null 2>&1 && say "herdr recarregado"
   command -v bat >/dev/null && bat cache --build >/dev/null 2>&1 || true
   say "Ghostty: recarregue com ⌘⇧, (ou abra uma janela nova)"
-  say "Neovim, resterm, lazysql e shells: valem para os que abrirem agora (no nvim aberto: :colorscheme promo-wiki)"
+  say "Neovim, resterm, lazysql, yazi e shells: valem para os que abrirem agora"
 }
 
-apply() { # prometheus | prom-lilas
+apply() { # prometheus | catppuccin | kanagawa | gruvbox | zenwritten
   local want=$1 now
+  lock
   now=$(current)
   backup_once
   if [[ $want != "$now" ]]; then
-    if [[ $want == prom-lilas ]]; then
-      apply_map ida
-      rewrite "$GHOSTTY_CFG" sed 's/^theme = prom-wiki$/theme = prom-lilas/'
-      [[ -f $RESTERM_SETTINGS ]] && rewrite "$RESTERM_SETTINGS" sed 's/^default_theme = "prom-wiki"$/default_theme = "prom-lilas"/'
-    else
-      apply_map volta
-      rewrite "$GHOSTTY_CFG" sed 's/^theme = prom-lilas$/theme = prom-wiki/'
-      [[ -f $RESTERM_SETTINGS ]] && rewrite "$RESTERM_SETTINGS" sed 's/^default_theme = "prom-lilas"$/default_theme = "prom-wiki"/'
-    fi
+    [[ $now != prometheus ]] && apply_map "$now" volta
+    [[ $want != prometheus ]] && apply_map "$want" ida
   fi
+  set_names "$want"
   set_blocks "$(theme_name "$want")"
   mkdir -p "$STATE_DIR"
   printf '%s\n' "$want" >"$STATE"
-  if [[ $want == prom-lilas ]]; then say "Prometheus Lilás aplicado"; else say "Prometheus aplicado"; fi
+  say "${ROTULO[$want]} aplicado"
   reload
 }
 
-# Refaz os arquivos do lilás a partir dos do prom-wiki, pela tabela de cores
+# Refaz os arquivos dos temas gerados a partir dos do prom-wiki, pela tabela de cores de cada um
 generate() {
-  local script f
-  script=$(mktemp)
-  sed_script ida | grep -v '38;2' >"$script"
-  mkdir -p "$DOT/themes/prom-lilas/blocks"
-  for f in "$DOT/themes/prom-wiki/blocks/"*; do
-    sed -f "$script" "$f" | sed 's/prom-wiki/prom-lilas/g' >"$DOT/themes/prom-lilas/blocks/${f##*/}"
+  local script f t rotulo
+  lock
+  for t in "${GERADOS[@]}"; do
+    rotulo=${ROTULO[$t]}
+    script=$(mktemp)
+    sed_script "$t" ida | grep -v '38;2' >"$script"
+    mkdir -p "$DOT/themes/$t/blocks"
+    for f in "$DOT/themes/prom-wiki/blocks/"*; do
+      sed -f "$script" "$f" | sed "s/prom-wiki/$t/g" >"$DOT/themes/$t/blocks/${f##*/}"
+    done
+    sed -f "$script" "$DOT/bat/themes/prom-wiki.tmTheme" | sed "s/prom-wiki/$t/g; s/Prom-Wiki ($t-2026-dark)/$rotulo/" >"$DOT/bat/themes/$t.tmTheme"
+    sed -f "$script" "$DOT/atuin/themes/prom-wiki.toml" | sed "s/prom-wiki/$t/g" >"$DOT/atuin/themes/$t.toml"
+    if [[ " ${CLAUDE_PROPRIO[*]} " == *" $t "* ]]; then
+      sed -f "$script" "$DOT/claude/themes/fonte.json" |
+        sed "s/\"name\": \"Prometheus (fonte dos temas gerados)\"/\"name\": \"$rotulo\"/" >"$DOT/claude/themes/$t.json"
+      [[ " ${CLAUDE_BASE_ANSI[*]} " == *" $t "* ]] && sed -i '' 's/"base": "dark"/"base": "dark-ansi"/' "$DOT/claude/themes/$t.json"
+    fi
+    if [[ " ${YAZI_GERADO[*]} " == *" $t "* ]]; then
+      mkdir -p "$DOT/yazi/flavors/$t.yazi"
+      { echo "# $rotulo no yazi. Gerado do prom-wiki.yazi pelo \`tema gerar\`: não edite aqui."
+        sed -f "$script" "$DOT/yazi/flavors/prom-wiki.yazi/flavor.toml" | tail -n +2; } >"$DOT/yazi/flavors/$t.yazi/flavor.toml"
+      ln -sfn "../../../bat/themes/$t.tmTheme" "$DOT/yazi/flavors/$t.yazi/tmtheme.xml"
+    fi
+    sed -f "$script" "$DOT/resterm/themes/prom-wiki.toml" |
+      sed "1s/.*/# $rotulo — tema do resterm (gerado do prom-wiki pelo \`tema gerar\`; os comentários citam as cores do Prometheus)/" |
+      sed "s/^name = \"Prom-Wiki\"$/name = \"$rotulo\"/; s/^tags = \\[\"dark\", \"prometheus\"\\]$/tags = [\"dark\", \"$t\"]/" >"$DOT/resterm/themes/$t.toml"
+    sed -f "$script" "$DOT/ghostty/themes/prom-wiki" | sed "1,2c\\
+# $rotulo ($t) — Ghostty\\
+# Gerado do prom-wiki pela tabela themes/$t/map.tsv" >"$DOT/ghostty/themes/$t"
+    rm -f "$script"
   done
-  sed -f "$script" "$DOT/bat/themes/prom-wiki.tmTheme" | sed 's/prom-wiki/prom-lilas/g; s/Prom-Wiki (prom-wiki-2026-dark)/Prometheus Lilás/' >"$DOT/bat/themes/prom-lilas.tmTheme"
-  sed -f "$script" "$DOT/atuin/themes/prom-wiki.toml" | sed 's/prom-wiki/prom-lilas/g' >"$DOT/atuin/themes/prom-lilas.toml"
-  sed -f "$script" "$DOT/resterm/themes/prom-wiki.toml" |
-    sed 's/^name = "Prom-Wiki"$/name = "Prom-Lilas"/; s/^tags = \["dark", "prometheus"\]$/tags = ["dark", "prometheus", "pastel"]/' >"$DOT/resterm/themes/prom-lilas.toml"
-  sed -f "$script" "$DOT/ghostty/themes/prom-wiki" | sed '1,2c\
-# Prometheus Lilás (prom-lilas) — Ghostty\
-# Gerado do prom-wiki pela tabela themes/prom-lilas/map.tsv: cinzas iguais, destaques em versão pastel' >"$DOT/ghostty/themes/prom-lilas"
-  rm -f "$script"
-  say "arquivos do lilás refeitos a partir do prom-wiki"
-  [[ $(current) == prom-lilas ]] && set_blocks prom-lilas || true
+  say "temas refeitos a partir do prom-wiki: ${GERADOS[*]}"
+  [[ $(current) != prometheus ]] && set_blocks "$(current)" || true
 }
 
 restore_backup() {
   local dir f
+  lock
   dir=$(ls -d "$BACKUP_ROOT"/backup-* 2>/dev/null | head -n 1)
   [[ -n $dir ]] || { say "nenhum backup encontrado"; exit 1; }
   (cd "$dir/arquivos" && find . -type f) | while IFS= read -r f; do
@@ -214,10 +307,13 @@ restore_backup() {
 
 case ${1:-} in
   "") echo "tema ativo: $(current)" ;;
-  lilas | lilás | prom-lilas) apply prom-lilas ;;
   prometheus | prom-wiki) apply prometheus ;;
+  catppuccin | catppuccin-mocha | mocha) apply catppuccin ;;
+  kanagawa) apply kanagawa ;;
+  gruvbox | gruvbox-dark) apply gruvbox ;;
+  zenwritten | zen) apply zenwritten ;;
   gerar) generate ;;
   restaurar) restore_backup ;;
-  -h | --help) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//' ;;
-  *) echo "uso: tema [prometheus | lilas | gerar | restaurar]" >&2; exit 2 ;;
+  -h | --help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) echo "uso: tema [prometheus | catppuccin | kanagawa | gruvbox | zenwritten | gerar | restaurar]" >&2; exit 2 ;;
 esac

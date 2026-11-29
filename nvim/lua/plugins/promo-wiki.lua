@@ -1,4 +1,4 @@
--- Tema ativo no terminal (comando `tema`): "prometheus" ou "prom-lilas"
+-- Tema ativo no terminal (comando `tema`): "prometheus", "catppuccin", "kanagawa", "gruvbox" ou "zenwritten"
 local function tema_atual()
   local ok, linhas = pcall(vim.fn.readfile, vim.fn.expand("~/.config/tema/atual"))
   return ok and linhas[1] or "prometheus"
@@ -11,25 +11,36 @@ local cores = {
   -- destaque no azul do Prometheus (#29b8db) em vez do ciano #00d0ff do plugin, como no resto do terminal
   sky = "#29b8db",
 }
--- Prometheus Lilás: só os destaques mudam (mesma matiz, versão pastel); os cinzas são os do Prometheus
-if tema_atual() == "prom-lilas" then
-  cores = vim.tbl_extend("force", cores, {
-    red = "#f47c7c",
-    maroon = "#e88a92",
-    peach = "#ffa07f",
-    orange = "#ffb86b",
-    yellow = "#ffd59a",
-    green = "#b2d99a",
-    teal = "#7fe3ee",
-    sky = "#6fc3e3",
-    sapphire = "#6fc3e3",
-    blue = "#6fc3e3",
-    mauve = "#c3a6e0",
-    lavender = "#d8bff0",
-  })
-end
+-- Catppuccin, Kanagawa, Gruvbox e Zenwritten usam os colorschemes oficiais; o Prometheus usa o promo-wiki.nvim
+local esquema = ({ catppuccin = "catppuccin-mocha", kanagawa = "kanagawa-wave", gruvbox = "gruvbox", zenwritten = "zenwritten" })[tema_atual()] or "promo-wiki"
 
 return {
+  {
+    "catppuccin/nvim",
+    name = "catppuccin",
+    opts = { flavour = "mocha", transparent_background = true, term_colors = true },
+  },
+  {
+    "rebelot/kanagawa.nvim",
+    lazy = true,
+    opts = { theme = "wave", transparent = true, terminalColors = true },
+  },
+  {
+    "ellisonleao/gruvbox.nvim",
+    lazy = true,
+    opts = { contrast = "", transparent_mode = true },
+  },
+  {
+    "zenbones-theme/zenbones.nvim",
+    dependencies = "rktjmp/lush.nvim",
+    lazy = true,
+    init = function()
+      vim.g.zenwritten = { transparent_background = true }
+      if esquema == "zenwritten" then
+        vim.o.background = "dark"
+      end
+    end,
+  },
   {
     "KeveenMenezes/promo-wiki.nvim",
     main = "promowiki",
@@ -55,7 +66,7 @@ return {
   {
     "LazyVim/LazyVim",
     opts = {
-      colorscheme = "promo-wiki",
+      colorscheme = esquema,
     },
   },
 }

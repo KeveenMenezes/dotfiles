@@ -1,0 +1,51 @@
+# Prometheus → Gruvbox Dark (https://github.com/morhetz/gruvbox)
+# Cinzas também mudam: bg0_h/bg0/bg0_s/bg1-4 (fundos), gray/fg4-fg0 (textos), com tons intermediários onde
+# o Prometheus tem mais degraus. O azul do Gruvbox (#83a598) é igual a uma cor do Prometheus (starship),
+# então entra como #84a598 para a volta continuar exata. Bijetora, como as outras.
+# Colunas: prometheus<TAB>gruvbox<TAB>papel
+#070707	#141617	mais escuro que o bg0_h
+#101010	#282828	fundo (bg0)
+#151515	#1d2021	bg0_h
+#1a1a1a	#181a1b	texto escuro sobre cor
+#1d1d1d	#32302f	bg0_s
+#212121	#363433	entre bg0_s e bg1
+#232323	#3a3735	bg1-
+#252525	#3c3836	bg1
+#2b2b2b	#45403d	bordas
+#333333	#504945	bg2
+#3a3a3a	#5a524d	linha selecionada
+#444444	#665c54	bg3
+#494949	#6f655d	bg3+
+#666666	#7c6f64	bg4
+#6b6b6b	#857a6e	texto apagado
+#888888	#928374	gray
+#949494	#a89984	fg4
+#aaaaaa	#b3a68d	fg4+
+#b6b6b6	#bdae93	fg3
+#bfbfbf	#c9b997	texto
+#cccccc	#d5c4a1	fg2
+#e0e0e0	#ebdbb2	fg1
+#ffffff	#fbf1c7	fg0
+#153239	#344241	seleção
+#1f2e1a	#32361a	fundo verde (diff)
+#33281a	#3f351e	fundo amarelo (diff)
+#3a1a1a	#3c1f1e	fundo vermelho (diff)
+#1a6080	#458588	azul neutro (starship)
+#1a9898	#689d6a	aqua neutro (starship)
+#23d18b	#a9b665	verde de string (nushell)
+#23d8ea	#8ec07c	aqua
+#29b8db	#84a598	blue (destaque)
+#57e6f5	#9fcfc0	ciano claro (ansi 14)
+#83a598	#7da08f	aqua acinzentado (starship)
+#98c379	#b8bb26	green
+#a579c3	#d3869b	purple
+#b5e890	#c6c93a	verde claro (ansi 10)
+#b88018	#d79921	amarelo neutro (starship)
+#c05520	#d65d0e	laranja neutro (starship)
+#c89ee0	#e0a3b4	rosa claro
+#e05555	#cc241d	vermelho neutro
+#f44747	#fb4934	red
+#f47272	#fc6d5f	vermelho claro (nushell)
+#ff7d4d	#fe8019	orange
+#ff9e3b	#f5a142	laranja claro
+#ffc066	#fabd2f	yellow

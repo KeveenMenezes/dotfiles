@@ -1,0 +1,12 @@
+# Prom-Wiki (catppuccin-2026-dark) para o atuin
+[theme]
+name = "catppuccin"
+
+[colors]
+AlertInfo = "#a6e3a1"
+AlertWarn = "#f9e2af"
+AlertError = "#f38ba8"
+Annotation = "#8a8fa8"
+Base = "#c4cce9"
+Guidance = "#9399b2"
+Important = "#89b4fa"

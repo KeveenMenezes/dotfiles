@@ -1,0 +1,51 @@
+# Prometheus → Kanagawa Wave (https://github.com/rebelot/kanagawa.nvim)
+# Cinzas também mudam: sumiInk (fundos), fujiGray/oldWhite/fujiWhite (textos); tons intermediários
+# onde o Prometheus tem mais degraus. O roninYellow (#ff9e3b) não entra: é igual a um laranja do
+# Prometheus e quebraria a volta. Bijetora, como as outras.
+# Colunas: prometheus<TAB>kanagawa<TAB>papel
+#070707	#121218	mais escuro que o sumiInk0
+#101010	#1f1f28	fundo (sumiInk3)
+#151515	#1a1a22	sumiInk2
+#1a1a1a	#16161d	sumiInk0 (texto escuro sobre cor)
+#1d1d1d	#2a2a37	sumiInk4
+#212121	#252530	entre sumiInk3 e sumiInk4
+#232323	#2f2f3d	sumiInk4+
+#252525	#32323f	sumiInk4++
+#2b2b2b	#363646	sumiInk5 (bordas)
+#333333	#3e3e52	sumiInk5+
+#3a3a3a	#454559	linha selecionada
+#444444	#54546d	sumiInk6
+#494949	#5c5c72	sumiInk6+
+#666666	#676660	fujiGray-
+#6b6b6b	#727169	fujiGray (texto apagado)
+#888888	#8a8980	cinza médio
+#949494	#9b988a	borda ativa
+#aaaaaa	#b0ab90	oldWhite-
+#b6b6b6	#c8c093	oldWhite
+#bfbfbf	#d0caa6	texto
+#cccccc	#dcd7ba	fujiWhite
+#e0e0e0	#ebe7cf	texto claro
+#ffffff	#f5f2e4	branco
+#153239	#2d4f67	seleção (waveBlue2)
+#1f2e1a	#2b3328	winterGreen
+#33281a	#49443c	winterYellow
+#3a1a1a	#43242b	winterRed
+#1a6080	#223249	waveBlue1 (starship)
+#1a9898	#6a9589	waveAqua1 (starship)
+#23d18b	#7aa89f	waveAqua2 (string do nushell)
+#23d8ea	#7fb4ca	springBlue
+#29b8db	#7e9cd8	crystalBlue (destaque)
+#57e6f5	#a3d4d5	lightBlue
+#83a598	#658594	dragonBlue (starship)
+#98c379	#98bb6c	springGreen
+#a579c3	#957fb8	oniViolet
+#b5e890	#b3cf8e	verde claro (ansi 10)
+#b88018	#c0a36e	boatYellow2 (starship)
+#c05520	#c4683e	laranja escuro (starship)
+#c89ee0	#b8b4d0	oniViolet2
+#e05555	#c34043	autumnRed
+#f44747	#ff5d62	peachRed
+#f47272	#e46876	waveRed
+#ff7d4d	#ffa066	surimiOrange
+#ff9e3b	#dca561	autumnYellow
+#ffc066	#e6c384	carpYellow

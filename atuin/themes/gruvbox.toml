@@ -1,0 +1,12 @@
+# Prom-Wiki (gruvbox-2026-dark) para o atuin
+[theme]
+name = "gruvbox"
+
+[colors]
+AlertInfo = "#b8bb26"
+AlertWarn = "#fabd2f"
+AlertError = "#fb4934"
+Annotation = "#857a6e"
+Base = "#c9b997"
+Guidance = "#928374"
+Important = "#84a598"

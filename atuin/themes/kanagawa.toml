@@ -1,0 +1,12 @@
+# Prom-Wiki (kanagawa-2026-dark) para o atuin
+[theme]
+name = "kanagawa"
+
+[colors]
+AlertInfo = "#98bb6c"
+AlertWarn = "#e6c384"
+AlertError = "#ff5d62"
+Annotation = "#727169"
+Base = "#d0caa6"
+Guidance = "#8a8980"
+Important = "#7e9cd8"

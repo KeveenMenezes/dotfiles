@@ -1,0 +1,13 @@
+  theme:
+    activeBorderColor: ["#a6adc8", bold]
+    inactiveBorderColor: ["#45475a"]
+    searchingActiveBorderColor: ["#f9e2af", bold]
+    optionsTextColor: ["#9399b2"]
+    selectedLineBgColor: ["#585b70"]
+    inactiveViewSelectedLineBgColor: ["#3b3d51"]
+    cherryPickedCommitFgColor: ["#89dceb"]
+    cherryPickedCommitBgColor: ["#45475a"]
+    markedBaseCommitFgColor: ["#89dceb"]
+    markedBaseCommitBgColor: ["#f9e2af"]
+    unstagedChangesColor: ["#f38ba8"]
+    defaultFgColor: ["#c4cce9"]
