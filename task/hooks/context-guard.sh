@@ -12,17 +12,26 @@ cwd=$(jq -r '.cwd // empty' <<<"$input" 2>/dev/null)
 limit=${TASK_CTX_LIMIT:-150000}
 step=${TASK_CTX_STEP:-50000}
 
-# context of the last API call = input + cache read + cache write tokens
-ctx=$(tail -n 1000 "$transcript" 2>/dev/null | jq -r 'select(.message.usage? != null) | .message.usage |
-        (.input_tokens // 0) + (.cache_read_input_tokens // 0) + (.cache_creation_input_tokens // 0)' 2>/dev/null | tail -1)
+# context of the last API call = input + cache read + cache write tokens. Only calls after the last
+# compaction count: right after /compact the newest usage in the file is still the pre-compaction one.
+ctx=$(tail -n 1000 "$transcript" 2>/dev/null | jq -r '
+        if (.subtype? == "compact_boundary" or .isCompactSummary? == true) then "reset"
+        elif (.message.usage? != null and (.isSidechain? != true)) then .message.usage |
+          (.input_tokens // 0) + (.cache_read_input_tokens // 0) + (.cache_creation_input_tokens // 0)
+        else empty end' 2>/dev/null | awk '$0 == "reset" {v = ""; next} {v = $0} END {print v}')
 [[ $ctx =~ ^[0-9]+$ ]] || exit 0
-((ctx >= limit)) || exit 0
 
 state_dir="${XDG_CACHE_HOME:-$HOME/.cache}/claude-context-guard"
 mkdir -p "$state_dir" 2>/dev/null || exit 0
 find "$state_dir" -type f -mtime +7 -delete 2>/dev/null
 last=$(cat "$state_dir/$session" 2>/dev/null || echo 0)
 [[ $last =~ ^[0-9]+$ ]] || last=0
+# the context shrank (/compact or /clear in the same session): start counting again
+if ((ctx < last)); then
+    last=0
+    rm -f "$state_dir/$session"
+fi
+((ctx >= limit)) || exit 0
 ((ctx >= last + step)) || exit 0
 echo "$ctx" >"$state_dir/$session"
 
