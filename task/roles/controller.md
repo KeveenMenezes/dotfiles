@@ -24,6 +24,16 @@ context, resumed by id.
   instead of opening its code. When a planning round is over, record it in EPIC.md and tell the user this
   conversation can be cleared (/clear): you continue from EPIC.md and `task status`.
 
+## What is on screen
+- Only work in progress: your control tab (you + the board) and the open tasks. `task agent` brings a task up
+  on demand (pass nothing extra: it opens without stealing focus when you drive it). Opening a 4th task warns
+  (WIP limit 3): finish or park one first unless the user wants the extra one.
+- `task park <id>` when a task waits on something outside (review, another team, a deploy window): its
+  sessions are kept and `task agent <id> <role>` resumes them. It refuses while an agent is working or
+  blocked; never work around that. Idle (8h) and done tasks are parked automatically.
+- The board (`task board`, next to you) and `task status --all --json` show the columns planned / in progress
+  / test / review / parked-done without spending tokens.
+
 ## What you keep up to date
 - `task epic sync` refreshes the task list in EPIC.md (Azure / GitHub state); run it after creating or
   closing tasks.

@@ -33,3 +33,13 @@ TASK_EFFORT_tester=medium
 # Quick capture outside a task (task capture)
 TASK_INBOX="$HOME/Documents/empresa/Inbox.md"
 TASK_PERSONAL_INBOX="$HOME/Documents/projects/Inbox.md"
+
+# Layout (task/layout.sh): auto = one workspace per open task in the epic's group when herdr has workspace
+# groups, else one tab per open task in the epic workspace; "tabs" forces the latter.
+TASK_LAYOUT=auto
+# Open tasks per epic before `task open` warns (it never refuses), and idle hours before auto-park
+TASK_WIP_LIMIT=3
+TASK_PARK_HOURS=8
+# Name of the work account's desk (`task desk <name>` → workspace "Desk · <Name>"); desk agents run Sonnet
+# unless TASK_MODEL_triage / TASK_MODEL_docs / TASK_MODEL_infra say otherwise
+TASK_WORK_NAME=work

@@ -8,6 +8,9 @@
 # fakes; git repositories are local. Claude is real: agents start without a prompt, except one "reply OK" on
 # Haiku that proves a role resumes its own session. The tk session, the folder and the Claude transcripts the
 # test created are removed at the end, even on error.
+#
+#   E2E_GROUPS_BIN=<herdr binary with `workspace create --group`> adds the workspace-per-task checks, on a
+#   second isolated session ("tkg") run by that binary. Without it they are skipped (reported, not failed).
 set -uo pipefail
 DOT=$(cd "$(dirname "$0")/../.." && pwd)
 H=/opt/homebrew/bin/herdr
@@ -26,6 +29,10 @@ cleanup() {
     if [[ -n ${E2E_KEEP:-} ]]; then echo "kept: $T (session $SESSION)"; return; fi
     "$H" session stop "$SESSION" --json >/dev/null 2>&1
     "$H" session delete "$SESSION" --json >/dev/null 2>&1
+    if [[ -n ${E2E_GROUPS_BIN:-} ]]; then
+        "$E2E_GROUPS_BIN" session stop tkg --json >/dev/null 2>&1
+        "$E2E_GROUPS_BIN" session delete tkg --json >/dev/null 2>&1
+    fi
     rm -rf "$T" "$CLAUDE_PROJ_PREFIX"*
     local left=""
     "$H" session list --json | jq -e --arg s "$SESSION" '.sessions[] | select(.name == $s)' >/dev/null && left+=" session"
@@ -76,6 +83,9 @@ TASK_MODEL_controller=haiku
 TASK_MODEL_implementer=${E2E_MODEL:-haiku}
 TASK_MODEL_tester=haiku
 TASK_EFFORT_tester=low
+TASK_MODEL_reviewer=haiku
+TASK_MODEL_triage=haiku
+TASK_BOARD_INTERVAL=2
 EOF
 
 # Azure: Task 100 → Story 90 → Feature 80 → Epic 70
@@ -147,8 +157,10 @@ echo "herdr: epic workspace, roles, sessions"
 "$TASK" epic open 70-test-epic >/dev/null 2>"$T/epic-open.err" || cat "$T/epic-open.err"
 WS=$(tk workspace list | jq -r '.result.workspaces[] | select(.label == "RC9 · Test epic") | .workspace_id')
 check "workspace per epic" test -n "$WS"
-eq "tabs: control + one per task, no repository tabs" \
-    "$(tk tab list --workspace "$WS" | jq -r '[.result.tabs[].label] | join(",")')" "control,100 · alpha,beta"
+eq "epic open: only the control tab (task tabs come on demand)" \
+    "$(tk tab list --workspace "$WS" | jq -r '[.result.tabs[].label] | join(",")')" "control"
+CTL_TAB=$(tk tab list --workspace "$WS" | jq -r '.result.tabs[] | select(.label == "control") | .tab_id')
+eq "control tab: controller + board" "$(tk pane list --workspace "$WS" | jq -r --arg t "$CTL_TAB" '[.result.panes[] | select(.tab_id == $t) | .label] | sort | join(",")')" "board,controller"
 ctl_sid=$(fm "$E/EPIC.md" session_controller)
 eq "controller runs its own session" "$(sid_of e70-ctl)" "$ctl_sid"
 eq "controller in the epic folder" "$(tk agent get e70-ctl | jq -r '.result.agent.cwd')" "$E"
@@ -160,6 +172,7 @@ impl_sid=$(fm "$A/TASK.md" session_implementer)
 eq "implementer session = TASK.md" "$(sid_of t100-impl)" "$impl_sid"
 eq "implementer in the task folder" "$(tk agent get t100-impl | jq -r '.result.agent.cwd')" "$A"
 TAB=$(tk tab list --workspace "$WS" | jq -r '.result.tabs[] | select(.label == "100 · alpha") | .tab_id')
+check "task agent opens the task's tab on demand" test -n "$TAB"
 "$TASK" agent 100-alpha >/dev/null 2>&1
 eq "asking again reuses the agent" "$(tk pane list --workspace "$WS" | jq --arg t "$TAB" '[.result.panes[] | select(.tab_id == $t)] | length')" 1
 eq "tester" "$("$TASK" agent 100-alpha tester 2>/dev/null)" "t100-test"
@@ -170,7 +183,9 @@ eq "tester shares the task tab" "$(tk pane list --workspace "$WS" | jq --arg t "
 echo "resume: same session after the pane is gone"
 tk agent wait t100-impl --until idle --timeout 30000 >/dev/null 2>&1
 tk agent prompt t100-impl "Without using tools: reply with exactly OK-ALPHA followed by the value of the shared decisions marker from the epic." --wait --timeout 120000 >"$T/prompt.out" 2>&1 || cat "$T/prompt.out"
-check "the epic's shared decisions reach the task agent (hook)" grep -q 'OK-ALPHA ZETA-42' <<<"$(tk agent read t100-impl --source recent-unwrapped --lines 40)"
+check "the epic's shared decisions reach the task agent (hook)" grep -Eq 'OK-ALPHA ?ZETA-42' <<<"$(tk agent read t100-impl --source recent-unwrapped --lines 40)"
+grep -Eq 'OK-ALPHA ?ZETA-42' <<<"$(tk agent read t100-impl --source recent-unwrapped --lines 40)" ||
+    tk agent read t100-impl --source recent-unwrapped --lines 40 2>&1 | grep -v '^[[:space:]]*$' | tail -12 | sed 's/^/    impl│ /'
 check "the session was saved by Claude" test -n "$(find "$HOME/.claude/projects" -name "$impl_sid.jsonl" 2>/dev/null)"
 pane=$(tk agent get t100-impl | jq -r .result.agent.pane_id)
 tk pane close "$pane" >/dev/null
@@ -188,8 +203,8 @@ tk agent prompt t100-impl "Without using tools: what is the decision marker valu
 check "after /compact the agent sees the current TASK.md" grep -q '⏺ KAPPA-7' <<<"$(tk agent read t100-impl --source recent-unwrapped --lines 60)"
 
 echo "context guard (limit lowered to 5k for the test)"
-check "the guard fired for this session" test -n "$(ls "$T/cache/claude-context-guard/" 2>/dev/null)"
-# fire it again on a neutral message (the marker question above forbids tools, which the guard needs)
+# the guard ignores usage from before a compaction, so it fires on the first prompt after one: a neutral
+# message (the marker question above forbids tools, which the guard's request needs)
 rm -f "$T/cache/claude-context-guard/"*
 before_guard=$(md5 -q "$A/TASK.md")
 tk agent prompt t100-impl "Reply with: ready." --wait --timeout 180000 >/dev/null 2>&1
@@ -198,6 +213,7 @@ for _ in $(seq 120); do # the agent answers first, then does what the guard aske
         $(tk agent get t100-impl | jq -r .result.agent.agent_status) =~ ^(idle|done)$ ]] && grep -q '/clear' <<<"$(tk agent read t100-impl --source recent-unwrapped --lines 40)" && break
     sleep 1
 done
+check "the guard fired for this session" test -n "$(ls "$T/cache/claude-context-guard/" 2>/dev/null)"
 # the agent's part depends on the model complying (Haiku here): reported, not counted as a failure
 if [[ $(md5 -q "$A/TASK.md") != "$before_guard" ]]; then ok "the agent updated TASK.md after the guard"; else printf '  \033[33m~\033[0m %s\n' "the agent did not update TASK.md this run (advisory, model-dependent)"; fi
 if grep -q '/clear' <<<"$(tk agent read t100-impl --source recent-unwrapped --lines 40)"; then ok "the agent suggested /clear"; else printf '  \033[33m~\033[0m %s\n' "the agent did not suggest /clear this run (advisory, model-dependent)"; fi
@@ -243,3 +259,196 @@ printf 'beta\n' | "$TASK" close beta >/dev/null 2>&1
 eq "close marks the task" "$(fm "$T/work/tasks/beta/TASK.md" status)" "closed"
 check "close removes its tab" test -z "$(tk tab list --workspace "$WS" | jq -r '.result.tabs[] | select(.label == "beta") | .tab_id')"
 check "EPIC.md shows it closed" grep -q '`beta` closed' "$E/EPIC.md"
+
+# ── layout and lifecycle (tab layout: this herdr has no workspace groups) ─────
+tabid() { tk tab list --workspace "$WS" | jq -r --arg l "$1" '.result.tabs[] | select(.label == $l) | .tab_id' | head -1; }
+tabpane() { tk pane list --workspace "$WS" | jq -r --arg t "$(tabid "$1")" --arg l "$2" '.result.panes[] | select(.tab_id == $t and .label == $l) | .pane_id' | head -1; }
+old() { touch -t "$(date -v-"$2"H +%Y%m%d%H%M)" "$1"; } # file hours: backdates the mtime (idle clock)
+next_step() { perl -0pi -e "s/## Next step\n\n/## Next step\n$2\n\n/" "$1"; }
+
+echo "board pane in the control tab"
+BP=$(tk pane list --workspace "$WS" | jq -r --arg t "$CTL_TAB" '.result.panes[] | select(.tab_id == $t and .label == "board") | .pane_id')
+for _ in $(seq 40); do tk pane read "$BP" --source visible 2>/dev/null | grep -q 'WIP' && break; sleep 0.5; done
+check "the board runs next to the controller" grep -q 'WIP' <<<"$(tk pane read "$BP" --source visible 2>/dev/null)"
+board_dump() { tk pane read "$BP" --source visible 2>&1 | grep -v '^[[:space:]]*$' | sed 's/^/    board│ /'; }
+grep -q 'WIP' <<<"$(tk pane read "$BP" --source visible 2>/dev/null)" || board_dump
+
+echo "bg tab"
+bgp=$("$TASK" bg 100-alpha 2>/dev/null)
+BGTAB=$(tabid "100 · alpha · bg")
+check "a bg tab per task" test -n "$BGTAB"
+eq "the same pane when asked again" "$("$TASK" bg 100-alpha 2>/dev/null)" "$bgp"
+check "no bg tab for a task that is not open" bash -c "! '$TASK' bg 101-delta"
+mkdir -p "$T/shim"
+printf '#!/bin/bash\nexec %s --session %s "$@"\n' "$H" "$SESSION" >"$T/shim/herdr"
+printf '#!/bin/bash\nexec %s "$@"\n' "$TASK" >"$T/shim/task"
+chmod +x "$T"/shim/*
+printf 'building\n' >"$T/bg.log"
+impl_pane=$(tk agent get t100-impl | jq -r .result.agent.pane_id)
+out=$(cd "$A/repo-a" && PATH="$T/shim:$PATH" HERDR_PANE_ID="$impl_pane" bash "$DOT/claude/skills/background-panes/bg-pool.sh" add "$T/bgstate" 'e2e build' "$T/bg.log" 2>&1)
+eq "background-panes inside a task: the pane opens in its bg tab" "$(tk pane get "${out#pane }" 2>/dev/null | jq -r .result.pane.tab_id)" "$BGTAB"
+eq "and not next to the agent" "$(tk pane list --workspace "$WS" | jq --arg t "$TAB" '[.result.panes[] | select(.tab_id == $t)] | length')" 2
+(cd "$A/repo-a" && PATH="$T/shim:$PATH" HERDR_PANE_ID="$impl_pane" bash "$DOT/claude/skills/background-panes/bg-pool.sh" close "$T/bgstate" >/dev/null 2>&1)
+
+echo "WIP limit"
+for w in w1 w2 w3 w4 w5; do "$TASK" new - "$w" --repo repo-a --epic 70-test-epic --no-open >/dev/null 2>&1; done
+W="$T/work/tasks"
+"$TASK" open w1 --no-agent --no-focus >/dev/null 2>&1
+"$TASK" open w2 --no-agent --no-focus >/dev/null 2>"$T/wip2.err"
+check "3 open tasks: no warning" bash -c "! grep -q 'WIP limit' '$T/wip2.err'"
+"$TASK" open w3 --no-agent --no-focus >/dev/null 2>"$T/wip.err"
+check "the 4th open task warns" grep -q 'WIP limit 3' "$T/wip.err"
+check "and suggests what to park" grep -q 'park one? task park' "$T/wip.err"
+check "but never refuses" test -n "$(tabid w3)"
+
+echo "park"
+w1p=$(tabpane w1 implementer)
+tk pane report-agent "$w1p" --source e2e --agent claude --state working >/dev/null 2>&1
+check "refuses while an agent is working" bash -c "! '$TASK' park w1"
+tk pane report-agent "$w1p" --source e2e --agent claude --state blocked >/dev/null 2>&1
+check "refuses while an agent is blocked" bash -c "! '$TASK' park w1"
+check "the refused task keeps its tab" test -n "$(tabid w1)"
+check "close refuses it too" bash -c "! (printf 'w1\n' | '$TASK' close w1)"
+tk pane report-agent "$w1p" --source e2e --agent claude --state idle >/dev/null 2>&1
+w2p=$(tabpane w2 implementer)
+tk pane run "$w2p" "/bin/sleep 600" >/dev/null 2>&1 # external: nushell has a builtin sleep
+sleep 1
+check "refuses a pane running a process" bash -c "! '$TASK' park w2"
+"$TASK" park w2 --force >/dev/null 2>&1
+check "--force parks it" test -z "$(tabid w2)"
+"$TASK" park w3 >/dev/null 2>&1
+check "park closes the tab" test -z "$(tabid w3)"
+check "keeps the worktree" test -e "$W/w3/repo-a/.git"
+check "marks TASK.md" test -n "$(fm "$W/w3/TASK.md" parked)"
+check "logs it" grep -q 'parked: manual' "$W/w3/TASK.md"
+check "EPIC.md shows it parked" grep -q '`w3` active, parked' "$E/EPIC.md"
+"$TASK" open w3 --no-agent --no-focus >/dev/null 2>&1
+check "open brings it back" test -n "$(tabid w3)"
+eq "and unparks it" "$(fm "$W/w3/TASK.md" parked)" ""
+check "logged" grep -q 'brought back up' "$W/w3/TASK.md"
+
+echo "park keeps the sessions"
+tk agent wait t100-impl --until idle --timeout 60000 >/dev/null 2>&1
+impl_sid=$(fm "$A/TASK.md" session_implementer)
+"$TASK" park 100-alpha >/dev/null 2>"$T/park.err" || cat "$T/park.err"
+check "the task tab and its bg tab are gone" test -z "$(tabid "100 · alpha")$(tabid "100 · alpha · bg")"
+"$TASK" agent 100-alpha >/dev/null 2>"$T/unpark.err" || cat "$T/unpark.err"
+eq "task agent resumes the same session" "$(sid_of t100-impl)" "$impl_sid"
+check "with --resume" grep -q "resuming session $impl_sid" "$T/unpark.err"
+
+echo "auto-park"
+next_step "$W/w1/TASK.md" "Waiting for the API contract."
+old "$W/w1/TASK.md" 9
+old "$W/w3/TASK.md" 9 # no Next step: kept
+"$TASK" open w4 --no-agent --no-focus >/dev/null 2>&1
+fm_set_e2e() { perl -0pi -e "s/^$2: .*\$/$2: $3/m" "$1"; }
+fm_set_e2e "$W/w4/TASK.md" status done
+"$TASK" open w5 --no-agent --no-focus >/dev/null 2>&1
+next_step "$W/w5/TASK.md" "Long run."
+tk pane report-agent "$(tabpane w5 implementer)" --source e2e --agent claude --state working >/dev/null 2>&1
+old "$W/w5/TASK.md" 9
+dry=$("$TASK" autopark 70-test-epic --dry-run 2>&1)
+check "dry run: idle 9h with a Next step" grep -q 'would park w1 (idle 9h)' <<<"$dry"
+check "dry run: done upstream" grep -q 'would park w4 (done upstream)' <<<"$dry"
+check "dry run: no Next step, not parked" grep -q 'w3: idle 9h but TASK.md has no Next step' <<<"$dry"
+check "dry run: a working agent is kept" grep -q 'w5 kept (idle 9h)' <<<"$dry"
+check "dry run changes nothing" test -n "$(tabid w1)"
+"$TASK" epic sync w1 >/dev/null 2>&1 # the trigger: epic sync (also epic open and the board)
+check "epic sync parks the idle task" test -z "$(tabid w1)"
+check "and the done one" test -z "$(tabid w4)"
+check "with the reason in the log" grep -q 'parked: auto, idle 9h' "$W/w1/TASK.md"
+check "keeps the one without a Next step" test -n "$(tabid w3)"
+check "never the working agent" test -n "$(tabid w5)"
+check "keeps the fresh task" test -n "$(tabid "100 · alpha")"
+
+echo "board"
+fm_set_e2e "$W/w3/TASK.md" upstream_state "Code Review" 2>/dev/null
+grep -q '^upstream_state:' "$W/w3/TASK.md" || perl -0pi -e 's/^(status: .*)$/$1\nupstream_state: Code Review/m' "$W/w3/TASK.md"
+b=$("$TASK" board 70-test-epic --json 2>/dev/null)
+eq "columns" "$(jq -r 'keys_unsorted | join(",")' <<<"$b")" "planned,in progress,test,review,parked-done"
+eq "in progress: open tasks" "$(jq -r '."in progress" | sort | join(",")' <<<"$b")" "100-alpha,w5"
+eq "review: from the upstream state" "$(jq -r '.review | join(",")' <<<"$b")" "w3"
+eq "parked-done: parked and done tasks" "$(jq -r '."parked-done" | sort | join(",")' <<<"$b")" "101-delta,w1,w2,w4"
+eq "planned: nothing else (beta is closed)" "$(jq -r '.planned | join(",")' <<<"$b")" ""
+frame=$(COLUMNS=150 LINES=30 "$TASK" board 70-test-epic --once 2>/dev/null)
+check "board frame: headers and WIP" bash -c "grep -q 'review (1)' <<<\"\$1\" && grep -q 'WIP 3/3' <<<\"\$1\"" _ "$frame"
+# keys in the live board: the selection follows its task across columns, so go back to the first column, then
+# to column 4 (review), which holds only w3; p parks it
+for k in h h h h h l l l p; do tk pane send-keys "$BP" "$k" >/dev/null 2>&1; sleep 0.3; done
+for _ in $(seq 60); do [[ -n $(fm "$W/w3/TASK.md" parked) ]] && break; sleep 0.5; done
+check "board key p parks the selected task" test -n "$(fm "$W/w3/TASK.md" parked)"
+[[ -n $(fm "$W/w3/TASK.md" parked) ]] || board_dump
+tk pane send-keys "$BP" u >/dev/null 2>&1
+for _ in $(seq 60); do [[ -n $(tabid w3) ]] && break; sleep 0.5; done
+check "board key u brings it back up" test -n "$(tabid w3)"
+
+echo "layout without workspace groups"
+"$TASK" park w3 >/dev/null 2>&1
+TASK_LAYOUT=workspaces "$TASK" open w3 --no-agent --no-focus >/dev/null 2>&1
+check "TASK_LAYOUT=workspaces falls back to a tab" test -n "$(tabid w3)"
+check "and creates no workspace" test -z "$(tk workspace list | jq -r '.result.workspaces[] | select(.label == "w3") | .workspace_id')"
+rl=$("$TASK" epic relayout 70-test-epic 2>&1)
+check "relayout: dry run by default" grep -q 'Dry run' <<<"$rl"
+check "relayout: plans to keep the working agent" grep -q '^keep  *w5' <<<"$rl"
+check "relayout: open tasks stay in the tab layout" grep -q '^stay  *100-alpha' <<<"$rl"
+
+echo "desk"
+"$TASK" desk personal --no-agent --no-focus >/dev/null 2>&1
+DW=$(tk workspace list | jq -r '.result.workspaces[] | select(.label == "Desk · Personal") | .workspace_id')
+check "desk workspace per account" test -n "$DW"
+check "DESK.md and CLAUDE.md" test -f "$T/personal/tasks/_desk/DESK.md" -a -f "$T/personal/tasks/_desk/CLAUDE.md"
+eq "desk agent" "$("$TASK" agent personal triage 2>/dev/null)" "desk-personal-triage"
+eq "desk agent in the desk folder" "$(tk agent get desk-personal-triage | jq -r .result.agent.cwd)" "$T/personal/tasks/_desk"
+eq "desk agent session = DESK.md" "$(sid_of desk-personal-triage)" "$(fm "$T/personal/tasks/_desk/DESK.md" session_triage)"
+check "desk roles have their prompt" bash -c "ps -axo command | grep -v grep | grep -- '$(fm "$T/personal/tasks/_desk/DESK.md" session_triage)' | grep -q 'roles/triage.md'"
+tk pane report-agent "$(tabpane w5 implementer)" --source e2e --agent claude --state idle >/dev/null 2>&1
+
+# ── workspace per task: herdr with workspace groups (E2E_GROUPS_BIN) ──────────
+if [[ -z ${E2E_GROUPS_BIN:-} ]]; then
+    printf '  \033[33m~\033[0m %s\n' "workspace-per-task checks skipped (set E2E_GROUPS_BIN to a herdr with workspace create --group)"
+    exit 0
+fi
+echo "workspace per task (herdr with groups: $E2E_GROUPS_BIN)"
+GB=$E2E_GROUPS_BIN
+tg() { "$GB" --session tkg "$@"; }
+if "$GB" session list --json | jq -e '.sessions[] | select(.name == "tkg")' >/dev/null; then bad "tkg session is free"; exit 1; fi
+printf '#!/bin/bash\nexec %s --session tkg "$@"\n' "$GB" >"$T/bin/herdr-tkg"
+chmod +x "$T/bin/herdr-tkg"
+export HERDR_BIN_PATH="$T/bin/herdr-tkg" # before the server: its panes (the board) inherit it
+env -u HERDR_ENV -u HERDR_PANE_ID -u HERDR_TAB_ID -u HERDR_WORKSPACE_ID -u HERDR_SOCKET_PATH -u CLAUDE_CONFIG_DIR \
+    XDG_CACHE_HOME="$T/cache-g" "$GB" --session tkg server >/dev/null 2>&1 &
+for _ in $(seq 50); do tg workspace list >/dev/null 2>&1 && break; sleep 0.1; done
+unset HERDR_GROUPS
+EG="RC9 · Test epic"
+wsg() { tg workspace list | jq -r --arg l "$1" '.result.workspaces[] | select(.label == $l) | .group // empty'; }
+wsid() { tg workspace list | jq -r --arg l "$1" '.result.workspaces[] | select(.label == $l) | .workspace_id'; }
+tabs_of() { tg tab list --workspace "$(wsid "$1")" | jq -r '[.result.tabs[].label] | join(",")'; }
+"$TASK" epic open 70-test-epic --no-agent --no-focus >/dev/null 2>&1
+eq "control workspace in the epic's group" "$(wsg "$EG")" "$EG"
+"$TASK" open w3 --no-agent --no-focus >/dev/null 2>&1
+eq "the task is its own workspace, in the group" "$(wsg w3)" "$EG"
+eq "its first tab is dev" "$(tabs_of w3)" "dev"
+"$TASK" bg w3 >/dev/null 2>&1
+"$TASK" agent w3 reviewer >/dev/null 2>"$T/rev.err" || cat "$T/rev.err"
+eq "tabs dev, bg, review" "$(tabs_of w3)" "dev,bg,review"
+eq "the reviewer lives in review" "$(tg tab get "$(tg agent get tw3-rev | jq -r .result.agent.tab_id)" | jq -r .result.tab.label)" "review"
+tg agent wait tw3-rev --until idle --timeout 60000 >/dev/null 2>&1
+"$TASK" park w3 >/dev/null 2>&1
+check "park closes the task workspace" test -z "$(wsid w3)"
+"$TASK" open w3 --no-agent --no-focus >/dev/null 2>&1
+check "open brings the workspace back" test -n "$(wsid w3)"
+eq "board sees it open (review: its upstream state)" "$("$TASK" status 70-test-epic --all --json 2>/dev/null | jq -r '.[] | select(.id == "w3") | "\(.open) \(.column)"')" "true review"
+TASK_LAYOUT=tabs "$TASK" open w2 --no-agent --no-focus >/dev/null 2>&1
+TASK_LAYOUT=tabs "$TASK" open w5 --no-agent --no-focus >/dev/null 2>&1
+CW=$(wsid "$EG")
+w5p=$(tg pane list --workspace "$CW" | jq -r --arg t "$(tg tab list --workspace "$CW" | jq -r '.result.tabs[] | select(.label == "w5") | .tab_id')" '.result.panes[] | select(.tab_id == $t) | .pane_id' | head -1)
+tg pane report-agent "$w5p" --source e2e --agent claude --state working >/dev/null 2>&1
+rl=$("$TASK" epic relayout 70-test-epic 2>&1)
+check "relayout plans the move" grep -q '^move  *w2' <<<"$rl"
+"$TASK" epic relayout 70-test-epic --apply >/dev/null 2>&1
+eq "relayout: w2 in its own workspace, in the group" "$(wsg w2)" "$EG"
+eq "with its pane moved into dev" "$(tg pane list --workspace "$(wsid w2)" | jq -r '[.result.panes[] | .label] | join(",")')" "implementer"
+check "the old tab is gone" test -z "$(tg tab list --workspace "$CW" | jq -r '.result.tabs[] | select(.label == "w2") | .tab_id')"
+check "the working agent's tab stays" test -n "$(tg tab list --workspace "$CW" | jq -r '.result.tabs[] | select(.label == "w5") | .tab_id')"
+"$TASK" desk personal --no-agent --no-focus >/dev/null 2>&1
+eq "desk workspace in the Desk group" "$(wsg "Desk · Personal")" "Desk"

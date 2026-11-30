@@ -17,8 +17,10 @@ ws_find() { # label -> workspace_id
     hj workspace list | jq -r --arg l "$1" '.result.workspaces[] | select(.label == $l) | .workspace_id' | head -1
 }
 
-ws_create() { # cwd label -> "ws tab pane"
-    hj workspace create --cwd "$1" --label "$2" --no-focus |
+ws_create() { # cwd label [group] -> "ws tab pane" (group: only on a herdr with workspace groups)
+    local args=(workspace create --cwd "$1" --label "$2" --no-focus)
+    [[ -n ${3:-} ]] && args+=(--group "$3")
+    hj "${args[@]}" |
         jq -r '.result | "\(.workspace.workspace_id) \(.tab.tab_id) \(.root_pane.pane_id)"'
 }
 

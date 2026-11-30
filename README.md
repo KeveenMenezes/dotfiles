@@ -29,7 +29,7 @@ This repository contains configuration files and scripts for customizing your de
 
 - **claude/skills/** — Claude Code skills linked into `~/.claude/skills`: `background-panes` (live panes for background jobs) and `multi-agent-panes` (one monitor pane per subagent). The official `herdr` skill is generated from the installed binary, not versioned.
 
-- **bin/task** + **task/** — work organized as Epic → Task → role agents (see [Tasks](#tasks)). `task/lib.sh` holds the herdr/git helpers, `task/epic.sh` epics, spaces and role agents, `task/roles/` the role prompts, `task/templates/` TASK.md / EPIC.md / CLAUDE.md, `task/hooks/session-start.sh` the hook that brings EPIC.md (and TASK.md after a compaction) into the agents, `task/stats.py` the token report, `task/tests/e2e.sh` the end-to-end test, `task/config.sh.example` the template for `~/.config/task/config.sh`.
+- **bin/task** + **task/** — work organized as Epic → Task → role agents (see [Tasks](#tasks)). `task/lib.sh` holds the herdr/git helpers, `task/epic.sh` epics, spaces and role agents, `task/layout.sh` where tasks live in herdr (park, auto-park, WIP, bg tab, desks, relayout), `task/board.sh` the live board, `task/roles/` the role prompts, `task/templates/` TASK.md / EPIC.md / CLAUDE.md, `task/hooks/session-start.sh` the hook that brings EPIC.md (and TASK.md after a compaction) into the agents, `task/stats.py` the token report, `task/tests/e2e.sh` the end-to-end test, `task/config.sh.example` the template for `~/.config/task/config.sh`.
 
 - **bin/pr-view** — PR panel for the terminal (fzf + delta): header with state, review, CI and size; Description, Checks, Comments and one entry per file with its diff in the preview; actions to open the task, review with Claude or open the browser. Used by Ctrl+click, `prefix ctrl+r` and gh-dash `V`.
 
@@ -156,7 +156,11 @@ below, `prefix` = `ctrl+b`.
 | `ctrl+a T` | **tasks** |
 | `ctrl+a T t` | task picker, grouped by epic (ctrl-n new) (`^b ^t`) |
 | `ctrl+a T o` | status board: tasks, roles, next step, PRs |
-| `ctrl+a T E` | epics: open one (workspace + controller) |
+| `ctrl+a T b` | board of this epic (o open · p park) |
+| `ctrl+a T P` | park this task (closes it on screen, keeps sessions) |
+| `ctrl+a T A` | auto-park: done or idle >= 8h (dry run, then confirm) |
+| `ctrl+a T D` | desk of this account (triage, docs, infra) |
+| `ctrl+a T E` | epics: open one (control + controller + board) |
 | `ctrl+a T s` | sync epics (Azure / GitHub) and EPIC.md task lists |
 | `ctrl+a T p` | role agent for this task (tester, reviewer…) |
 | `ctrl+a T C` | the epic's controller |
@@ -166,7 +170,7 @@ below, `prefix` = `ctrl+b`.
 | `ctrl+a T a` | add a repository to the task |
 | `ctrl+a T i` | new task from an issue |
 | `ctrl+a T r` | review a PR (task's reviewer agent) |
-| `ctrl+a T x` | close the task (checks, removes worktrees and tab) |
+| `ctrl+a T x` | close the task (checks, removes worktrees and its tab/workspace) |
 | `ctrl+a p` | **panes** |
 | `ctrl+a p v` | split right |
 | `ctrl+a p s` | split down |
@@ -256,7 +260,7 @@ AeroSpace keeps only `alt-h/j/k/l` (window focus); its workspaces, modes and inf
 | `prefix w` / `prefix g` | Workspace picker / goto |
 | `prefix shift+n` | New workspace |
 | `prefix a` / `prefix shift+a` | Next / previous agent (sidebar is sorted by attention: blocked first) |
-| `alt+1..9` | Switch to herdr workspace N (= epic N) |
+| `alt+1..9` | Switch to herdr workspace N (epic control, open task or desk, in sidebar order) |
 | `prefix shift+g` / `prefix ctrl+o` / `prefix ctrl+x` | New / open / remove git worktree (as a workspace) |
 | `prefix o` | Jump to the agent from the last notification |
 | `prefix b` | Toggle sidebar |
@@ -349,9 +353,36 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
 - **Spaces:** work (`TASK_ROOT`, Azure, `feature/`) and personal (`TASK_PERSONAL_ROOT` under
   `~/Documents/projects`, GitHub, `feat/`). The folders' `.envrc` pick the gh and Claude accounts, so agents
   only need the right working folder.
-- **herdr:** one workspace per epic, `<SHORT> · <title>`: a `control` tab with the **controller** agent
-  (plans, hands out, follows up; doesn't edit code) and one tab per task with its **role agents**:
-  implementer (left), tester (right, on demand), reviewer (on demand). No repository tabs: open one when needed.
+- **herdr: only work in progress is on screen.** `task epic open` opens the epic's `control` tab: the
+  **controller** agent (plans, hands out, follows up; doesn't edit code) and the **board** next to it. A task
+  comes on screen when `task open` / `task agent` needs it (the controller creates it with `--no-focus`), with
+  its **role agents**: implementer, tester (on demand), reviewer (on demand, read-only, fresh session).
+  - **With herdr workspace groups** (`workspace create --group`, the local fork): the epic is a sidebar group
+    named after its control workspace `<SHORT> · <title>`; each open task is its own workspace in that group with
+    the tabs `dev` (implementer | tester), `review` (reviewer) and `bg` (background-task panes).
+  - **Without them** (feature-detected; `TASK_LAYOUT=tabs` forces it): one workspace per epic with the
+    `control` tab, a tab per open task and its `<label> · bg` tab.
+- **Park:** `task park <id>` closes what the task has on screen and keeps the worktrees, TASK.md (`parked:` in
+  the front matter + a Log line) and the role sessions; the next `task open` / `task agent` brings it back with
+  the same conversations (resumed by id). It refuses while an agent is working or blocked, and while a pane runs
+  something other than a shell (`--force` closes those).
+- **Auto-park:** tasks done upstream, or idle for 8 hours (`TASK_PARK_HOURS`; idle = newest of TASK.md and the
+  role transcripts) that have a TASK.md Next step, are parked by `task autopark`, which runs from
+  `task epic open`, `task epic sync` and every 15 minutes inside the running board. No daemon. A working or
+  blocked agent is never parked.
+- **WIP limit:** opening a 4th task in an epic (`TASK_WIP_LIMIT`, 3) warns and suggests the idlest task to park;
+  it never refuses.
+- **Board:** `task board [epic]` — columns planned / in progress / test / review / parked-done, from TASK.md,
+  the upstream state and the live roles (`task status --all --json`, no tokens). Keys: `h/l j/k` move, `enter`
+  brings the task up, `u` brings it up without focus, `p` parks it, `a` auto-park now, `q` quit.
+- **Background panes:** the `background-panes` skill, inside a task, puts its monitors in the task's `bg` tab
+  (`task bg` prints its first pane) instead of next to the agent.
+- **Desks:** `task desk [personal|<TASK_WORK_NAME>]` opens one workspace per account (`Desk · <name>`, in a
+  `Desk` group when herdr has groups) with standing **triage**, **docs** and **infra** agents (Sonnet unless
+  `TASK_MODEL_<role>` says otherwise), whose memory is `$TASK_ROOT/_desk/DESK.md`.
+- **Moving an existing epic:** `task epic relayout <epic>` prints the plan (park / move / keep / stay) and
+  `--apply` runs it: idle and done tasks are parked, open ones move into their own workspace with
+  `herdr pane move` (the agents keep running), and a task with a working or blocked agent is left as it is.
 - **Sessions that stay:** every agent has one Claude session for good. The first start uses
   `--session-id <uuid>` (stored in TASK.md / EPIC.md), later ones `--resume <uuid>`, always in the task (or
   epic) folder, with `--append-system-prompt-file task/roles/<role>.md`. Closing a pane or the tab loses
@@ -367,7 +398,7 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   TASK.md up to date and suggest `/clear`. After a `/clear`, `task agent` adopts the new session and keeps the
   old ids in `previous_<role>`, so `task stats` still counts them for the role.
 - **Finished upstream:** `task epic sync` marks a task `done` when its work item / issue is closed; done tasks
-  get no tab or agents (`task close` still removes their worktrees).
+  are parked (`task close` still removes their worktrees).
 - **Cheap lookups:** `claude/agents/lookup.md` (Haiku, read-only) answers Kibana / Azure / PR questions with
   a short summary, so large raw outputs stay out of the main context.
 - **EPIC.md in every task agent:** a CLAUDE.md import from outside the folder makes Claude ask about external
@@ -377,24 +408,31 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
 | Command | What it does |
 | --- | --- |
 | `task new <ticket\|-> "<title>" --repo R [--repo R2] [--epic E\|gh:owner/repo#n] [--personal] [--base B] [--variant V]` | Folder, worktrees + branches, `.env*` copied, `TASK.md`; links the epic (Azure parents, or a new sub-issue) and opens the task tab |
-| `task open <id>` / `task list [--all] [--json]` | Task tab in its epic workspace + implementer / tasks with epic and live role states |
+| `task open <id> [--no-agent] [--no-focus]` / `task list [--all] [--json]` | Brings the task up (tab or workspace) + implementer, unparking it / tasks with epic, on screen (●), parked (◌) and live role states |
+| `task park <id> [--force]` / `task autopark [epic…] [--dry-run]` | Parks a task (off screen, sessions kept) / parks those done upstream or idle >= 8h with a Next step |
+| `task board [epic] [--json\|--once]` | Live board of the epic (runs in the control tab) |
+| `task bg [id]` | First pane of the task's `bg` tab (created on demand) |
+| `task desk [personal\|<work name>] [--no-agent]` | The account desk with its triage / docs / infra agents |
+| `task epic relayout <epic> [--apply]` | Moves an existing epic to the current layout; dry run by default |
 | `task agent <id> [implementer\|tester\|reviewer] [--focus]` / `task agent <epic> controller` | Starts or finds a role agent (same session every time) and prints its herdr name |
-| `task epic list\|open <epic>\|pick` | Epics / epic workspace with its tabs and the controller |
+| `task epic list\|open <epic> [--no-board]\|pick` | Epics / the epic's control: controller + board (task tabs come on demand) |
 | `task epic sync [--all\|ids]` | Links tasks to their epics (Azure / GitHub), refreshes upstream state and the EPIC.md task lists |
 | `task epic new --github owner/repo "title" [--short S]` | Personal epic: issue labeled `epic` (issues must be enabled on the repository) |
 | `task add-repo <id> <repo> [--variant V \| --branch B]` | One more worktree |
 | `task review <owner/repo> <pr> [--review]` | Task of a PR (ticket from the branch), creating it if needed; `--review` hands `/code-review` to the task's reviewer |
 | `task new-from-issue <owner/repo> <issue>` | Task from an issue (title via `gh`) |
 | `task capture [text]` | Line in the current task's log, else the Inbox |
-| `task status [epic] [--pr] [--json]` | The board: per epic, active tasks with upstream state, live roles, Next step and, with `--pr`, each worktree's PR / checks / review |
+| `task status [epic] [--pr] [--json] [--all]` | Per epic, active tasks (● on screen, parked) with upstream state, live roles, Next step and, with `--pr`, each worktree's PR / checks / review; `--all` adds done tasks and the board column |
 | `task handoff <id> <pane\|agent>` | Asks an existing conversation to write what it knows about the task into TASK.md (moving old sessions over) |
 | `task stats [--days N] [--json] [--save]` | Token use per session: average/peak context per call, compactions, subagents' share, sessions inside task folders; `--save` keeps the numbers in `_stats/` |
-| `task close <id>` | Refuses with pending changes; shows merge state; asks for the id; removes the worktrees (branches stay) and the task tab; `TASK.md` stays with `status: closed` |
+| `task close <id>` | Refuses with pending changes or a working/blocked agent; shows merge state; asks for the id; removes the worktrees (branches stay) and the task's tab or workspace; `TASK.md` stays with `status: closed` |
 | `task migrate [--apply] [--drop-links]` | One-off: moves loose sibling worktrees into task folders, leaving compatibility links at the old paths |
 
 Test: `task/tests/e2e.sh` (inside herdr) runs everything against an isolated herdr session with fake `az`/`gh`
-and real Claude agents (one Haiku prompt and one `/compact`), and checks sessions, resume, the hook and the
-layout.
+and real Claude agents (one Haiku prompt and one `/compact`), and checks sessions, resume, the hook, the
+layout, park / auto-park / WIP, the board (data and keys), the bg tab with the background-panes skill, desks
+and the relayout plan. `E2E_GROUPS_BIN=<herdr with --group>` adds the workspace-per-task checks on a second
+isolated session (`tkg`); without it they are reported as skipped.
 
 gh-dash keys: `T` open the PR's task, `I` review it with Claude, `V` PR panel, `N` (issue) new task.
 

@@ -76,7 +76,7 @@ session_exists() { # uuid -> 0 if a Claude transcript with that id exists (sessi
     return 1
 }
 
-role_short() { case $1 in implementer) echo impl ;; tester) echo test ;; reviewer) echo rev ;; controller) echo ctl ;; *) return 1 ;; esac; }
+role_short() { case $1 in implementer) echo impl ;; tester) echo test ;; reviewer) echo rev ;; controller) echo ctl ;; triage | docs | infra) echo "$1" ;; *) return 1 ;; esac; }
 
 role_of() { # alias -> role
     case $1 in
@@ -84,7 +84,8 @@ role_of() { # alias -> role
     test | tester) echo tester ;;
     rev | review | reviewer) echo reviewer ;;
     ctl | controller) echo controller ;;
-    *) die "unknown role: $1 (implementer, tester, reviewer)" ;;
+    triage | docs | infra) echo "$1" ;;
+    *) die "unknown role: $1 (implementer, tester, reviewer; controller; desk: triage, docs, infra)" ;;
     esac
 }
 
@@ -187,13 +188,14 @@ refresh_epic_block() { # epic id: rewrites the "Tasks" block of EPIC.md from the
         [[ $st == ativa ]] && st=active
         [[ $st == encerrada ]] && st=closed
         ext=$(fm_get "$t" upstream_state)
+        [[ -n $(fm_get "$t" parked) && $st != closed ]] && st="$st, parked"
         next=$(section_first_line "$t" "Next step" | cut -c1-110)
         printf -- '- `%s` %s%s — %s%s\n' "$id" "$st" "${ext:+ (${ext})}" "$(t_title "$t")" "${next:+ — next: $next}" >>"$list"
     done
     awk -v lf="$list" '
         /<!-- tasks:start -->/ {print; while ((getline l < lf) > 0) print l; skip=1; next}
         /<!-- tasks:end -->/ {skip=0}
-        !skip {print}' "$md" >"$md.tmp" && cat "$md.tmp" >"$md"
+        !skip {print}' "$md" >"$md.tmp" && { cmp -s "$md.tmp" "$md" || cat "$md.tmp" >"$md"; }
     rm -f "$md.tmp" "$list"
 }
 
@@ -323,7 +325,11 @@ epic_workspace() { # epic id -> workspace id (creates it with the "control" tab)
     label=$(epic_label "$e")
     ws=$(ws_find "$label")
     if [[ -z $ws ]]; then
-        read -r ws tab pane < <(ws_create "$(epic_dir "$e")" "$label")
+        if [[ $(layout_mode) == workspaces ]]; then
+            read -r ws tab pane < <(ws_create "$(epic_dir "$e")" "$label" "$label") || true
+        else
+            read -r ws tab pane < <(ws_create "$(epic_dir "$e")" "$label") || true
+        fi
         [[ -n $ws && $ws != null ]] || die "herdr did not create the workspace (is the server running?)"
         hj tab rename "$tab" control >/dev/null
         pane_label "$pane" controller
@@ -332,24 +338,13 @@ epic_workspace() { # epic id -> workspace id (creates it with the "control" tab)
     echo "$ws"
 }
 
-task_tab() { # task id -> "ws tab" (epic workspace + the task's tab, created if missing)
-    local id=$1 md e ws label tab pane
-    md="$(task_dir "$id")/TASK.md"
-    e=$(fm_get "$md" epic)
-    [[ -n $e && -f $(epic_dir "$e")/EPIC.md ]] || { e=$(loose_epic); fm_set "$md" epic "$e"; }
-    ws=$(epic_workspace "$e")
-    label=$(task_label "$id")
-    tab=$(tab_find "$ws" "$label")
-    if [[ -z $tab ]]; then
-        read -r tab pane < <(tab_create "$ws" "$(task_dir "$id")" "$label")
-        pane_label "$pane" implementer
-    fi
-    echo "$ws $tab"
-}
+task_tab() { task_up "$@"; } # task id -> "ws tab" (task/layout.sh: on demand, either layout)
 
 agent_name_for() { # kind(task|epic) id role -> herdr agent name ([a-z][a-z0-9_-]{0,31})
     local key md
-    if [[ $1 == epic ]]; then
+    if [[ $1 == desk ]]; then
+        printf 'desk-%s-%s' "$(slugify "$(desk_name)" | cut -c1-12)" "$3"
+    elif [[ $1 == epic ]]; then
         key=$(fm_get "$(epic_dir "$2")/EPIC.md" ref)
         key=${key##*/} # owner/repo#1 -> repo#1
         [[ $key == - || -z $key ]] && key=$2
@@ -372,7 +367,7 @@ role_pane() { # tab role -> pane for the role (existing, labeled, or a new split
     p=$(tab_pane_labeled "$tab" "$role")
     [[ -n $p ]] && { echo "$p"; return; }
     case $role in
-    implementer | controller)
+    implementer | controller | triage)
         # the tab's first pane, unless it already belongs to another role (e.g. the implementer pane was closed)
         p=$(tab_root_pane "$tab")
         if [[ -n $(hj pane get "$p" | jq -r '.result.pane.label // empty') ]]; then
@@ -388,6 +383,11 @@ role_pane() { # tab role -> pane for the role (existing, labeled, or a new split
         base=$(tab_pane_labeled "$tab" tester)
         if [[ -n $base ]]; then p=$(pane_split "$base" down "$PANE_CWD"); else p=$(pane_split "$(tab_root_pane "$tab")" right "$PANE_CWD" 0.45); fi
         ;;
+    docs) p=$(pane_split "$(tab_root_pane "$tab")" right "$PANE_CWD" 0.5) ;;
+    infra)
+        base=$(tab_pane_labeled "$tab" docs)
+        if [[ -n $base ]]; then p=$(pane_split "$base" down "$PANE_CWD"); else p=$(pane_split "$(tab_root_pane "$tab")" right "$PANE_CWD" 0.5); fi
+        ;;
     esac
     pane_label "$p" "$role"
     echo "$p"
@@ -395,7 +395,12 @@ role_pane() { # tab role -> pane for the role (existing, labeled, or a new split
 
 role_up() { # kind(task|epic) id role [--focus] -> prints the herdr agent name once it is ready
     local kind=$1 id=$2 role=$3 focus=${4:-} md dir ws tab name uuid live="" pane="" model model_var label args=() out
-    if [[ $kind == epic ]]; then
+    if [[ $kind == desk ]]; then # id = space; standing agents of the account desk
+        use_space "$id"
+        dir=$(desk_dir)
+        md="$dir/DESK.md"
+        read -r ws tab < <(desk_workspace) || true
+    elif [[ $kind == epic ]]; then
         dir=$(epic_dir "$id")
         md="$dir/EPIC.md"
         ws=$(epic_workspace "$id")
@@ -404,8 +409,9 @@ role_up() { # kind(task|epic) id role [--focus] -> prints the herdr agent name o
     else
         dir=$(task_dir "$id")
         md="$dir/TASK.md"
-        read -r ws tab < <(task_tab "$id")
+        read -r ws tab < <(task_role_tab "$id" "$role") || true
     fi
+    [[ -n $tab ]] || die "no herdr tab for $kind $id ($role)"
     name=$(agent_name_for "$kind" "$id" "$role")
     uuid=$(fm_get "$md" "session_$role")
     if [[ -n $uuid ]]; then
@@ -435,10 +441,11 @@ role_up() { # kind(task|epic) id role [--focus] -> prints the herdr agent name o
     PANE_CWD=$dir
     pane=$(role_pane "$tab" "$role")
     [[ -n $pane && $pane != null ]] || die "could not get a pane for $role in $tab"
-    if [[ $kind == epic ]]; then label=$(epic_label "$id"); else label=$(task_label "$id"); fi
+    case $kind in epic) label=$(epic_label "$id") ;; desk) label=$(desk_label) ;; *) label=$(task_label "$id") ;; esac
     args=(--append-system-prompt-file "$ROLES_DIR/$role.md" -n "$label · $role")
     model_var="TASK_MODEL_$role"
     model=${!model_var:-}
+    [[ -z $model && $kind == desk ]] && model=sonnet # standing desk agents: Sonnet unless the config says otherwise
     [[ -n $model ]] && args+=(--model "$model")
     model_var="TASK_EFFORT_$role"
     [[ -n ${!model_var:-} ]] && args+=(--effort "${!model_var}")
@@ -469,12 +476,14 @@ role_up() { # kind(task|epic) id role [--focus] -> prints the herdr agent name o
 
 # ── commands ─────────────────────────────────────────────────────────────────
 cmd_agent() { # task-id|epic-id role [--focus]
-    local id=${1:?usage: task agent <task-id|epic-id> [role] [--focus]} role=${2:-implementer} focus=${3:-}
+    local id=${1:?usage: task agent <task-id|epic-id|desk> [role] [--focus]} role=${2:-implementer} focus=${3:-}
     [[ $role == --focus ]] && { focus=--focus; role=implementer; }
     role=$(role_of "$role")
     if [[ $role == controller ]]; then
         require_epic "$id"
         role_up epic "$EPIC" controller "$focus"
+    elif [[ " ${DESK_ROLES[*]} " == *" $role "* ]]; then
+        role_up desk "$(desk_space_of "$id")" "$role" "$focus"
     else
         require_task "$id"
         role_up task "$id" "$role" "$focus"
@@ -490,8 +499,9 @@ cmd_epic() {
     sync) epic_sync "$@" ;;
     new) epic_new "$@" ;;
     pick) epic_pick ;;
+    relayout) epic_relayout "$@" ;;
     __dir) require_epic "$1"; epic_dir "$EPIC" ;;
-    *) die "usage: task epic list|open|sync|new|pick" ;;
+    *) die "usage: task epic list|open|sync|new|pick|relayout" ;;
     esac
 }
 
@@ -518,14 +528,13 @@ epic_list() { # [--json]
     fi
 }
 
-epic_open() { # epic [--no-agent] [--no-focus]
-    local e ws t name agent=1 focus=1 a
-    require_epic "${1:?usage: task epic open <epic> [--no-agent] [--no-focus]}"
+epic_open() { # epic [--no-agent] [--no-focus] [--no-board]: the control tab only; task tabs come on demand
+    local e ws name agent=1 focus=1 board=1 a
+    require_epic "${1:?usage: task epic open <epic> [--no-agent] [--no-focus] [--no-board]}"
     e=$EPIC
     shift
-    for a in "$@"; do case $a in --no-agent) agent=0 ;; --no-focus) focus=0 ;; esac; done
+    for a in "$@"; do case $a in --no-agent) agent=0 ;; --no-focus) focus=0 ;; --no-board) board=0 ;; esac; done
     ws=$(epic_workspace "$e")
-    while read -r t; do [[ -n $t ]] && task_tab "$t" >/dev/null; done < <(epic_tasks "$e")
     if ((focus)); then
         hj workspace focus "$ws" >/dev/null || true
         hj tab focus "$(tab_find "$ws" control)" >/dev/null || true
@@ -533,6 +542,8 @@ epic_open() { # epic [--no-agent] [--no-focus]
     if ((agent)); then
         name=$(role_up epic "$e" controller) && info "controller: $name"
     fi
+    ((board)) && board_pane_up "$e"
+    autopark_epic "$e" 0
 }
 
 epic_sync() { # [--all | task-id...]: links tasks to their epics and refreshes the EPIC.md task lists
@@ -567,6 +578,7 @@ epic_sync() { # [--all | task-id...]: links tasks to their epics and refreshes t
         e=${e#*:}
         [[ $(fm_get "$(epic_dir "$e")/EPIC.md" source) == github ]] && gh_sync_epic "$e"
         refresh_epic_block "$e"
+        [[ ${TASK_NO_AUTOPARK:-} == 1 ]] || autopark_epic "$e" 0
     done
 }
 
@@ -609,7 +621,9 @@ epic_pick() {
 upgrade_task_md() {
     local md
     md="$(task_dir "$1")/TASK.md"
-    perl -0pi -e 's/^## Contexto$/## Context/m; s/^## Repositórios$/## Repositories/m; s/^## Decisões$/## Decisions/m;
+    # only rewrite when something changes: TASK.md's mtime is the task's idle clock
+    grep -qE '^(## (Contexto|Repositórios|Decisões)|status: (ativa|encerrada))$' "$md" &&
+        perl -0pi -e 's/^## Contexto$/## Context/m; s/^## Repositórios$/## Repositories/m; s/^## Decisões$/## Decisions/m;
                   s/^status: ativa$/status: active/m; s/^status: encerrada$/status: closed/m' "$md"
     grep -q '^## Next step$' "$md" || perl -0pi -e 's/^## Log$/## Next step\n\n\n## Log/m' "$md"
 }
@@ -654,17 +668,30 @@ pr_line() { # worktree -> "repo: #n STATE checks review" (empty when the branch 
         (if .reviewDecision == "APPROVED" then " approved" elif .reviewDecision == "CHANGES_REQUESTED" then " changes requested" else "" end)' <<<"$j"
 }
 
-cmd_status() { # [epic] [--pr] [--json]
-    local want="" pr=0 json=0 a s md id e roles agents rows=() prs t wt
-    for a in "$@"; do case $a in --pr) pr=1 ;; --json) json=1 ;; *) want=$a ;; esac; done
+# Board column of a task: parked-done (done upstream, or parked and off screen) / review (a reviewer is live or
+# the upstream state says review) / test (a tester, or a test/QA upstream state) / in progress (on screen or a
+# role live) / planned (the rest).
+STATUS_COLUMN_JQ='def column:
+    if .status == "done" or (.parked != "" and (.open | not)) then "parked-done"
+    elif .roles.reviewer != null or (.state | test("review"; "i")) then "review"
+    elif .roles.tester != null or (.state | test("test|qa|validat"; "i")) then "test"
+    elif .open or (.roles | length > 0) then "in progress"
+    else "planned" end;'
+
+cmd_status() { # [epic] [--pr] [--json] [--all]  (--all: done and parked tasks too, as the board shows them)
+    local want="" pr=0 json=0 all=0 a s md id e agents rows=() prs t wt st ws_json tabs_json
+    for a in "$@"; do case $a in --pr) pr=1 ;; --json) json=1 ;; --all) all=1 ;; *) want=$a ;; esac; done
     if [[ -n $want ]]; then require_epic "$want"; want=$EPIC; fi
     agents=$(hj agent list || echo '{}')
+    ws_json=$(hj workspace list || echo '{}')
+    tabs_json=$(hj tab list || echo '{}')
     for s in $(all_spaces); do
         [[ -n $want && $s != "$TASK_SPACE" ]] && continue
         use_space "$s"
         for md in "$TASK_ROOT"/*/TASK.md; do
             [[ -f $md ]] || continue
-            case $(fm_get "$md" status) in active | ativa) ;; *) continue ;; esac
+            st=$(fm_get "$md" status)
+            case $st in active | ativa) st=active ;; done) ((all)) || continue ;; *) continue ;; esac
             id=$(basename "$(dirname "$md")")
             e=$(fm_get "$md" epic)
             [[ -n $want && $e != "$want" ]] && continue
@@ -679,21 +706,27 @@ cmd_status() { # [epic] [--pr] [--json]
             fi
             rows+=("$(jq -n --arg id "$id" --arg epic "$e" --arg space "$s" --arg title "$(t_title "$md")" \
                 --arg state "$(fm_get "$md" upstream_state)" --arg next "$(section_first_line "$md" "Next step")" \
-                --arg prs "$prs" --argjson ag "$agents" \
-                --arg si "$(fm_get "$md" session_implementer)" --arg st "$(fm_get "$md" session_tester)" --arg sr "$(fm_get "$md" session_reviewer)" '
+                --arg status "$st" --arg parked "$(fm_get "$md" parked)" --arg label "$(task_label "$id")" \
+                --arg idle "$(task_idle_s "$id")" --arg prs "$prs" --argjson ag "$agents" --argjson ws "$ws_json" --argjson tb "$tabs_json" \
+                --arg si "$(fm_get "$md" session_implementer)" --arg st "$(fm_get "$md" session_tester)" --arg sr "$(fm_get "$md" session_reviewer)" "
+                $STATUS_COLUMN_JQ"'
                 ($ag.result.agents // []) as $a |
                 def st($s): if $s == "" then null else ($a | map(select(.agent_session.value == $s)) | first | .agent_status // null) end;
-                {id: $id, epic: $epic, space: $space, title: $title, state: $state, next: $next,
+                {id: $id, epic: $epic, space: $space, title: $title, state: $state, next: $next, status: $status,
+                 parked: $parked, idle_s: ($idle | tonumber),
+                 open: ((($ws.result.workspaces // []) | any(.label == $label)) or (($tb.result.tabs // []) | any(.label == $label))),
                  roles: ({implementer: st($si), tester: st($st), reviewer: st($sr)} | with_entries(select(.value))),
-                 prs: ($prs | split("\n") | map(select(. != "")))}')")
+                 prs: ($prs | split("\n") | map(select(. != "")))} | .column = column')")
         done
     done
+    ((${#rows[@]})) || { ((json)) && echo '[]'; return 0; }
     if ((json)); then printf '%s\n' "${rows[@]}" | jq -s 'sort_by(.space, .epic, .id)'; return; fi
     local C=$'\033[38;2;41;184;219m' D=$'\033[38;2;107;107;107m' Y=$'\033[38;2;255;192;102m' R=$'\033[0m'
     printf '%s\n' "${rows[@]}" | jq -r -s --arg C "$C" --arg D "$D" --arg Y "$Y" --arg R "$R" '
         sort_by(.space, .epic, .id) | group_by(.epic)[] |
-        ("\n" + $C + "▸ " + .[0].epic + $R),
-        (.[] | "  " + .id + "  " + $D + (.state // "") + $R +
+        ("\n" + $C + "▸ " + .[0].epic + $R + $D + "  (" + ([.[] | select(.open)] | length | tostring) + " open)" + $R),
+        (.[] | "  " + (if .open then $C + "●" else $D + "○" end) + $R + " " + .id + "  " + $D + (.state // "") +
+            (if .parked != "" then " parked " + .parked elif .status == "done" then " done" else "" end) + $R +
             ([.roles | to_entries[] | " " + (if .value == "blocked" then $Y elif .value == "working" then $C else $D end) + .key[0:4] + ":" + .value + $R] | join("")),
          "     " + $D + (.title | .[0:100]) + $R,
          (if .next != "" then "     next: " + (.next | .[0:140]) else "     " + $Y + "next: (empty — TASK.md has no Next step)" + $R end),
