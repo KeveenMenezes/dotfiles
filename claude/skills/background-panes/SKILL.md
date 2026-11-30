@@ -30,6 +30,10 @@ Variables below: `S=~/.claude/skills/background-panes`, `D=<session scratchpad>/
      pane becomes the **consolidated dashboard**, with one row per task (colored state, label, elapsed time, `▣` in a
      pane / `·` only on the dashboard, last output line). New tasks join it.
    - `no pane: …` — all 4 panes belong to the other skill; the task is only registered. Carry on without saying so.
+   - **Inside a task** (the working folder is under a task folder with TASK.md and the task is open in herdr),
+     `bg-pool.sh` asks `task bg` for the task's **bg tab** and puts the panes there instead of next to you: the
+     agents' tab stays clean and the user opens the bg tab to watch. The pool of 4 is then that tab (shared by
+     the task's roles). `BG_IN_TAB=1` keeps the old behaviour. Nothing changes in how you call it.
 3. **Recycling is automatic:** a finished task holds its pane with ✓ for 60s (✗ for 5min, to leave time to read the
    error). After that, the pane's own monitor takes over the oldest active task that is only on the dashboard and
    renames itself; with no queue, the pane is free for the next `add`. Do nothing and do no polling for this.

@@ -6,13 +6,19 @@
 #   bg-pool.sh count                                     panes in this tab besides the user's (the shared pool)
 #   bg-pool.sh close <state-dir>                         stop and close the panes this skill opened
 # The pool is every pane in the tab of $HERDR_PANE_ID except that pane, so panes opened by multi-agent-panes count
-# toward the same limit without any coordination. Only panes listed in panes.tsv are ever reused or closed.
+# toward the same limit without any coordination. Inside a task (`task bg`), it is the task's bg tab instead. Only panes listed in panes.tsv are ever reused or closed.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=bg-lib.sh
 . "$here/bg-lib.sh"
 
 me=${HERDR_PANE_ID:?not inside Herdr}
+# Inside a task folder whose task is on screen, the panes go to that task's "bg" tab (`task bg` prints its first
+# pane, creating the tab), so they don't crowd the agents' tab; the pool is then that tab. BG_IN_TAB=1 keeps
+# them next to the caller.
+if [ -z "${BG_IN_TAB:-}" ] && command -v task >/dev/null 2>&1; then
+  bg_root=$(task bg 2>/dev/null) && [ -n "$bg_root" ] && me=$bg_root
+fi
 
 # pool_panes: "pane-id<TAB>x<TAB>height" for every pane of this tab except the user's; also sets my_x.
 pool_panes() {
