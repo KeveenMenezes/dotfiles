@@ -1,7 +1,8 @@
 #!/bin/bash
 # Helps the which-key with bin/task:
-#   task-current.sh              id of the focused pane's task: by folder, or by the tab name (one tab per task
-#                                in the epic workspace), or by a ticket at the start of the tab name
+#   task-current.sh              id of the focused pane's task: by folder, by the tab name (tab layout: one tab
+#                                per task, plus "<label> · bg"), by the workspace name (one workspace per task),
+#                                or by a ticket at the start of the tab name
 #   task-current.sh repos [id]   repositories available for `task add-repo` (the task's space: work or personal)
 #   task-current.sh epic         epic of the focused pane (task's epic, or the epic folder / workspace)
 # The folder comes from WK_CWD (or the current directory), the tab from WK_TAB_LABEL or WK_CTX.
@@ -11,9 +12,10 @@ tab=${WK_TAB_LABEL:-$(jq -r '.tab_label // empty' <<<"${WK_CTX:-{\}}" 2>/dev/nul
 ws=${WK_WORKSPACE_LABEL:-$(jq -r '.workspace_label // empty' <<<"${WK_CTX:-{\}}" 2>/dev/null)}
 
 current() {
-    task list --json | jq -r --arg d "$dir/" --arg t "$tab" \
+    task list --json | jq -r --arg d "$dir/" --arg t "$tab" --arg w "$ws" \
         '[.[] | .dir as $p | (.ticket // "" | sub(".*#"; "")) as $k
-          | select(($d | startswith($p + "/")) or (.label == $t) or ($k != "" and ($t | startswith($k + " "))))
+          | select(($d | startswith($p + "/")) or (.label == $t) or (.label + " · bg" == $t) or (.label == $w)
+                   or ($k != "" and ($t | startswith($k + " "))))
          ][0].id // empty'
 }
 

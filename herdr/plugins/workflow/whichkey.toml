@@ -150,8 +150,32 @@ tool = 'task status --pr | less -R'
 width = "90%"
 height = "85%"
 
+[T.b]
+desc = "board of this epic (o open · p park)"
+tool = 'if e=$("$WK_DIR/task-current.sh" epic); then task board "$e"; else read -rp "enter to close " _; fi'
+width = "95%"
+height = "85%"
+
+[T.P]
+desc = "park this task (closes it on screen, keeps sessions)"
+tool = 'if id=$("$WK_DIR/task-current.sh"); then task park "$id"; fi; read -rp "enter to close " _'
+width = "70%"
+height = "40%"
+
+[T.A]
+desc = "auto-park: done or idle >= 8h (dry run, then confirm)"
+tool = 'task autopark --dry-run && read -rp "park these? [y/N] " a && [[ $a == y ]] && task autopark; read -rp "enter to close " _'
+width = "80%"
+height = "60%"
+
+[T.D]
+desc = "desk of this account (triage, docs, infra)"
+tool = 'task desk || read -rp "enter to close " _'
+width = "60%"
+height = "40%"
+
 [T.E]
-desc = "epics: open one (workspace + controller)"
+desc = "epics: open one (control + controller + board)"
 tool = 'task epic pick || read -rp "enter to close " _'
 width = "80%"
 height = "70%"
@@ -211,7 +235,7 @@ width = "80%"
 height = "60%"
 
 [T.x]
-desc = "close the task (checks, removes worktrees and tab)"
+desc = "close the task (checks, removes worktrees and its tab/workspace)"
 tool = 'if id=$("$WK_DIR/task-current.sh"); then task close "$id"; fi; read -rp "enter to close " _'
 width = "80%"
 height = "70%"

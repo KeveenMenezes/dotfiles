@@ -45,7 +45,9 @@ new_cwd = "follow"
 prefix = "ctrl+b"
 next_agent = "prefix+a"
 previous_agent = "prefix+shift+a"
-# alt+1..9: herdr workspace N (= task N). AeroSpace uses ctrl+alt+⌘ for workspaces and modes
+# alt+1..9: herdr workspace N in sidebar order. With `task` that is an epic's control workspace, an open task
+# (with workspace groups each open task is its own workspace inside its epic's group; without them, a tab in
+# the epic workspace) or an account desk; parked tasks have none, so the numbers stay low. AeroSpace uses ctrl+alt+⌘ for workspaces and modes
 # (the keyboard sends those through Fluxo) and only keeps alt-h/j/k/l, which herdr must not use.
 switch_workspace = "alt+1..9"
 # worktrees: prefix+shift+g creates (default); these open an existing one / remove the checkout
