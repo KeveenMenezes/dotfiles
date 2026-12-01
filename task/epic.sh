@@ -668,6 +668,11 @@ pr_line_gh() {
     [[ -n $b ]] || return 0
     if ! j=$(gh_in "$wt" pr view "$b" --json number,state,isDraft,reviewDecision,statusCheckRollup 2>&1); then
         grep -qi 'no pull requests found' <<<"$j" && return 0
+        if grep -q 'IP allow list' <<<"$j"; then # right account, wrong network: the org only accepts listed IPs
+            printf '%s: gh blocked by the %s IP allow list (VPN off?)\n' "$(basename "$wt")" \
+                "$(grep -o 'the `[^`]*` organization' <<<"$j" | head -1 | cut -d'`' -f2)"
+            return 0
+        fi
         j=$(sed 's/\x1b\[[0-9;]*m//g' <<<"$j" | grep -v '^direnv:' | grep -v '^[[:space:]]*$' | head -1)
         printf '%s: gh failed: %s\n' "$(basename "$wt")" "$(cut -c1-110 <<<"$j")"
         return 0
@@ -683,6 +688,22 @@ pr_line_gh() {
          elif .state == "OPEN" and .isDraft != true then " awaiting review" else "" end)' <<<"$j"
 }
 
+pr_dispatch() { # dir < worktrees, one per line: pr_line of each into dir/<key>, TASK_PR_JOBS (8) at a time, in input
+    # order (the order status prints them); dir/.done marks the end. Each worktree's gh runs with its own folder's
+    # account (gh_in → direnv), so jobs for work and personal repos can run side by side.
+    local dir=$1 wt f n=${TASK_PR_JOBS:-8}
+    while IFS= read -r wt; do
+        [[ -n $wt ]] || continue
+        while (($(jobs -rp | wc -l) >= n)); do wait -n 2>/dev/null || true; done
+        f=$dir/$(pr_key "$wt")
+        { { pr_line "$wt" || true; } >"$f.tmp" 2>/dev/null; mv -f "$f.tmp" "$f"; } &
+    done
+    wait || true
+    : >"$dir/.done"
+}
+
+pr_key() { printf '%s' "$1" | tr '/ ' '__'; } # worktree -> file name (same as jq's gsub("[/ ]"; "_"))
+
 # Board column of a task, in this precedence: parked-done (done upstream, or parked and off screen) > test (a tester
 # is live, or a test/QA/validation upstream state: the later stage) > review (an open PR awaiting review, with --pr;
 # a live reviewer; or a review upstream state) > in progress (on screen or a role live) > planned (the rest).
@@ -694,7 +715,7 @@ STATUS_COLUMN_JQ='def column:
     else "planned" end;'
 
 cmd_status() { # [epic] [--pr] [--json] [--all]  (--all: done and parked tasks too, as the board shows them)
-    local want="" pr=0 json=0 all=0 a s md id e agents rows=() prs t wt st ws_json tabs_json
+    local want="" pr=0 json=0 all=0 a s md id e agents rows=() prs t wt st ws_json tabs_json wts sorted prdir="" disp=""
     for a in "$@"; do case $a in --pr) pr=1 ;; --json) json=1 ;; --all) all=1 ;; *) want=$a ;; esac; done
     if [[ -n $want ]]; then require_epic "$want"; want=$EPIC; fi
     agents=$(hj agent list || echo '{}')
@@ -710,19 +731,17 @@ cmd_status() { # [epic] [--pr] [--json] [--all]  (--all: done and parked tasks t
             id=$(basename "$(dirname "$md")")
             e=$(fm_get "$md" epic)
             [[ -n $want && $e != "$want" ]] && continue
-            prs=""
+            prs="" wts="" # with --pr: the worktrees; their PR lines are looked up in parallel after this loop
             if ((pr)); then
                 for wt in "$(dirname "$md")"/*/; do
                     wt=${wt%/}
-                    [[ -e $wt/.git ]] || continue
-                    t=$(pr_line "$wt")
-                    [[ -n $t ]] && prs+="$t"$'\n'
+                    [[ -e $wt/.git ]] && wts+="$wt"$'\n'
                 done
             fi
             rows+=("$(jq -n --arg id "$id" --arg epic "$e" --arg space "$s" --arg title "$(t_title "$md")" \
                 --arg state "$(fm_get "$md" upstream_state)" --arg next "$(section_first_line "$md" "Next step")" \
                 --arg status "$st" --arg parked "$(fm_get "$md" parked)" --arg label "$(task_label "$id")" \
-                --arg idle "$(task_idle_s "$id")" --arg prs "$prs" --argjson ag "$agents" --argjson ws "$ws_json" --argjson tb "$tabs_json" \
+                --arg idle "$(task_idle_s "$id")" --arg prs "$prs" --arg wts "$wts" --argjson ag "$agents" --argjson ws "$ws_json" --argjson tb "$tabs_json" \
                 --arg si "$(fm_get "$md" session_implementer)" --arg st "$(fm_get "$md" session_tester)" --arg sr "$(fm_get "$md" session_reviewer)" "
                 $STATUS_COLUMN_JQ"'
                 ($ag.result.agents // []) as $a |
@@ -732,15 +751,46 @@ cmd_status() { # [epic] [--pr] [--json] [--all]  (--all: done and parked tasks t
                  open: ((($ws.result.workspaces // []) | any(.label == $label)) or (($tb.result.tabs // []) | any(.label == $label))),
                  roles: ({implementer: st($si), tester: st($st), reviewer: st($sr)} | with_entries(select(.value))),
                  prs: ($prs | split("\n") | map(select(. != "")))} | .pr_review = any(.prs[]; test("awaiting review$")) |
-                 .column = column')")
+                 .column = column | if $wts == "" then . else .wts = ($wts | split("\n") | map(select(. != ""))) end')")
         done
     done
     ((${#rows[@]})) || { ((json)) && echo '[]'; return 0; }
-    if ((json)); then printf '%s\n' "${rows[@]}" | jq -s 'sort_by(.space, .epic, .id)'; return; fi
+    sorted=$(printf '%s\n' "${rows[@]}" | jq -s 'sort_by(.space, .epic, .id)')
+    if ((pr)); then # the PR lookups start now, in the order the text below prints them, TASK_PR_JOBS at a time
+        prdir=$(mktemp -d "${TMPDIR:-/tmp}/task-pr.XXXXXX")
+        jq -r 'group_by(.epic)[][] | .wts[]?' <<<"$sorted" | pr_dispatch "$prdir" >/dev/null 2>&1 &
+        disp=$!
+        trap "kill $disp 2>/dev/null; rm -rf '$prdir'" EXIT
+    fi
+    if ((json)); then
+        if ((pr)); then
+            wait "$disp" || true
+            local m
+            m=$(for t in "$prdir"/*; do [[ -f $t ]] && printf '%s\t%s\n' "${t##*/}" "$(head -1 "$t")"; done |
+                jq -Rn '[inputs | split("\t") | {(.[0]): (.[1:] | join("\t"))}] | add // {}')
+            jq --argjson m "$m" "$STATUS_COLUMN_JQ"'
+                map(.prs = [.wts[]? | ($m[gsub("[/ ]"; "_")] // "") | select(. != "")] | del(.wts) |
+                    .pr_review = any(.prs[]; test("awaiting review$")) | .column = column)' <<<"$sorted"
+            rm -rf "$prdir"
+        else
+            printf '%s\n' "$sorted"
+        fi
+        return
+    fi
     local C=$'\033[38;2;41;184;219m' D=$'\033[38;2;107;107;107m' Y=$'\033[38;2;255;192;102m' R=$'\033[0m'
     # role states by color, as on the board: working green bold, blocked red bold, done cyan, idle grey
     local RW=$'\033[1;38;2;152;195;121m' RB=$'\033[1;38;2;244;71;71m' RD=$'\033[38;2;86;182;194m'
-    printf '%s\n' "${rows[@]}" | jq -r -s --arg C "$C" --arg D "$D" --arg Y "$Y" --arg R "$R" --arg RW "$RW" --arg RB "$RB" --arg RD "$RD" '
+    local line n ws=()
+    # streamed: each task's lines go out as soon as its PR lines are in (a line \x01 + worktrees marks where)
+    while IFS= read -r line; do
+        if [[ $line != $'\x01'* ]]; then printf '%s\n' "$line"; continue; fi
+        IFS=$'\x1f' read -ra ws <<<"${line#?}"
+        for wt in "${ws[@]}"; do
+            t=$prdir/$(pr_key "$wt") n=0
+            until [[ -e $t || -e $prdir/.done ]] || ((n++ > 1200)); do sleep 0.05; done
+            [[ -s $t ]] && printf '     pr: %s\n' "$(head -1 "$t")"
+        done
+    done < <(jq -r --arg C "$C" --arg D "$D" --arg Y "$Y" --arg R "$R" --arg RW "$RW" --arg RB "$RB" --arg RD "$RD" '
         sort_by(.space, .epic, .id) | group_by(.epic)[] |
         ("\n" + $C + "▸ " + .[0].epic + $R + $D + "  (" + ([.[] | select(.open)] | length | tostring) + " open)" + $R),
         (.[] | "  " + (if .open then $C + "●" else $D + "○" end) + $R + " " + .id + "  " + $D + (.state // "") +
@@ -748,7 +798,10 @@ cmd_status() { # [epic] [--pr] [--json] [--all]  (--all: done and parked tasks t
             ([.roles | to_entries[] | " " + (if .value == "working" then $RW elif .value == "blocked" then $RB elif .value == "done" then $RD else $D end) + .key[0:4] + ":" + .value + $R] | join("")),
          "     " + $D + (.title | .[0:100]) + $R,
          (if .next != "" then "     next: " + (.next | .[0:140]) else "     " + $Y + "next: (empty — TASK.md has no Next step)" + $R end),
-         (.prs[] | "     pr: " + .))'
+         (.prs[] | "     pr: " + .),
+         (if (.wts // []) != [] then "\u0001" + (.wts | join("\u001f")) else empty end))' <<<"$sorted")
+    [[ -n $prdir ]] && rm -rf "$prdir"
+    return 0
 }
 
 # One-off move of an existing conversation's knowledge into TASK.md, by that conversation itself.

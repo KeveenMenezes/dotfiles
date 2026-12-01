@@ -428,7 +428,7 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
 | `task review <owner/repo> <pr> [--review]` | Task of a PR (ticket from the branch), creating it if needed; `--review` hands `/code-review` to the task's reviewer |
 | `task new-from-issue <owner/repo> <issue>` | Task from an issue (title via `gh`) |
 | `task capture [text]` | Line in the current task's log, else the Inbox |
-| `task status [epic] [--pr] [--json] [--all]` | Per epic, active tasks (● on screen, parked) with upstream state, live roles, Next step and, with `--pr`, each worktree's PR / checks / review; `--all` adds done tasks and the board column |
+| `task status [epic] [--pr] [--json] [--all]` | Per epic, active tasks (● on screen, parked) with upstream state, live roles, Next step and, with `--pr`, each worktree's PR / checks / review (looked up in parallel, each with its folder's gh account via direnv; the text streams task by task, and an org IP allow list shows as `gh blocked … (VPN off?)`); `--all` adds done tasks and the board column |
 | `task handoff <id> <pane\|agent>` | Asks an existing conversation to write what it knows about the task into TASK.md (moving old sessions over) |
 | `task stats [--days N] [--json] [--save]` | Token use per session: average/peak context per call, compactions, subagents' share, sessions inside task folders; `--save` keeps the numbers in `_stats/` |
 | `task close <id>` | Refuses with pending changes or a working/blocked agent; shows merge state; asks for the id; removes the worktrees (branches stay) and the task's tab or workspace; `TASK.md` stays with `status: closed` |

@@ -104,6 +104,10 @@ cat >"$T/bin/gh" <<EOF
 #!/bin/bash
 echo "\$*" >>"$T/gh.log"
 n=\$(cat "$T/gh.n" 2>/dev/null || echo 4)
+case "\$*" in "pr view"*"--json number"*) # E2E_GH_SLOW: seconds per PR lookup; E2E_GH_IPBLOCK: the org refuses this IP
+    [[ -n \${E2E_GH_SLOW:-} ]] && sleep "\$E2E_GH_SLOW"
+    [[ -n \${E2E_GH_IPBLOCK:-} ]] && { echo 'GraphQL: Although you appear to have the correct authorization credentials, the \`acme\` organization has an IP allow list enabled, and your IP address is not permitted to access this resource. (repository)' >&2; exit 1; } ;;
+esac
 case "\$*" in
 *"--jq .has_issues"*) echo true ;;
 "issue create"*) n=\$((n + 1)); echo \$n >"$T/gh.n"; echo "https://github.com/me/tool-b/issues/\$n" ;;
@@ -250,6 +254,17 @@ echo "status board"
 st=$("$TASK" status --pr --json 2>/dev/null)
 eq "status lists active tasks only" "$(jq -r '[.[].id] | sort | join(",")' <<<"$st")" "100-alpha,beta,tool-b-6-gamma"
 eq "status: PR, checks and review" "$(jq -r '.[] | select(.id == "100-alpha") | .prs[0]' <<<"$st")" "repo-a #7 open ✓ checks approved"
+# the PR lookups run in parallel and the text streams: with gh taking 2s per PR, the first lines are out at once
+# and the lookups end together (one after another they would take 2s each)
+s0=$(perl -MTime::HiRes=time -e 'printf "%.2f", time')
+stream=$(E2E_GH_SLOW=2 "$TASK" status --pr 2>/dev/null | perl -MTime::HiRes=time -ne 'BEGIN{$|=1} printf "%.2f %s", time, $_')
+first=$(head -1 <<<"$stream" | awk -v s="$s0" '{printf "%.2f", $1 - s}')
+last=$(tail -1 <<<"$stream" | awk -v s="$s0" '{printf "%.2f", $1 - s}')
+check "status --pr: first lines before any PR is in (${first}s)" awk -v f="$first" 'BEGIN{exit !(f < 1.8)}'
+npr=$(grep -c ' pr: ' <<<"$stream")
+check "status --pr: PR lookups in parallel (${last}s for $npr × 2s)" awk -v l="$last" -v n="$npr" 'BEGIN{exit !(n >= 2 && l < 2 * n - 1)}'
+check "status --pr: the PR lines in the stream" grep -q 'pr: repo-a #7 open ✓ checks approved' <<<"$stream"
+check "status --pr: an org IP allow list is named (not a raw GraphQL error)" grep -qF 'repo-a: gh blocked by the acme IP allow list (VPN off?)' <<<"$(E2E_GH_IPBLOCK=1 "$TASK" status --pr 2>/dev/null)"
 
 echo "list, stats, close"
 list=$("$TASK" list --json 2>/dev/null)
