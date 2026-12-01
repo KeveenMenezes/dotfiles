@@ -372,9 +372,15 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   blocked agent is never parked.
 - **WIP limit:** opening a 4th task in an epic (`TASK_WIP_LIMIT`, 3) warns and suggests the idlest task to park;
   it never refuses.
-- **Board:** `task board [epic]` — columns planned / in progress / test / review / parked-done, from TASK.md,
-  the upstream state and the live roles (`task status --all --json`, no tokens). Keys: `h/l j/k` move, `enter`
-  brings the task up, `u` brings it up without focus, `p` parks it, `a` auto-park now, `q` quit.
+- **Board:** `task board [epic]` — columns planned / in progress / review / test / parked-done, from TASK.md,
+  the upstream state, the live roles and the PRs (`task status --all --json --pr`, no tokens; PR state cached
+  5 minutes). **review** = an open PR awaiting review, a live reviewer or a review upstream state; **test** = a live
+  tester or a test/QA upstream state, and wins over review (precedence parked-done > test > review > in progress
+  > planned). Role tokens are colored by state, on the board and in `task status`: working green, blocked red
+  (needs you), done cyan, idle grey; narrow panes show `i● t· r!`. Keys: `h/l j/k` move, `enter` brings the
+  task up, `u` brings it up without focus, `p` parks it, `a` auto-park now, `q` quit. It redraws without flicker
+  (frame built off screen, written in one go and only when it changed). A running board keeps the code it
+  started with: `task board <epic> --restart` restarts only the board pane (no auto-park on that restart).
 - **Background panes:** the `background-panes` skill, inside a task, puts its monitors in the task's `bg` tab
   (`task bg` prints its first pane) instead of next to the agent.
 - **Desks:** `task desk [personal|<TASK_WORK_NAME>]` opens one workspace per account (`Desk · <name>`, in a
@@ -410,7 +416,7 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
 | `task new <ticket\|-> "<title>" --repo R [--repo R2] [--epic E\|gh:owner/repo#n] [--personal] [--base B] [--variant V]` | Folder, worktrees + branches, `.env*` copied, `TASK.md`; links the epic (Azure parents, or a new sub-issue) and opens the task tab |
 | `task open <id> [--no-agent] [--no-focus]` / `task list [--all] [--json]` | Brings the task up (tab or workspace) + implementer, unparking it / tasks with epic, on screen (●), parked (◌) and live role states |
 | `task park <id> [--force]` / `task autopark [epic…] [--dry-run]` | Parks a task (off screen, sessions kept) / parks those done upstream or idle >= 8h with a Next step |
-| `task board [epic] [--json\|--once]` | Live board of the epic (runs in the control tab) |
+| `task board [epic] [--json\|--once]` / `task board <epic> --restart` | Live board of the epic (runs in the control tab) / restart it with the current code |
 | `task bg [id]` | First pane of the task's `bg` tab (created on demand) |
 | `task desk [personal\|<work name>] [--no-agent]` | The account desk with its triage / docs / infra agents |
 | `task epic relayout <epic> [--apply]` | Moves an existing epic to the current layout; dry run by default |

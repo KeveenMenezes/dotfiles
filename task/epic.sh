@@ -648,11 +648,25 @@ gh_in() { # dir gh-args… : gh with the account direnv picks for that folder
     fi
 }
 
-pr_line() { # worktree -> "repo: #n STATE checks review" (empty when the branch has no PR)
+pr_line() { # worktree -> "repo #n state [draft] checks review" (empty when the branch has no PR). With
+    # TASK_PR_CACHE_TTL (seconds; the board sets it) the answer is reused that long: gh is not called per refresh.
+    local wt=$1 f
+    if [[ -n ${TASK_PR_CACHE_TTL:-} ]]; then
+        f="${XDG_CACHE_HOME:-$HOME/.cache}/task/pr/$(printf '%s' "$wt" | tr '/ ' '__')"
+        if [[ -f $f ]] && (($(date +%s) - $(mtime "$f") < TASK_PR_CACHE_TTL)); then cat "$f"; return 0; fi
+        mkdir -p "${f%/*}"
+        pr_line_gh "$wt" >"$f.tmp" && mv -f "$f.tmp" "$f"
+        cat "$f"
+        return 0
+    fi
+    pr_line_gh "$wt"
+}
+
+pr_line_gh() {
     local wt=$1 b j
     b=$(git -C "$wt" branch --show-current 2>/dev/null) || return 0
     [[ -n $b ]] || return 0
-    if ! j=$(gh_in "$wt" pr view "$b" --json number,state,reviewDecision,statusCheckRollup 2>&1); then
+    if ! j=$(gh_in "$wt" pr view "$b" --json number,state,isDraft,reviewDecision,statusCheckRollup 2>&1); then
         grep -qi 'no pull requests found' <<<"$j" && return 0
         j=$(sed 's/\x1b\[[0-9;]*m//g' <<<"$j" | grep -v '^direnv:' | grep -v '^[[:space:]]*$' | head -1)
         printf '%s: gh failed: %s\n' "$(basename "$wt")" "$(cut -c1-110 <<<"$j")"
@@ -663,18 +677,19 @@ pr_line() { # worktree -> "repo: #n STATE checks review" (empty when the branch 
         ([.statusCheckRollup[]? | (.conclusion // .state // "") | ascii_upcase]) as $c |
         ($c | map(select(. == "FAILURE" or . == "ERROR" or . == "TIMED_OUT" or . == "CANCELLED")) | length) as $bad |
         ($c | map(select(. == "" or . == "PENDING" or . == "IN_PROGRESS" or . == "QUEUED" or . == "EXPECTED")) | length) as $wait |
-        "\($r) #\(.number) \(.state | ascii_downcase)" +
+        "\($r) #\(.number) \(.state | ascii_downcase)" + (if .isDraft == true then " draft" else "" end) +
         (if ($c | length) == 0 then "" elif $bad > 0 then " ✗\($bad) checks" elif $wait > 0 then " … checks" else " ✓ checks" end) +
-        (if .reviewDecision == "APPROVED" then " approved" elif .reviewDecision == "CHANGES_REQUESTED" then " changes requested" else "" end)' <<<"$j"
+        (if .reviewDecision == "APPROVED" then " approved" elif .reviewDecision == "CHANGES_REQUESTED" then " changes requested"
+         elif .state == "OPEN" and .isDraft != true then " awaiting review" else "" end)' <<<"$j"
 }
 
-# Board column of a task: parked-done (done upstream, or parked and off screen) / review (a reviewer is live or
-# the upstream state says review) / test (a tester, or a test/QA upstream state) / in progress (on screen or a
-# role live) / planned (the rest).
+# Board column of a task, in this precedence: parked-done (done upstream, or parked and off screen) > test (a tester
+# is live, or a test/QA/validation upstream state: the later stage) > review (an open PR awaiting review, with --pr;
+# a live reviewer; or a review upstream state) > in progress (on screen or a role live) > planned (the rest).
 STATUS_COLUMN_JQ='def column:
     if .status == "done" or (.parked != "" and (.open | not)) then "parked-done"
-    elif .roles.reviewer != null or (.state | test("review"; "i")) then "review"
     elif .roles.tester != null or (.state | test("test|qa|validat"; "i")) then "test"
+    elif .roles.reviewer != null or .pr_review or (.state | test("review"; "i")) then "review"
     elif .open or (.roles | length > 0) then "in progress"
     else "planned" end;'
 
@@ -716,18 +731,21 @@ cmd_status() { # [epic] [--pr] [--json] [--all]  (--all: done and parked tasks t
                  parked: $parked, idle_s: ($idle | tonumber),
                  open: ((($ws.result.workspaces // []) | any(.label == $label)) or (($tb.result.tabs // []) | any(.label == $label))),
                  roles: ({implementer: st($si), tester: st($st), reviewer: st($sr)} | with_entries(select(.value))),
-                 prs: ($prs | split("\n") | map(select(. != "")))} | .column = column')")
+                 prs: ($prs | split("\n") | map(select(. != "")))} | .pr_review = any(.prs[]; test("awaiting review$")) |
+                 .column = column')")
         done
     done
     ((${#rows[@]})) || { ((json)) && echo '[]'; return 0; }
     if ((json)); then printf '%s\n' "${rows[@]}" | jq -s 'sort_by(.space, .epic, .id)'; return; fi
     local C=$'\033[38;2;41;184;219m' D=$'\033[38;2;107;107;107m' Y=$'\033[38;2;255;192;102m' R=$'\033[0m'
-    printf '%s\n' "${rows[@]}" | jq -r -s --arg C "$C" --arg D "$D" --arg Y "$Y" --arg R "$R" '
+    # role states by color, as on the board: working green bold, blocked red bold, done cyan, idle grey
+    local RW=$'\033[1;38;2;152;195;121m' RB=$'\033[1;38;2;244;71;71m' RD=$'\033[38;2;86;182;194m'
+    printf '%s\n' "${rows[@]}" | jq -r -s --arg C "$C" --arg D "$D" --arg Y "$Y" --arg R "$R" --arg RW "$RW" --arg RB "$RB" --arg RD "$RD" '
         sort_by(.space, .epic, .id) | group_by(.epic)[] |
         ("\n" + $C + "▸ " + .[0].epic + $R + $D + "  (" + ([.[] | select(.open)] | length | tostring) + " open)" + $R),
         (.[] | "  " + (if .open then $C + "●" else $D + "○" end) + $R + " " + .id + "  " + $D + (.state // "") +
             (if .parked != "" then " parked " + .parked elif .status == "done" then " done" else "" end) + $R +
-            ([.roles | to_entries[] | " " + (if .value == "blocked" then $Y elif .value == "working" then $C else $D end) + .key[0:4] + ":" + .value + $R] | join("")),
+            ([.roles | to_entries[] | " " + (if .value == "working" then $RW elif .value == "blocked" then $RB elif .value == "done" then $RD else $D end) + .key[0:4] + ":" + .value + $R] | join("")),
          "     " + $D + (.title | .[0:100]) + $R,
          (if .next != "" then "     next: " + (.next | .[0:140]) else "     " + $Y + "next: (empty — TASK.md has no Next step)" + $R end),
          (.prs[] | "     pr: " + .))'

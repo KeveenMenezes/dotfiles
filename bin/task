@@ -12,7 +12,8 @@
 #   task agent <epic> controller             the epic's controller
 #   task park <id> [--force] [--reason T]    closes its tab/workspace, keeps worktrees, TASK.md and sessions
 #   task autopark [epic…] [--dry-run]        parks open tasks done upstream or idle >= 8h (with a Next step)
-#   task board [epic] [--json|--once]        live board: planned / in progress / test / review / parked-done
+#   task board [epic] [--json|--once]        live board: planned / in progress / review / test / parked-done
+#   task board <epic> --restart              restarts the running board of the epic with the current code
 #   task bg [id]                             root pane of the task's bg tab (background-task panes)
 #   task desk [personal|<work name>] [--no-agent]   the account desk: standing triage / docs / infra agents
 #   task epic list|open <epic> [--no-agent] [--no-focus] [--no-board]|sync [--all|ids]|new --github owner/repo "title"|pick

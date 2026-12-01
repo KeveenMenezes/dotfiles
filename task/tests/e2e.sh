@@ -111,7 +111,8 @@ case "\$*" in
 *"sub_issues --paginate"*) printf 'me/tool-b#6\topen\n' ;;
 *"-X POST"*sub_issues*) echo '{}' ;;
 "api repos/me/tool-b/issues/"*" --jq .id") echo 999 ;;
-"pr view"*"--json number"*) echo '{"number":7,"state":"OPEN","reviewDecision":"APPROVED","statusCheckRollup":[{"conclusion":"SUCCESS"}]}' ;;
+"pr view feature/w5 "*"--json number"*) echo '{"number":9,"state":"OPEN","isDraft":false,"reviewDecision":"REVIEW_REQUIRED","statusCheckRollup":[]}' ;;
+"pr view"*"--json number"*) echo '{"number":7,"state":"OPEN","isDraft":false,"reviewDecision":"APPROVED","statusCheckRollup":[{"conclusion":"SUCCESS"}]}' ;;
 "pr view"*) echo OPEN ;;
 *) ;;
 esac
@@ -120,6 +121,9 @@ printf '#!/bin/bash\nexec %s --session %s "$@"\n' "$H" "$SESSION" >"$T/bin/herdr
 chmod +x "$T"/bin/*
 
 export TASK_CONFIG="$T/config.sh" TASK_AZ="$T/bin/az" TASK_GH="$T/bin/gh" TASK_DIRENV=0
+# the layout is explicit: tabs here (the installed herdr may already have workspace groups); the groups section
+# at the end runs auto against E2E_GROUPS_BIN. The PR cache of the board stays in the test folder.
+export TASK_LAYOUT=tabs XDG_CACHE_HOME="$T/cache"
 export HERDR_BIN_PATH="$T/bin/herdr-tk" TASK_CLAUDE_DIRS="$HOME/.claude" PATH="$T/bin:$PATH"
 TASK="$DOT/bin/task"
 
@@ -365,16 +369,60 @@ echo "board"
 fm_set_e2e "$W/w3/TASK.md" upstream_state "Code Review" 2>/dev/null
 grep -q '^upstream_state:' "$W/w3/TASK.md" || perl -0pi -e 's/^(status: .*)$/$1\nupstream_state: Code Review/m' "$W/w3/TASK.md"
 b=$("$TASK" board 70-test-epic --json 2>/dev/null)
-eq "columns" "$(jq -r 'keys_unsorted | join(",")' <<<"$b")" "planned,in progress,test,review,parked-done"
-eq "in progress: open tasks" "$(jq -r '."in progress" | sort | join(",")' <<<"$b")" "100-alpha,w5"
-eq "review: from the upstream state" "$(jq -r '.review | join(",")' <<<"$b")" "w3"
+eq "columns" "$(jq -r 'keys_unsorted | join(",")' <<<"$b")" "planned,in progress,review,test,parked-done"
+eq "in progress: open tasks" "$(jq -r '."in progress" | sort | join(",")' <<<"$b")" "100-alpha"
+eq "review: upstream state (w3) and an open PR awaiting review (w5)" "$(jq -r '.review | sort | join(",")' <<<"$b")" "w3,w5"
+check "status --pr: the PR awaiting review" grep -q 'repo-a #9 open awaiting review' <<<"$("$TASK" status 70-test-epic --pr 2>/dev/null)"
+fm_set_e2e "$W/w5/TASK.md" upstream_state "Ready for QA" 2>/dev/null
+grep -q '^upstream_state:' "$W/w5/TASK.md" || perl -0pi -e 's/^(status: .*)$/$1\nupstream_state: Ready for QA/m' "$W/w5/TASK.md"
+eq "test wins over review (QA upstream, PR still awaiting)" "$("$TASK" status 70-test-epic --all --json 2>/dev/null | jq -r '.[] | select(.id == "w5") | .column')" "test"
+# role states by color: w5's implementer reports working (with its session) → green bold token
+w5sid=$(uuidgen | tr '[:upper:]' '[:lower:]')
+perl -0pi -e "s/^(status: .*)\$/\$1\nsession_implementer: $w5sid/m" "$W/w5/TASK.md"
+tk pane report-agent "$(tabpane w5 implementer)" --source herdr:claude --agent claude --state working --agent-session-id "$w5sid" >/dev/null 2>&1
+GREEN=$'\033[1;38;2;152;195;121m'
+check "board: a working role renders green bold" grep -qF "${GREEN}impl:working" <<<"$(BOARD_COLS=150 BOARD_LINES=30 "$TASK" board 70-test-epic --once 2>/dev/null)"
+check "board (narrow): the same state as a green glyph" grep -qF "${GREEN}i●" <<<"$(BOARD_COLS=60 BOARD_LINES=30 "$TASK" board 70-test-epic --once 2>/dev/null)"
+check "status: a working role renders green bold" grep -qF "${GREEN}impl:working" <<<"$("$TASK" status 70-test-epic 2>/dev/null)"
+check "status: idle roles stay grey" grep -qF $'\033[38;2;107;107;107mimpl:idle' <<<"$("$TASK" status 70-test-epic 2>/dev/null)"
 eq "parked-done: parked and done tasks" "$(jq -r '."parked-done" | sort | join(",")' <<<"$b")" "101-delta,w1,w2,w4"
 eq "planned: nothing else (beta is closed)" "$(jq -r '.planned | join(",")' <<<"$b")" ""
-frame=$(COLUMNS=150 LINES=30 "$TASK" board 70-test-epic --once 2>/dev/null)
-check "board frame: headers and WIP" bash -c "grep -q 'review (1)' <<<\"\$1\" && grep -q 'WIP 3/3' <<<\"\$1\"" _ "$frame"
+frame=$(BOARD_COLS=150 BOARD_LINES=30 "$TASK" board 70-test-epic --once 2>/dev/null)
+check "board frame: headers and WIP" bash -c "grep -q 'review (1)' <<<\"\$1\" && grep -q 'test (1)' <<<\"\$1\" && grep -q 'WIP 3/3' <<<\"\$1\"" _ "$frame"
+# no flicker: a recorded live run (refresh every second for ~7s, one key) clears the screen once (on entering
+# the alternate screen), writes a frame only when it changed, and gives the terminal back on q
+(sleep 9; printf 'l'; sleep 2; printf q) | BOARD_TRACE="$T/board.trace" BOARD_COLS=120 BOARD_LINES=30 script -q "$T/board.tty" "$TASK" board 70-test-epic --interval 1 >/dev/null 2>&1
+eq "live board: no clear-screen per refresh" "$(grep -ao $'\x1b\[2J' "$T/board.tty" | wc -l | tr -d ' ')" 1
+reloads=$(grep -c reload "$T/board.trace") writes=$(grep -c write "$T/board.trace") # writes: first frame, the key, a minute turning
+check "live board: frames written only when they change ($writes writes, $reloads refreshes)" test "$writes" -ge 2 -a "$writes" -lt "$reloads"
+check "live board: every frame ends with clear-to-end-of-screen" bash -c "[[ \$(grep -ao $'\x1b\[J' '$T/board.tty' | wc -l) -ge 2 ]]"
+check "live board: cursor and main screen restored on quit" bash -c "tail -c 20 '$T/board.tty' | grep -q $'\x1b\[?25h\x1b\[?1049l'"
+# (SIGINT back to default first: a run started with & has it ignored, and bash cannot trap an ignored signal)
+(sleep 3; printf '\003'; sleep 1) | BOARD_COLS=120 BOARD_LINES=30 perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV' script -q "$T/board-int.tty" "$TASK" board 70-test-epic --interval 1 >/dev/null 2>&1
+check "live board: restored on ctrl-c too" bash -c "tail -c 20 '$T/board-int.tty' | grep -q $'\x1b\[?25h\x1b\[?1049l'"
+# resize: the board in the control tab redraws at the new width
+# (herdr resizes a pane's terminal only while a client shows it: attach one, sized, to the control tab)
+tk workspace focus "$WS" >/dev/null 2>&1; tk tab focus "$CTL_TAB" >/dev/null 2>&1
+(sleep 30) | env -u HERDR_ENV -u HERDR_SOCKET_PATH -u HERDR_PANE_ID script -q /dev/null bash -c "stty cols 180 rows 45; exec $H --session $SESSION" >/dev/null 2>&1 &
+client=$!
+sepw() { tk pane read "$BP" --source visible 2>/dev/null | grep -o '─' | wc -l | tr -d ' '; }
+sleep 3
+w0=$(sepw)
+tk pane resize --pane "$BP" --direction left --amount 0.15 >/dev/null 2>&1
+for _ in $(seq 20); do w1=$(sepw); [[ $w1 != "$w0" ]] && break; sleep 0.5; done
+check "live board: redraws at the new size on resize (separator $w0 → $w1)" test "$w1" != "$w0"
+kill "$client" 2>/dev/null
+check "live board: still a whole frame after the resize" grep -q 'WIP' <<<"$(tk pane read "$BP" --source visible 2>/dev/null)"
+# restart with the current code: the board quits on q and comes back in the same pane, first auto-park deferred
+"$TASK" board 70-test-epic --restart >/dev/null 2>"$T/restart-board.err" || cat "$T/restart-board.err"
+check "board --restart: back in the same pane" grep -q "board restarted in $BP" "$T/restart-board.err"
+for _ in $(seq 40); do tk pane process-info --pane "$BP" 2>/dev/null | grep -q -- '--defer-autopark' && break; sleep 0.25; done
+check "board --restart: the new board runs (first auto-park deferred)" bash -c "'$H' --session '$SESSION' pane process-info --pane '$BP' | grep -q -- '--defer-autopark'"
+for _ in $(seq 40); do tk pane read "$BP" --source visible 2>/dev/null | grep -q 'WIP' && break; sleep 0.5; done
+check "board --restart: drawing again" grep -q 'WIP' <<<"$(tk pane read "$BP" --source visible 2>/dev/null)"
 # keys in the live board: the selection follows its task across columns, so go back to the first column, then
-# to column 4 (review), which holds only w3; p parks it
-for k in h h h h h l l l p; do tk pane send-keys "$BP" "$k" >/dev/null 2>&1; sleep 0.3; done
+# to column 3 (review), which holds only w3 now; p parks it
+for k in h h h h h l l p; do tk pane send-keys "$BP" "$k" >/dev/null 2>&1; sleep 0.3; done
 for _ in $(seq 60); do [[ -n $(fm "$W/w3/TASK.md" parked) ]] && break; sleep 0.5; done
 check "board key p parks the selected task" test -n "$(fm "$W/w3/TASK.md" parked)"
 [[ -n $(fm "$W/w3/TASK.md" parked) ]] || board_dump
@@ -384,7 +432,7 @@ check "board key u brings it back up" test -n "$(tabid w3)"
 
 echo "layout without workspace groups"
 "$TASK" park w3 >/dev/null 2>&1
-TASK_LAYOUT=workspaces "$TASK" open w3 --no-agent --no-focus >/dev/null 2>&1
+HERDR_GROUPS=0 TASK_LAYOUT=workspaces "$TASK" open w3 --no-agent --no-focus >/dev/null 2>&1 # a herdr without --group
 check "TASK_LAYOUT=workspaces falls back to a tab" test -n "$(tabid w3)"
 check "and creates no workspace" test -z "$(tk workspace list | jq -r '.result.workspaces[] | select(.label == "w3") | .workspace_id')"
 rl=$("$TASK" epic relayout 70-test-epic 2>&1)
@@ -401,7 +449,7 @@ eq "desk agent" "$("$TASK" agent personal triage 2>/dev/null)" "desk-personal-tr
 eq "desk agent in the desk folder" "$(tk agent get desk-personal-triage | jq -r .result.agent.cwd)" "$T/personal/tasks/_desk"
 eq "desk agent session = DESK.md" "$(sid_of desk-personal-triage)" "$(fm "$T/personal/tasks/_desk/DESK.md" session_triage)"
 check "desk roles have their prompt" bash -c "ps -axo command | grep -v grep | grep -- '$(fm "$T/personal/tasks/_desk/DESK.md" session_triage)' | grep -q 'roles/triage.md'"
-tk pane report-agent "$(tabpane w5 implementer)" --source e2e --agent claude --state idle >/dev/null 2>&1
+for s in e2e herdr:claude; do tk pane report-agent "$(tabpane w5 implementer)" --source "$s" --agent claude --state idle >/dev/null 2>&1; done
 
 # ── workspace per task: herdr with workspace groups (E2E_GROUPS_BIN) ──────────
 if [[ -z ${E2E_GROUPS_BIN:-} ]]; then
@@ -418,7 +466,7 @@ export HERDR_BIN_PATH="$T/bin/herdr-tkg" # before the server: its panes (the boa
 env -u HERDR_ENV -u HERDR_PANE_ID -u HERDR_TAB_ID -u HERDR_WORKSPACE_ID -u HERDR_SOCKET_PATH -u CLAUDE_CONFIG_DIR \
     XDG_CACHE_HOME="$T/cache-g" "$GB" --session tkg server >/dev/null 2>&1 &
 for _ in $(seq 50); do tg workspace list >/dev/null 2>&1 && break; sleep 0.1; done
-unset HERDR_GROUPS
+unset HERDR_GROUPS TASK_LAYOUT
 EG="RC9 · Test epic"
 wsg() { tg workspace list | jq -r --arg l "$1" '.result.workspaces[] | select(.label == $l) | .group // empty'; }
 wsid() { tg workspace list | jq -r --arg l "$1" '.result.workspaces[] | select(.label == $l) | .workspace_id'; }

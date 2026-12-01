@@ -32,7 +32,8 @@ context, resumed by id.
   sessions are kept and `task agent <id> <role>` resumes them. It refuses while an agent is working or
   blocked; never work around that. Idle (8h) and done tasks are parked automatically.
 - The board (`task board`, next to you) and `task status --all --json` show the columns planned / in progress
-  / test / review / parked-done without spending tokens.
+  / review / test / parked-done without spending tokens. Role colors: working green, blocked red (needs the
+  user), done cyan, idle grey.
 
 ## What you keep up to date
 - `task epic sync` refreshes the task list in EPIC.md (Azure / GitHub state); run it after creating or
