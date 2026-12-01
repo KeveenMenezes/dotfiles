@@ -410,6 +410,20 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
 - **EPIC.md in every task agent:** a CLAUDE.md import from outside the folder makes Claude ask about external
   imports in every new folder, so the SessionStart hook adds EPIC.md instead (on start, resume and clear), and
   after a compaction it adds the current TASK.md too.
+- **Task cycle:** plan → dev → review → test → docs → pr (a PR round with colleagues returns to plan), exits
+  done / descartada / pausada. The state is `.task/state.json` (stage, stage log with times, `ready`, rounds),
+  written only by `task` under an exclusive lock (flock(2); perl takes it on macOS, which has no flock(1)).
+  The agent says a stage is done with `task ready . <next>`; the user confirms with `task stage <id> <next>`.
+  `task migrate-stage` infers a first stage for existing tasks (upstream state, open PR, commits; dry run by default).
+- **Change map:** `.task/map.json`, built by the implementer in plan: nodes (external / service / data / flag /
+  test / api, a one-line summary, status planejado / fazendo / feito / falhou) and edges `A B` = A depends on B.
+  `task map <id> render` draws it left to right with graph-easy (Graph::Easy in `~/.local/perl5`; south or the
+  work order alone when the pane is narrow), colored by status, with everything depending on a failed node
+  shown as bloqueado; `order` prints the work order, `mermaid` a flowchart for the PR description.
+- **Task control tab (`TASK_CYCLE=1`):** the implementer on the left; on the right the cycle panel
+  (`task cycle <id> --watch`: stage strip, round, time in stage, what waits on you, Next step) over the map
+  panel (`task map <id> render --watch`). Both redraw only when their files change. In the workspaces layout
+  the task's workspace is named with its stage (`6424 · inatividade · dev`, `… · pr r2`); lookups still match.
 
 | Command | What it does |
 | --- | --- |
@@ -417,6 +431,9 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
 | `task open <id> [--no-agent] [--no-focus]` / `task list [--all] [--json]` | Brings the task up (tab or workspace) + implementer, unparking it / tasks with epic, on screen (●), parked (◌) and live role states |
 | `task park <id> [--force]` / `task autopark [epic…] [--dry-run]` | Parks a task (off screen, sessions kept) / parks those done upstream or idle >= 8h with a Next step |
 | `task board [epic] [--json\|--once]` / `task board <epic> --restart` | Live board of the epic (runs in the control tab) / restart it with the current code |
+| `task stage <id\|.> [stage] [--json]` / `task ready <id\|.> <next> [--note T]` | Shows or sets (confirms) the cycle stage / the agent proposes the next stage |
+| `task migrate-stage [epic] [--apply] [--no-pr]` | First stage for active tasks without one (dry run by default) |
+| `task cycle <id\|.> [--watch\|--json]` / `task map <id\|.> add-node\|add-edge\|set\|render [--watch]\|order\|mermaid\|show` | Cycle panel / change map |
 | `task bg [id]` | First pane of the task's `bg` tab (created on demand) |
 | `task desk [personal\|<work name>] [--no-agent]` | The account desk with its triage / docs / infra agents |
 | `task epic relayout <epic> [--apply]` | Moves an existing epic to the current layout; dry run by default |
