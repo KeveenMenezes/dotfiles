@@ -15,6 +15,7 @@ TASK_ROLES=(implementer tester reviewer)
 TEMPLATES="$DOT/task/templates"
 ROLES_DIR="$DOT/task/roles"
 SESSION_HOOK="$DOT/task/hooks/session-start.sh"
+STOP_HOOK="$DOT/task/hooks/stop-reminder.sh" # task folders only (it does nothing elsewhere)
 
 WORK_ROOT=$TASK_ROOT
 WORK_REPOS=$TASK_REPOS_DIR
@@ -95,7 +96,7 @@ section_first_line() { # file heading -> first non-empty line under "## heading"
 
 write_claude_settings() { # dir: SessionStart(compact) hook that re-injects TASK.md / EPIC.md after a compaction
     mkdir -p "$1/.claude"
-    render "$TEMPLATES/settings.json" "HOOK=$SESSION_HOOK" >"$1/.claude/settings.json"
+    render "$TEMPLATES/settings.json" "HOOK=$SESSION_HOOK" "STOP_HOOK=$STOP_HOOK" >"$1/.claude/settings.json"
 }
 
 # ── epics ────────────────────────────────────────────────────────────────────

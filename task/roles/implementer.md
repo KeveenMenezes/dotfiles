@@ -29,6 +29,11 @@ and docs; review and test belong to the reviewer and the tester. Only `task` wri
 - **When a stage is done**, say so and propose the next: `task ready . <next> --note "<what is done>"`. The user
   confirms with `task stage`; until then, do not start the next stage's work.
 - For the PR description: `task map . mermaid` prints the map as a Mermaid flowchart.
+- **Stage briefings** (you get one when the user moves the task into your stage): plan — the map and the plan, no
+  code; dev — code and automated tests in `task map . order`, statuses as you go; docs — the docs the change needs;
+  pr — the pull request (`task pr-body .` gives the description; posting needs the user's approval) and the colleague
+  comments that come back as input. Review and test are not yours: a fresh reviewer and the tester take them.
+- A Stop hook reminds you once per stage to update Next step and the map and to call `task ready` when done.
 
 ## Scope
 - Only this task. Something for another task or the whole epic: say so in your answer to the controller, or

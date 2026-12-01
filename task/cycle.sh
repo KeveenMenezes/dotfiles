@@ -124,16 +124,78 @@ cmd_stage() { # <id|.> [stage] [--yes] [--json]: show or set the stage (the user
             warn "$(task_label "$id"): $prev → $s is not a usual step (forward one, back to dev/plan, pr → plan, done only from pr)"
             ((yes)) || cycle_ask "move anyway?" || { info "stage unchanged ($prev)"; return 0; }
         fi
+        if cycle_map_gate "$id" "$prev" "$s"; then # leaving plan with an empty map (spec §4)
+            warn "$(task_label "$id"): leaving plan with an empty change map (task map $id add-node …)"
+            ((yes)) || cycle_ask "leave plan anyway?" || { info "stage unchanged ($prev)"; return 0; }
+        fi
         with_lock "$(state_file "$id")" state_apply "$id" --arg s "$s" --arg by "${TASK_STAGE_BY:-user}" '
             .rounds = ((.rounds // 0) + (if .stage == "pr" and $s == "plan" then 1 else 0 end)) |
             .stage_log = ((.stage_log // []) + [{stage: $s, from: .stage, at: $now, ts: (now | floor), by: $by}]) |
             .stage = $s | .ready = null'
         [[ $prev != "$s" ]] && task_log "$id" "stage: ${prev:-none} → $s"
         cycle_relabel "$id"
+        [[ $prev != "$s" ]] && cycle_roles "$id" "$prev" "$s"
         cycle_exit "$id" "$s" "$yes"
     fi
     if ((json)); then state_read "$id" | jq -c --arg id "$id" '{id: $id} + .'
     else info "$(task_label "$id"): $(state_read "$id" | jq -r '(.stage // "stage not set (task stage '"$id"' <stage>)") + (if .ready then " · ready for \(.ready.next) (task stage '"$id"' \(.ready.next))" else "" end)')"; fi
+}
+
+cycle_map_gate() { # id prev next -> 0 when leaving plan (to a stage) with an empty map
+    [[ $2 == plan && $3 != plan && $3 != paused && $3 != discarded ]] || return 1
+    [[ $(python3 -I "$DOT/task/map.py" "$(map_file "$1")" show 2>/dev/null | jq '.nodes | length') == 0 ]]
+}
+
+cycle_role_of() { case $1 in review) echo reviewer ;; test) echo tester ;; plan | dev | docs | pr) echo implementer ;; esac; }
+
+cycle_briefing() { # id stage -> the message the stage's role gets when the stage starts (spec §3)
+    local id=$1 s=$2 r what
+    r=$(state_read "$id" | jq -r '.rounds // 0')
+    case $s in
+    plan) what="build or refresh the change map (task map . add-node / add-edge, labels and summaries in English) and the plan in TASK.md; no code yet" ;;
+    dev) what="write the code and the automated tests, in the order of task map . order; set each node's status (task map . set <node> doing|done|failed)" ;;
+    review) what="fresh, read-only review of the change (the diff of the task branch, or of what changed since the last review in a new round); write the findings in TASK.md; change no code" ;;
+    test) what="run the real flow (dev environment, end to end); set the map statuses (done / failed); write no feature code" ;;
+    docs) what="update the docs the change needs (README, ADRs; task map . mermaid for a diagram)" ;;
+    pr) what="prepare the pull request (task pr-body . gives the description; posting needs the user's approval); colleague comments come to you as input" ;;
+    esac
+    printf 'Stage %s%s of task %s started (confirmed by the user). Your part: %s. Follow the "%s" briefing in your role prompt. Keep TASK.md Next step and the map statuses current, in English. When the stage is done: task ready . <next> --note "<what is done>".' \
+        "$s" "$( ((r > 0)) && echo " (round $r)")" "$id" "$what" "$s"
+}
+
+cycle_roles() { # id prev next: the role of the new stage gets its briefing (born if needed; the reviewer fresh), the
+    # previous role is parked (its pane closed, session kept) unless working or blocked; the implementer's pane stays
+    # (it anchors the task's tab). TASK_CYCLE_ROLES=0 turns this off.
+    [[ ${TASK_CYCLE_ROLES:-1} == 1 ]] || return 0
+    local id=$1 prev=$2 s=$3 nr pr md old prevs name pane st _
+    nr=$(cycle_role_of "$s") pr=$(cycle_role_of "$prev")
+    md="$(task_dir "$id")/TASK.md"
+    if [[ -n $pr && $pr != "$nr" && $pr != implementer ]]; then cycle_park_role "$id" "$pr"; fi
+    [[ -n $nr ]] || return 0
+    if [[ $nr == reviewer && $prev != review ]]; then # a fresh reviewer for each review
+        old=$(fm_get "$md" session_reviewer)
+        if [[ -n $old ]]; then
+            cycle_park_role "$id" reviewer
+            prevs=$(fm_get "$md" previous_reviewer)
+            fm_set "$md" previous_reviewer "$old${prevs:+,$prevs}"
+            fm_del "$md" session_reviewer
+        fi
+    fi
+    name=$( ("$SELF" agent "$id" "$nr") 2>/dev/null | tail -1) || true
+    [[ -n $name ]] || { warn "could not start the $nr of $id"; return 0; }
+    hj agent prompt "$name" "$(cycle_briefing "$id" "$s")" >/dev/null 2>&1 || warn "could not brief $name"
+    task_log "$id" "cycle: $s → $nr ($name) briefed"
+}
+
+cycle_park_role() { # id role: closes the role's pane when its agent is idle (the session stays, resumable)
+    local id=$1 role=$2 u pane _ st
+    u=$(fm_get "$(task_dir "$id")/TASK.md" "session_$role")
+    [[ -n $u ]] || return 0
+    read -r pane _ < <(agent_of_session "$u") || true
+    [[ -n $pane ]] || return 0
+    st=$(hj pane get "$pane" | jq -r '.result.pane.agent_status // ""')
+    if [[ $st == working || $st == blocked ]]; then warn "the $role of $id is $st: left as it is"; return 0; fi
+    hj pane close "$pane" >/dev/null 2>&1 && task_log "$id" "cycle: $role parked (session kept)"
 }
 
 cycle_exit() { # id stage yes: what an exit does (spec §2) — done → offer task close; discarded → offer task close (the
@@ -269,7 +331,7 @@ cmd_map() { # <id|.> add-node|add-edge|set|render [--watch]|mermaid|order|show �
         return 0 ;;
     render)
         if [[ " $* " == *" --watch "* ]]; then
-            panel_watch "map_sig $id" "map_frame $id"
+            panel_watch "map_sig $id" "map_frame $id" "map_key $id"
             return
         fi
         python3 -I "$DOT/task/map.py" "$f" render "$@" ;;
@@ -355,13 +417,16 @@ cmd_cycle() { # <id|.> [--watch] [--json]
             '{id: $id, label: $label} + . + {map: $map}' <<<"$(state_read "$id")"
         return
     fi
-    if ((watch)); then panel_watch "cycle_sig $id" "cycle_frame $id"; return; fi
+    if ((watch)); then panel_watch "cycle_sig $id" "cycle_frame $id" "cycle_key $id"; return; fi
     board_size
     cycle_frame "$id" "$B_COLS" "$B_LINES"
 }
 
-panel_watch() { # "sig-fn args" "frame-fn args": full-pane panel, redrawn only when the inputs or the size change
-    local sigcmd=$1 framecmd=$2 sig="" last="" frame shown="" key
+panel_watch() { # "sig-fn args" "frame-fn args" ["key-fn args"]: full-pane panel, redrawn only when the inputs, the size
+    # or the message line change; keys other than q (quit) and r (redraw) go to key-fn, which may set PANEL_MSG
+    local sigcmd=$1 framecmd=$2 keycmd=${3:-} sig="" last="" frame shown="" key
+    PANEL_MSG="" PANEL_PENDING=""
+    [[ -n ${PANEL_LOG:-} ]] && exec 2>>"$PANEL_LOG" # debugging: the alternate screen hides errors
     export LC_ALL=${LC_ALL:-en_US.UTF-8}
     BOARD_STTY=$(stty -g </dev/tty 2>/dev/null || true)
     stty -echo </dev/tty 2>/dev/null || true
@@ -372,9 +437,15 @@ panel_watch() { # "sig-fn args" "frame-fn args": full-pane panel, redrawn only w
     trap ':' WINCH
     while :; do
         board_size
-        sig="$($sigcmd) ${B_COLS}x$B_LINES"
+        sig="$($sigcmd) ${B_COLS}x$B_LINES $PANEL_MSG"
         if [[ $sig != "$last" ]]; then
-            frame=$($framecmd "$B_COLS" "$B_LINES" 2>&1 | head -n "$((B_LINES - 1))")
+            if [[ -n $PANEL_MSG ]]; then
+                # (|| true: a frame taller than the pane makes head close the pipe; pipefail must not end the panel)
+                frame=$($framecmd "$B_COLS" "$((B_LINES - 1))" 2>&1 | head -n "$((B_LINES - 2))") || true
+                frame+=$'\n\033[38;2;255;192;102m'"${PANEL_MSG:0:$((B_COLS - 1))}"$'\033[0m'
+            else
+                frame=$($framecmd "$B_COLS" "$B_LINES" 2>&1 | head -n "$((B_LINES - 1))") || true
+            fi
             frame=${frame//$'\n'/$'\033[K\n'}$'\033[K'
             last=$sig
             if [[ $frame != "$shown" ]]; then
@@ -386,8 +457,82 @@ panel_watch() { # "sig-fn args" "frame-fn args": full-pane panel, redrawn only w
         key=""
         IFS= read -rsn1 -t 1 key </dev/tty || continue
         [[ $key == q ]] && exit 0
-        [[ $key == r ]] && last=""
+        if [[ $key == r ]]; then last=""; PANEL_MSG=""; continue; fi
+        if [[ -n $keycmd ]]; then $keycmd "$key"; last=""; fi
     done
+}
+
+map_key() { # id key: the map panel's keys (spec §5)
+    case $2 in '?') PANEL_MSG="map: A ──> B = A depends on B · r redraw · q quit · statuses change with task map <id> set" ;; esac
+}
+
+cycle_key() { # id key: the cycle panel's keys (spec §5); unusual steps and leaving plan with an empty map need the same
+    # key twice
+    local id=$1 k=$2 st s i target="" why=""
+    st=$(state_read "$id")
+    s=$(jq -r '.stage // ""' <<<"$st")
+    case $k in
+    y) target=$(jq -r '.ready.next // ""' <<<"$st")
+        [[ -n $target ]] || { PANEL_MSG="nothing to confirm: no stage proposed (task ready)"; return 0; } ;;
+    ']') i=$(cycle_index "$s")
+        if [[ -z $s || $s == paused ]]; then target=plan
+        elif [[ $s == pr ]]; then target=done
+        elif ((i >= 0)); then target=${CYCLE_STAGES[$((i + 1))]}
+        else PANEL_MSG="the task is $s: no next stage"; return 0; fi ;;
+    '[') i=$(cycle_index "$s")
+        ((i > 0)) || { PANEL_MSG="no previous stage"; return 0; }
+        target=${CYCLE_STAGES[$((i - 1))]} ;;
+    p) target=paused ;;
+    s) cycle_ask_stage "$id"; return 0 ;;
+    c) PANEL_MSG=$(cycle_comments_key "$id"); return 0 ;;
+    a) PANEL_MSG=$(cycle_drafts_key "$id"); return 0 ;;
+    '?') PANEL_MSG="y confirm · ] next · [ previous · p pause · s ask for a stage · c PR comments · a approve drafts · r redraw · q quit"; return 0 ;;
+    *) return 0 ;;
+    esac
+    cycle_step_ok "$s" "$target" || why="${s:-no stage} → $target is not a usual step"
+    if cycle_map_gate "$id" "$s" "$target"; then why="${why:+$why; }the change map is empty"; fi
+    if [[ -n $why && $PANEL_PENDING != "$k$target" ]]; then
+        PANEL_PENDING="$k$target"
+        PANEL_MSG="press $k again for $target: $why" # the key first: narrow panes cut the line
+        return 0
+    fi
+    PANEL_PENDING=""
+    PANEL_MSG=$( (TASK_STAGE_BY=user cmd_stage "$id" "$target" --yes) 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -v '^$' | tail -1)
+}
+
+cycle_ask_stage() { # id: asks the implementer to propose a stage from the development work only (key s)
+    local id=$1 name
+    name=$(agent_name_for task "$id" implementer)
+    if ! hj agent get "$name" >/dev/null 2>&1; then PANEL_MSG="no implementer running (task agent $id implementer)"; return 0; fi
+    hj agent prompt "$name" "The user asks you to propose the stage of this task. Judge only the development work (plan written? map built? code done? automated tests passing? QA running?), never the PR, the branch or the Azure/GitHub state. Then run: task ready . <stage> --note \"<why>\"." >/dev/null 2>&1 &&
+        PANEL_MSG="asked $name to propose a stage" || PANEL_MSG="could not reach $name"
+}
+
+cycle_comments_key() { echo "no new PR comments"; }   # replaced by the PR rounds (spec §6)
+cycle_drafts_key() { echo "no drafts to approve"; }   # replaced by the PR rounds (spec §6)
+
+cmd_hooks() { # [--apply]: writes the current hooks (SessionStart, Stop) into every task folder's .claude/settings.json
+    local apply=0 s md d f tmp n=0
+    [[ ${1:-} == --apply ]] && apply=1
+    for s in $(all_spaces); do
+        use_space "$s"
+        for md in "$TASK_ROOT"/*/TASK.md; do
+            [[ -f $md ]] || continue
+            d=$(dirname "$md")
+            f="$d/.claude/settings.json"
+            tmp=$(mktemp)
+            render "$TEMPLATES/settings.json" "HOOK=$SESSION_HOOK" "STOP_HOOK=$STOP_HOOK" >"$tmp"
+            if ! cmp -s "$tmp" "$f"; then
+                n=$((n + 1))
+                printf '%s\n' "${d#"$HOME"/}"
+                ((apply)) && { mkdir -p "$d/.claude"; cp "$tmp" "$f"; }
+            fi
+            rm -f "$tmp"
+        done
+    done
+    if ((n == 0)); then info "every task folder has the current hooks"
+    elif ((apply)); then info "$n task folders updated (agents pick the hooks up on their next session start)"
+    else info "dry run: $n task folders to update (task hooks --apply)"; fi
 }
 
 cycle_panels_up() { # id implementer-pane [force]: implementer top-left, cycle panel top-right, the map full width at the

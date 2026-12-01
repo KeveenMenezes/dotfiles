@@ -29,6 +29,7 @@
 #   task migrate-stage --unset-inferred [--apply]   unsets stages an older migrate-stage inferred from upstream
 #   task migrate-stage --lang-en [--apply]   rewrites Portuguese stages and map statuses in English (dry run by default)
 #   task cycle <id|.> [--watch|--json]       cycle panel: stage strip, round, time in stage, what waits on you, Next step
+#   task hooks [--apply]                     writes the current hooks (SessionStart, Stop) into task folders
 #   task panels <id|.>                       adds the cycle + map panels to a live task (idle implementer only)
 #   task map <id|.> add-node ID KIND LABEL [--summary S] [--link L] | add-edge FROM TO | set NODE STATUS
 #                   | render [--watch] | order | mermaid | show   change map (.task/map.json): FROM depends on TO
@@ -710,6 +711,7 @@ ready) shift; cmd_ready "$@" ;;
 migrate-stage) shift; cmd_migrate_stage "$@" ;;
 cycle) shift; cmd_cycle "$@" ;;
 panels) shift; cmd_panels "$@" ;;
+hooks) shift; cmd_hooks "$@" ;;
 map) shift; cmd_map "$@" ;;
 bg) shift; cmd_bg "$@" ;;
 desk) shift; cmd_desk "$@" ;;

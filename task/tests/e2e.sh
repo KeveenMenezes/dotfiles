@@ -125,6 +125,7 @@ printf '#!/bin/bash\nexec %s --session %s "$@"\n' "$H" "$SESSION" >"$T/bin/herdr
 chmod +x "$T"/bin/*
 
 export TASK_CONFIG="$T/config.sh" TASK_AZ="$T/bin/az" TASK_GH="$T/bin/gh" TASK_DIRENV=0
+export TASK_CYCLE_ROLES=0 # stage changes do not start role agents, except in the "roles per stage" checks
 # the layout is explicit: tabs here (the installed herdr may already have workspace groups); the groups section
 # at the end runs auto against E2E_GROUPS_BIN. The PR cache of the board stays in the test folder.
 export TASK_LAYOUT=tabs XDG_CACHE_HOME="$T/cache"
@@ -585,6 +586,71 @@ tk pane report-agent "$(tabpane w5 implementer)" --source e2e --agent claude --s
 check "task panels refuses a working implementer" bash -c "! '$TASK' panels w5 2>/dev/null"
 check "and touches nothing there" test -z "$(tabpane w5 cycle)"
 tk pane report-agent "$(tabpane w5 implementer)" --source e2e --agent claude --state idle >/dev/null 2>&1
+
+echo "P2: map gate, Stop hook, hooks, roles per stage, panel keys"
+"$TASK" new - gat --repo repo-a --epic 70-test-epic --no-open >/dev/null 2>&1
+"$TASK" stage gat plan >/dev/null 2>&1
+check "leaving plan with an empty map warns (and asks with a terminal)" bash -c "'$TASK' stage gat dev 2>&1 </dev/null | grep -q 'leaving plan with an empty change map'"
+G="$W/gat"
+check "new task folders get the Stop hook" jq -e '.hooks.Stop[0].hooks[0].command | test("stop-reminder.sh")' "$G/.claude/settings.json"
+sh() { jq -nc --arg c "$1" --argjson a "${2:-false}" '{cwd: $c, stop_hook_active: $a}' | bash "$DOT/task/hooks/stop-reminder.sh"; }
+eq "Stop hook: the first stop in a stage gets the reminder" "$(sh "$G/repo-a" | jq -r .decision)" "block"
+check "Stop hook: once per stage (no second reminder)" test -z "$(sh "$G/repo-a")"
+"$TASK" stage gat review >/dev/null 2>&1
+check "Stop hook: a new stage reminds again" grep -q 'stage review' <<<"$(sh "$G")"
+"$TASK" stage gat dev >/dev/null 2>&1
+check "Stop hook: never while a Stop hook is active (no loop)" test -z "$(sh "$G" true)"
+check "Stop hook: nothing outside task folders" test -z "$(sh "$T")"
+echo '{}' >"$G/.claude/settings.json"
+check "task hooks: dry run lists a folder with old hooks" grep -q 'gat' <<<"$("$TASK" hooks 2>&1)"
+"$TASK" hooks --apply >/dev/null 2>&1
+check "task hooks --apply writes the Stop hook back" jq -e '.hooks.Stop' "$G/.claude/settings.json"
+# roles per stage (real agents, Haiku): dev → implementer, review → a fresh reviewer, test → tester (reviewer parked)
+"$TASK" new - rol --repo repo-a --epic 70-test-epic --no-open >/dev/null 2>&1
+RL="$W/rol/TASK.md"
+"$TASK" stage rol plan >/dev/null 2>&1
+"$TASK" map rol add-node a service "a piece" >/dev/null 2>&1
+TASK_CYCLE_ROLES=1 "$TASK" stage rol dev >/dev/null 2>&1
+check "stage dev: the implementer is born and briefed" grep -q 'cycle: dev → implementer (trol-impl) briefed' "$RL"
+tk agent wait trol-impl --until idle --timeout 120000 >/dev/null 2>&1
+TASK_CYCLE_ROLES=1 "$TASK" stage rol review >/dev/null 2>&1
+check "stage review: a reviewer is born and briefed" grep -q 'cycle: review → reviewer (trol-rev) briefed' "$RL"
+rev1=$(fm "$RL" session_reviewer)
+# the briefing is in the reviewer's transcript (the screen may show a long prompt as pasted text)
+for _ in $(seq 30); do grep -qs 'Stage review' $(find "$HOME"/.claude*/projects -name "$rev1.jsonl" 2>/dev/null) && break; sleep 1; done
+check "the reviewer's briefing names its stage" bash -c "grep -qs 'Stage review' \$(find \"\$HOME\"/.claude*/projects -name '$rev1.jsonl' 2>/dev/null)"
+check "the implementer's pane stays (it anchors the tab)" test -n "$(tabpane rol implementer)"
+tk agent wait trol-rev --until idle --timeout 120000 >/dev/null 2>&1
+TASK_CYCLE_ROLES=1 "$TASK" stage rol test >/dev/null 2>&1
+check "stage test: the tester is born" grep -q 'cycle: test → tester (trol-test) briefed' "$RL"
+check "and the idle reviewer is parked (pane closed, session kept)" bash -c "grep -q 'cycle: reviewer parked' '$RL' && [[ -n \$(awk -F': ' '/^session_reviewer:/{print \$2}' '$RL') ]]"
+tk agent wait trol-test --until idle --timeout 120000 >/dev/null 2>&1
+TASK_CYCLE_ROLES=1 "$TASK" stage rol review --yes >/dev/null 2>&1
+check "a new review gets a fresh reviewer (old session kept as previous)" bash -c "[[ '$rev1' != \"\$(awk -F': ' '/^session_reviewer:/{print \$2}' '$RL')\" ]] && grep -q '^previous_reviewer: $rev1' '$RL'"
+# panel keys: y confirms the proposed stage; ? shows the keys (the panel runs with TASK_CYCLE_ROLES=0 from the server)
+for a in trol-impl trol-rev trol-test; do tk agent wait "$a" --until idle --timeout 60000 >/dev/null 2>&1; done
+po=$("$TASK" panels rol 2>&1)
+rp=$(tabpane rol cycle)
+check "task panels on the roles task" test -n "$rp" || printf '    %s\n' "$po"
+"$TASK" ready rol test --note "review done" >/dev/null 2>&1
+for _ in $(seq 30); do grep -q 'confirm: review done' <<<"$(tk pane read "$rp" --source visible 2>/dev/null)" && break; sleep 1; done
+tk pane send-keys "$rp" y >/dev/null 2>&1
+sleep 3
+eq "cycle panel key y: the proposed stage is confirmed" "$("$TASK" stage rol --json 2>/dev/null | jq -r .stage)" "test"
+[[ $("$TASK" stage rol --json 2>/dev/null | jq -r .stage) == test ]] || {
+    printf '    pane %s (%s):\n' "$rp" "$(tk pane process-info --pane "$rp" 2>/dev/null | jq -c '[.result.process_info.foreground_processes[]?.argv[2:4]]')"
+    tk pane read "$rp" --source visible 2>/dev/null | grep -v '^[[:space:]]*$' | tail -12 | sed 's/^/    cyc│ /'
+}
+tk pane send-keys "$rp" "?" >/dev/null 2>&1
+sleep 2
+check "cycle panel key ?: the keys" grep -q 'y confirm' <<<"$(tk pane read "$rp" --source visible 2>/dev/null)"
+tk pane send-keys "$rp" "[" >/dev/null 2>&1
+sleep 2
+check "cycle panel: an unusual step ([ test → review) asks for the key again" grep -q 'press \[ again' <<<"$(tk pane read "$rp" --source visible 2>/dev/null)"
+eq "and nothing moved yet" "$("$TASK" stage rol --json 2>/dev/null | jq -r .stage)" "test"
+tk pane send-keys "$rp" "[" >/dev/null 2>&1
+sleep 3
+eq "the second press moves it" "$("$TASK" stage rol --json 2>/dev/null | jq -r .stage)" "review"
 
 # ── workspace per task: herdr with workspace groups (E2E_GROUPS_BIN) ──────────
 if [[ -z ${E2E_GROUPS_BIN:-} ]]; then

@@ -420,6 +420,16 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   Usual steps: forward one, back to dev or plan, pr → plan (a new round), any → paused / discarded, done only from
   pr; anything else warns and asks (never refuses). Exits: done and discarded offer `task close` (the branches
   stay), paused parks the task (its name says `paused` when it comes back). `task status` shows the stage.
+  Leaving plan with an empty change map warns and asks.
+- **Roles per stage:** when the user confirms a stage, its role gets a short briefing (and is started if needed):
+  the implementer for plan / dev / docs / pr (one session, resumed), a fresh read-only reviewer for each review,
+  the tester for test (its own session). The previous role's pane is closed (its session kept) unless it is working
+  or blocked; the implementer's pane stays. `TASK_CYCLE_ROLES=0` turns this off. A Stop hook in each task folder
+  (`task/hooks/stop-reminder.sh`; `task hooks [--apply]` writes it into existing folders) reminds the agent once
+  per stage to update Next step and the map and to call `task ready`; it never loops.
+- **Panel keys:** cycle panel `y` confirm the proposed stage · `]` / `[` next / previous · `p` pause · `s` ask the
+  implementer to propose a stage · `c` PR comments · `a` approve drafts · `?` help · `r` redraw · `q` quit
+  (an unusual step or leaving plan with an empty map needs the key twice); map panel `?` · `r` · `q`.
   The stage is the development phase, never a mirror of Azure DevOps or GitHub: it changes only through `task stage`
   (the user) or `task ready` + the user's confirmation; upstream data may only show as a badge. A task without a
   stage shows "stage not set" (panel and workspace name). `task migrate-stage` only gives tasks an empty state;
