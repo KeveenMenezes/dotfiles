@@ -352,8 +352,9 @@ cycle_title() { # id panel -> header line
 cycle_sig() { # id -> changes when the panel can change (its files; no clock: the panel shows "since HH:MM")
     local d
     d=$(task_dir "$1")
-    printf '%s %s %s' "$(mtime "$d/.task/state.json" 2>/dev/null)" "$(mtime "$d/TASK.md" 2>/dev/null)" \
-        "$(mtime "$d/.task/map.json" 2>/dev/null)"
+    printf '%s %s %s %s %s %s' "$(mtime "$d/.task/state.json" 2>/dev/null)" "$(mtime "$d/TASK.md" 2>/dev/null)" \
+        "$(mtime "$d/.task/map.json" 2>/dev/null)" "$(mtime "$d/.task/pr.json" 2>/dev/null)" \
+        "$(mtime "$d/.task/pr-seen.json" 2>/dev/null)" "$(ls "$d/.task/drafts" 2>/dev/null | paste -sd, -)"
 }
 
 cycle_frame() { # id cols lines -> the cycle panel: stage strip, round, time in stage, Next step, what waits on you
@@ -395,6 +396,19 @@ cycle_frame() { # id cols lines -> the cycle panel: stage strip, round, time in 
         printf '%smap: %s%s\n' "$D" "$m" "$R"
     elif [[ -n $s && $s != plan ]]; then waits+=("${Y}map:$R empty (the implementer builds it in plan)")
     fi
+    # PR rounds: new colleague comments are input, drafts wait for a, a merged PR is information (y: done)
+    local pj="$(task_dir "$id")/.task/pr.json" nc nd
+    if [[ -s $pj ]]; then
+        nc=$(pr_new_comments "$id" | jq length)
+        ((nc > 0)) && waits+=("${Y}PR:$R $nc new comment$( ((nc > 1)) && echo s || true) (c sends them to the implementer)")
+        jq -e 'any(.prs[]; .merged)' "$pj" >/dev/null 2>&1 && waits+=("${Y}PR merged:$R y exits to done")
+        jq -e '.stale' "$pj" >/dev/null 2>&1 && waits+=("${D}PR data stale since $(date -r "$(mtime "$pj")" '+%H:%M') (gh failed: VPN?)$R")
+    fi
+    local dr=("$(task_dir "$id")/.task/drafts"/reply-*.md) # (no ls | wc: under pipefail a missing file ends the panel)
+    nd=0
+    [[ -e ${dr[0]} ]] && nd=${#dr[@]}
+    ((nd > 0)) && waits+=("${Y}drafts:$R $nd repl$( ((nd > 1)) && echo ies || echo y) (a posts them)")
+    [[ -f $(task_dir "$id")/.task/drafts/nudge.md ]] && waits+=("${Y}nudge:$R no answer for 24 working hours (a copies it)")
     if ((${#waits[@]})); then
         printf '\n%swaiting on you%s\n' "$B" "$R"
         printf '  %s\n' "${waits[@]}"
@@ -407,9 +421,12 @@ cycle_frame() { # id cols lines -> the cycle panel: stage strip, round, time in 
     printf '\n%s%s%s\n' "$D" "$(jq -r '[.stage_log[-3:][] | "\(.at[11:16]) \(.from // "·") → \(.stage)"] | join("  ")' <<<"$st" 2>/dev/null)" "$R"
 }
 
-cmd_cycle() { # <id|.> [--watch] [--json]
-    local id="" watch=0 json=0 a
-    for a in "$@"; do case $a in --watch) watch=1 ;; --json) json=1 ;; *) id=$a ;; esac; done
+cmd_cycle() { # <id|.> [--watch] [--json] | --key K (one panel key, for scripts and tests) | --tick
+    local id="" watch=0 json=0 tick=0 key="" a
+    while (($#)); do
+        case $1 in --watch) watch=1 ;; --json) json=1 ;; --tick) tick=1 ;; --key) key=${2:-}; shift ;; *) id=$1 ;; esac
+        shift
+    done
     cycle_id "$id"
     id=$CYCLE_ID
     if ((json)); then
@@ -417,14 +434,16 @@ cmd_cycle() { # <id|.> [--watch] [--json]
             '{id: $id, label: $label} + . + {map: $map}' <<<"$(state_read "$id")"
         return
     fi
-    if ((watch)); then panel_watch "cycle_sig $id" "cycle_frame $id" "cycle_key $id"; return; fi
+    if ((watch)); then panel_watch "cycle_sig $id" "cycle_frame $id" "cycle_key $id" "cycle_tick $id"; return; fi
+    if [[ -n $key ]]; then PANEL_MSG="" PANEL_PENDING=${PANEL_PENDING:-}; cycle_key "$id" "$key"; printf '%s\n' "$PANEL_MSG"; return; fi
+    if ((tick)); then cycle_tick "$id"; wait; return; fi
     board_size
     cycle_frame "$id" "$B_COLS" "$B_LINES"
 }
 
 panel_watch() { # "sig-fn args" "frame-fn args" ["key-fn args"]: full-pane panel, redrawn only when the inputs, the size
     # or the message line change; keys other than q (quit) and r (redraw) go to key-fn, which may set PANEL_MSG
-    local sigcmd=$1 framecmd=$2 keycmd=${3:-} sig="" last="" frame shown="" key
+    local sigcmd=$1 framecmd=$2 keycmd=${3:-} tickcmd=${4:-} sig="" last="" frame shown="" key
     PANEL_MSG="" PANEL_PENDING=""
     [[ -n ${PANEL_LOG:-} ]] && exec 2>>"$PANEL_LOG" # debugging: the alternate screen hides errors
     export LC_ALL=${LC_ALL:-en_US.UTF-8}
@@ -437,6 +456,7 @@ panel_watch() { # "sig-fn args" "frame-fn args" ["key-fn args"]: full-pane panel
     trap ':' WINCH
     while :; do
         board_size
+        [[ -n $tickcmd ]] && { $tickcmd || true; }
         sig="$($sigcmd) ${B_COLS}x$B_LINES $PANEL_MSG"
         if [[ $sig != "$last" ]]; then
             if [[ -n $PANEL_MSG ]]; then
@@ -473,6 +493,8 @@ cycle_key() { # id key: the cycle panel's keys (spec §5); unusual steps and lea
     s=$(jq -r '.stage // ""' <<<"$st")
     case $k in
     y) target=$(jq -r '.ready.next // ""' <<<"$st")
+        # in pr, a merged PR is information: y exits to done
+        if [[ -z $target && $s == pr ]] && jq -e 'any(.prs[]; .merged)' "$(task_dir "$id")/.task/pr.json" >/dev/null 2>&1; then target=done; fi
         [[ -n $target ]] || { PANEL_MSG="nothing to confirm: no stage proposed (task ready)"; return 0; } ;;
     ']') i=$(cycle_index "$s")
         if [[ -z $s || $s == paused ]]; then target=plan
@@ -484,8 +506,8 @@ cycle_key() { # id key: the cycle panel's keys (spec §5); unusual steps and lea
         target=${CYCLE_STAGES[$((i - 1))]} ;;
     p) target=paused ;;
     s) cycle_ask_stage "$id"; return 0 ;;
-    c) PANEL_MSG=$(cycle_comments_key "$id"); return 0 ;;
-    a) PANEL_MSG=$(cycle_drafts_key "$id"); return 0 ;;
+    c) PANEL_MSG=$(cycle_comments_key "$id") || true; return 0 ;;
+    a) cycle_drafts_key_run "$id"; return 0 ;;
     '?') PANEL_MSG="y confirm · ] next · [ previous · p pause · s ask for a stage · c PR comments · a approve drafts · r redraw · q quit"; return 0 ;;
     *) return 0 ;;
     esac
@@ -497,7 +519,7 @@ cycle_key() { # id key: the cycle panel's keys (spec §5); unusual steps and lea
         return 0
     fi
     PANEL_PENDING=""
-    PANEL_MSG=$( (TASK_STAGE_BY=user cmd_stage "$id" "$target" --yes) 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -v '^$' | tail -1)
+    PANEL_MSG=$( (TASK_STAGE_BY=user cmd_stage "$id" "$target" --yes) 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -v '^$' | tail -1) || true
 }
 
 cycle_ask_stage() { # id: asks the implementer to propose a stage from the development work only (key s)
@@ -508,8 +530,16 @@ cycle_ask_stage() { # id: asks the implementer to propose a stage from the devel
         PANEL_MSG="asked $name to propose a stage" || PANEL_MSG="could not reach $name"
 }
 
-cycle_comments_key() { echo "no new PR comments"; }   # replaced by the PR rounds (spec §6)
-cycle_drafts_key() { echo "no drafts to approve"; }   # replaced by the PR rounds (spec §6)
+cycle_drafts_key_run() { # a, in the panel's own shell (PANEL_PENDING must survive between presses)
+    local id=$1 summary
+    summary=$(pr_drafts "$id" | paste -sd';' - | cut -c1-200)
+    if [[ $summary == "no drafts" ]]; then PANEL_MSG="no drafts"; return 0; fi
+    if [[ $PANEL_PENDING != a ]]; then PANEL_PENDING=a; PANEL_MSG="press a again to post: $summary"; return 0; fi
+    PANEL_PENDING=""
+    PANEL_MSG=$(pr_drafts "$id" --post --yes 2>&1 | tail -1) || true
+}
+
+cycle_comments_key() { pr_comments "$1" --send 2>&1 | tail -1; } # c: the new PR comments to the implementer
 
 cmd_hooks() { # [--apply]: writes the current hooks (SessionStart, Stop) into every task folder's .claude/settings.json
     local apply=0 s md d f tmp n=0
@@ -568,4 +598,198 @@ cmd_panels() { # <id|.>: adds the cycle and map panels beside a live task's impl
     cycle_panels_up "$id" "$pane" force
     cycle_relabel "$id"
     info "$(task_label "$id"): cycle and map panels added"
+}
+
+# ── PR rounds (spec §6) ──────────────────────────────────────────────────────
+# .task/pr.json       {prs: [{repo, number, url, state, draft, merged, me, comments: [{id, kind, author, body, path,
+#                     line, at}]}], fetched, stale}  — refreshed by `task pr <id> sync` (the cycle panel does it in pr)
+# .task/pr-seen.json  ids of comments already sent to the implementer
+# .task/pr-posted.json {at, reviewers, repo, number} — the last time replies were posted / review re-requested
+# .task/drafts/       reply-<comment id>.md (posted with `a`), nudge.md (copied, never posted)
+# Nothing reaches GitHub without the user's key press (a, or --post --yes on the CLI).
+
+pr_sync() { # id: refreshes .task/pr.json; when gh fails (no VPN…) the last good file stays, marked stale
+    local id=$1 dir f tmp wt b j n inline me ok=1 out=()
+    dir=$(task_dir "$id")
+    f="$dir/.task/pr.json"
+    mkdir -p "$dir/.task"
+    for wt in "$dir"/*/; do
+        wt=${wt%/}
+        [[ -e $wt/.git ]] || continue
+        b=$(git -C "$wt" branch --show-current 2>/dev/null) || continue
+        [[ -n $b ]] || continue
+        if ! j=$(gh_in "$wt" pr view "$b" --json url,number,state,isDraft,mergedAt,reviews,comments 2>&1); then
+            grep -qi 'no pull requests found' <<<"$j" || ok=0
+            continue
+        fi
+        j=$(sed -n '/^{/,$p' <<<"$j")
+        n=$(jq -r .number <<<"$j")
+        inline=$(gh_in "$wt" api "repos/{owner}/{repo}/pulls/$n/comments" 2>/dev/null | sed -n '/^\[/,$p') || true
+        me=$(gh_in "$wt" api user --jq .login 2>/dev/null | tail -1) || true
+        out+=("$(jq -c --arg repo "$(basename "$wt")" --arg me "$me" --argjson inline "${inline:-[]}" '
+            {repo: $repo, number, url, state, draft: (.isDraft // false), merged: ((.mergedAt // "") != ""), me: $me,
+             comments: ([.reviews[]? | select((.body // "") != "") |
+                          {id: ("r" + (.id | tostring)), kind: "review", author: .author.login, body, at: .submittedAt}] +
+                        [.comments[]? | {id: ("c" + (.id | tostring)), kind: "comment", author: .author.login, body, at: .createdAt}] +
+                        [$inline[]? | {id: ("i" + (.id | tostring)), kind: "inline", author: .user.login, body, path,
+                          line: (.line // .original_line), at: .created_at}])}' <<<"$j")")
+    done
+    tmp=$(mktemp "$dir/.task/.pr.XXXXXX")
+    if ((ok == 0)) && [[ -s $f ]]; then
+        jq '.stale = true' "$f" >"$tmp" && mv -f "$tmp" "$f"
+        return 0
+    fi
+    printf '%s\n' "${out[@]}" | jq -s --argjson stale "$((1 - ok))" '{prs: ., fetched: (now | floor), stale: ($stale == 1)}' >"$tmp" && mv -f "$tmp" "$f"
+}
+
+pr_new_comments() { # id -> JSON array of comments from others not sent to the implementer yet
+    local dir
+    dir=$(task_dir "$1")
+    [[ -s $dir/.task/pr.json ]] || { echo '[]'; return 0; }
+    jq -c --argjson seen "$(cat "$dir/.task/pr-seen.json" 2>/dev/null || echo '[]')" '
+        [.prs[] | .repo as $r | .number as $n | .me as $me | .comments[] |
+         select(.author != $me and (.id as $i | $seen | index($i) | not)) | . + {repo: $r, number: $n}]' "$dir/.task/pr.json"
+}
+
+pr_comments() { # id [--send]: the new comments as the implementer's input (triage); --send prompts it and marks them sent
+    local id=$1 send=${2:-} new msg name dir
+    dir=$(task_dir "$id")
+    new=$(pr_new_comments "$id")
+    [[ $(jq length <<<"$new") -gt 0 ]] || { echo "no new PR comments"; return 0; }
+    msg="New review comments on the pull request of task $id (round input). Triage each one: a question → write the answer as a draft in .task/drafts/reply-<id>.md (the user posts it with a); a change request → note it in TASK.md and propose task ready . plan --note \"PR round: <summary>\"; a disagreement → write it in TASK.md Next step for the user. Do not post anything yourself.
+$(jq -r '.[] | "- [\(.id)] \(.author) on \(.repo)#\(.number)\(if .path then " \(.path):\(.line // "")" else "" end): \(.body | gsub("\n"; " ") | .[0:400])"' <<<"$new")"
+    if [[ $send != --send ]]; then printf '%s\n' "$msg"; return 0; fi
+    name=$(agent_name_for task "$id" implementer)
+    hj agent get "$name" >/dev/null 2>&1 || { echo "no implementer running (task agent $id implementer)"; return 1; }
+    hj agent prompt "$name" "$msg" >/dev/null 2>&1 || { echo "could not reach $name"; return 1; }
+    jq -c --argjson new "$new" '. + [$new[].id] | unique' <(cat "$dir/.task/pr-seen.json" 2>/dev/null || echo '[]') >"$dir/.task/pr-seen.json.tmp" &&
+        mv -f "$dir/.task/pr-seen.json.tmp" "$dir/.task/pr-seen.json"
+    task_log "$id" "PR round: $(jq length <<<"$new") new comments sent to $name"
+    echo "sent $(jq length <<<"$new") comments to $name"
+}
+
+pr_drafts() { # id [--post [--yes]]: lists the drafts; --post posts the replies and re-requests review (only with --yes
+    # or a terminal confirmation: this writes to GitHub), the nudge is copied (TASK_CLIP, default pbcopy), never posted
+    local id=$1 post=${2:-} yes=${3:-} dir d f cid c wt n reviewers=() r posted=0
+    dir=$(task_dir "$id")
+    d="$dir/.task/drafts"
+    shopt -s nullglob
+    local replies=("$d"/reply-*.md) nudge="$d/nudge.md"
+    shopt -u nullglob
+    if [[ $post != --post ]]; then
+        ((${#replies[@]})) || [[ -f $nudge ]] || { echo "no drafts"; return 0; }
+        for f in "${replies[@]}"; do printf 'reply %s: %s\n' "$(basename "$f" .md | sed 's/^reply-//')" "$(head -c 120 "$f" | tr '\n' ' ')"; done
+        [[ -f $nudge ]] && printf 'nudge (copied, not posted): %s\n' "$(head -c 120 "$nudge" | tr '\n' ' ')"
+        return 0
+    fi
+    if [[ $yes != --yes ]]; then
+        [[ -t 0 ]] || { echo "posting to GitHub needs the user's confirmation (--yes or the a key)"; return 1; }
+        cycle_ask "post ${#replies[@]} replies and re-request review?" || { echo "nothing posted"; return 0; }
+    fi
+    mkdir -p "$d/sent"
+    for f in "${replies[@]}"; do
+        cid=$(basename "$f" .md | sed 's/^reply-//')
+        c=$(jq -c --arg i "$cid" '[.prs[] | .repo as $r | .number as $n | .comments[] | select(.id == $i) | . + {repo: $r, number: $n}][0] // empty' "$dir/.task/pr.json" 2>/dev/null)
+        [[ -n $c ]] || { echo "skipped $cid: not in the PR comments"; continue; }
+        wt="$dir/$(jq -r .repo <<<"$c")"
+        n=$(jq -r .number <<<"$c")
+        if [[ $(jq -r .kind <<<"$c") == inline ]]; then
+            gh_in "$wt" api -X POST "repos/{owner}/{repo}/pulls/$n/comments/${cid#i}/replies" -F "body=@$f" >/dev/null || { echo "failed: $cid"; continue; }
+        else
+            gh_in "$wt" pr comment "$n" --body-file "$f" >/dev/null || { echo "failed: $cid"; continue; }
+        fi
+        reviewers+=("$(jq -r .author <<<"$c")")
+        mv -f "$f" "$d/sent/$(date +%s)-$(basename "$f")"
+        posted=$((posted + 1))
+    done
+    if ((posted)); then
+        for r in $(printf '%s\n' "${reviewers[@]}" | sort -u); do
+            gh_in "$wt" api -X POST "repos/{owner}/{repo}/pulls/$n/requested_reviewers" -f "reviewers[]=$r" >/dev/null 2>&1 || true
+        done
+        jq -n --arg r "$(printf '%s\n' "${reviewers[@]}" | sort -u | paste -sd, -)" --arg repo "$(basename "$wt")" --argjson n "$n" \
+            '{at: (now | floor), reviewers: ($r | split(",")), repo: $repo, number: $n}' >"$dir/.task/pr-posted.json"
+        task_log "$id" "PR round: $posted replies posted, review re-requested ($(printf '%s\n' "${reviewers[@]}" | sort -u | paste -sd' ' -))"
+    fi
+    if [[ -f $nudge ]]; then
+        ${TASK_CLIP:-pbcopy} <"$nudge" && mv -f "$nudge" "$d/sent/$(date +%s)-nudge.md" && echo "nudge copied to the clipboard (send it yourself)"
+    fi
+    echo "posted $posted replies"
+}
+
+work_hours_since() { # epoch -> working hours (Mon–Fri) elapsed since then
+    python3 -I -c 'import sys, datetime as d
+t = d.datetime.fromtimestamp(int(sys.argv[1])); now = d.datetime.now(); h = 0
+while t < now:
+    if t.weekday() < 5: h += 1
+    t += d.timedelta(hours=1)
+print(h)' "$1"
+}
+
+pr_nudge_check() { # id: 24 working hours after the last post with no new comment → a nudge draft (copied with a)
+    local id=$1 dir p at
+    dir=$(task_dir "$id")
+    p="$dir/.task/pr-posted.json"
+    [[ -s $p && ! -f $dir/.task/drafts/nudge.md ]] || return 0
+    at=$(jq -r .at "$p")
+    (($(work_hours_since "$at") >= ${TASK_NUDGE_HOURS:-24})) || return 0
+    [[ $(jq --argjson at "$at" '[.[] | select((.at // "") | fromdateiso8601? // 0 | . > $at)] | length' <<<"$(pr_new_comments "$id")") == 0 ]] || return 0
+    mkdir -p "$dir/.task/drafts"
+    jq -r '"Hi \(.reviewers | map("@" + .) | join(" ")), a gentle reminder: I answered your comments on \(.repo)#\(.number). Could you take another look when you have a moment? Thanks!"' "$p" >"$dir/.task/drafts/nudge.md"
+    task_log "$id" "PR round: no answer for ${TASK_NUDGE_HOURS:-24} working hours; nudge drafted (a copies it)"
+}
+
+cycle_tick() { # id: what the cycle panel does on its own each second: in pr, refresh the PR every TASK_PR_CACHE_TTL
+    # seconds (in the background) and draft a nudge when one is due
+    local id=$1 dir f lock
+    [[ $(state_read "$id" | jq -r '.stage // ""') == pr ]] || return 0
+    dir=$(task_dir "$id")
+    f="$dir/.task/pr.json"
+    if [[ ! -s $f ]] || (($(date +%s) - $(mtime "$f") >= ${TASK_PR_CACHE_TTL:-300})); then
+        lock="$dir/.task/pr.sync.lock"
+        if mkdir "$lock" 2>/dev/null; then
+            (pr_sync "$id" >/dev/null 2>&1; rmdir "$lock") &
+        elif (($(date +%s) - $(mtime "$lock") > 120)); then rmdir "$lock" 2>/dev/null || true; fi
+    fi
+    pr_nudge_check "$id" 2>/dev/null || true
+}
+
+cmd_pr() { # <id|.> sync | comments [--send] | drafts [--post [--yes]] | body [--post [--yes]]
+    local id=${1:-} sub=${2:-}
+    [[ -n $sub ]] || die "usage: task pr <id> sync|comments [--send]|drafts [--post [--yes]]|body [--post [--yes]]"
+    shift 2
+    cycle_id "$id"
+    id=$CYCLE_ID
+    case $sub in
+    sync) pr_sync "$id" && info "$(task_label "$id"): PR state refreshed ($(jq -r '[.prs[].comments[]] | length' "$(task_dir "$id")/.task/pr.json") comments$(jq -r 'if .stale then ", stale: gh failed" else "" end' "$(task_dir "$id")/.task/pr.json"))" ;;
+    comments) pr_comments "$id" "${1:-}" ;;
+    drafts) pr_drafts "$id" "${1:-}" "${2:-}" ;;
+    body) cmd_pr_body "$id" "$@" ;;
+    *) die "task pr: unknown command '$sub'" ;;
+    esac
+}
+
+cmd_pr_body() { # <id|.> [--post [--yes]]: the PR description: summary + the change map as Mermaid (posted only with --post
+    # and the user's confirmation)
+    local id=${1:-} post=${2:-} yes=${3:-} dir md body wt b n
+    cycle_id "$id"
+    id=$CYCLE_ID
+    dir=$(task_dir "$id")
+    md="$dir/TASK.md"
+    body=$(printf '## %s\n\n%s\n\n## Change map\n\n`A --> B`: A depends on B.\n\n```mermaid\n%s\n```\n' \
+        "$(t_title "$md")" "$(awk '/^## Context/{f=1; next} /^## /{f=0} f' "$md" | sed '/^[[:space:]]*$/N;/^\n$/D')" \
+        "$(python3 -I "$DOT/task/map.py" "$(map_file "$id")" mermaid)")
+    if [[ $post != --post ]]; then printf '%s\n' "$body"; return 0; fi
+    if [[ $yes != --yes ]]; then
+        [[ -t 0 ]] || die "posting to GitHub needs the user's confirmation (--yes)"
+        printf '%s\n' "$body"
+        cycle_ask "replace the PR description with this?" || { info "nothing posted"; return 0; }
+    fi
+    for wt in "$dir"/*/; do
+        wt=${wt%/}
+        [[ -e $wt/.git ]] || continue
+        b=$(git -C "$wt" branch --show-current 2>/dev/null) || continue
+        n=$(gh_in "$wt" pr view "$b" --json url,number --jq .number 2>/dev/null | tail -1) || continue
+        [[ -n $n ]] || continue
+        gh_in "$wt" pr edit "$n" --body "$body" >/dev/null && info "PR description updated: $(basename "$wt")#$n"
+    done
 }

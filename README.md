@@ -430,6 +430,14 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
 - **Panel keys:** cycle panel `y` confirm the proposed stage · `]` / `[` next / previous · `p` pause · `s` ask the
   implementer to propose a stage · `c` PR comments · `a` approve drafts · `?` help · `r` redraw · `q` quit
   (an unusual step or leaving plan with an empty map needs the key twice); map panel `?` · `r` · `q`.
+- **PR rounds:** in pr, the cycle panel refreshes the task's PR every 5 minutes (`task pr <id> sync`: reviews,
+  comments and inline comments, with each folder's gh account; when gh fails the last data stays, marked stale) and
+  shows "N new comments" as input; `c` sends them to the implementer, which triages them (a question → a reply draft
+  in `.task/drafts/reply-<id>.md`; a change → `task ready . plan`, a new round; a disagreement → for the user). `a`
+  shows what would go out and, pressed again, posts the replies and re-requests review; after 24 working hours
+  without an answer a nudge is drafted and `a` copies it (never posted). A merged PR shows as information; `y` exits
+  to done. `task pr-body <id>` prints the description (summary + the change map as Mermaid); `--post` replaces the
+  PR's description after the user confirms. Nothing reaches GitHub without the user's key press or confirmation.
   The stage is the development phase, never a mirror of Azure DevOps or GitHub: it changes only through `task stage`
   (the user) or `task ready` + the user's confirmation; upstream data may only show as a badge. A task without a
   stage shows "stage not set" (panel and workspace name). `task migrate-stage` only gives tasks an empty state;

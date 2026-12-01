@@ -115,6 +115,13 @@ case "\$*" in
 *"sub_issues --paginate"*) printf 'me/tool-b#6\topen\t%s\n' "\${E2E_GH_LABELS:-}" ;;
 *"-X POST"*sub_issues*) echo '{}' ;;
 "api repos/me/tool-b/issues/"*" --jq .id") echo 999 ;;
+"pr view"*"--json url,number --jq .number"*) echo 9 ;;
+"pr view"*"--json url,number,state"*) # PR rounds: a review and an inline comment by a colleague, a comment of mine
+    [[ -n \${E2E_GH_IPBLOCK:-} ]] && { echo 'GraphQL: … the \`acme\` organization has an IP allow list enabled …' >&2; exit 1; }
+    echo '{"url":"https://github.com/me/repo-a/pull/9","number":9,"state":"OPEN","isDraft":false,"mergedAt":"'"\${E2E_PR_MERGED:+2026-12-01T10:00:00Z}"'","reviews":[{"id":"PRR_1","author":{"login":"colleague"},"body":"Please rename x","submittedAt":"2026-11-20T10:00:00Z"}],"comments":[{"id":"IC_1","author":{"login":"me"},"body":"My note","createdAt":"2026-11-20T09:00:00Z"}]}' ;;
+*"api user"*) echo me ;;
+*"-X POST"*"/pulls/"*) echo '{}' ;;
+*"/pulls/"*"/comments"*) echo '[{"id":101,"user":{"login":"colleague"},"body":"why this?","path":"a.go","line":3,"created_at":"2026-11-20T10:05:00Z"}]' ;;
 "pr view feature/w5 "*"--json number"*) echo '{"number":9,"state":"OPEN","isDraft":false,"reviewDecision":"REVIEW_REQUIRED","statusCheckRollup":[]}' ;;
 "pr view"*"--json number"*) echo '{"number":7,"state":"OPEN","isDraft":false,"reviewDecision":"APPROVED","statusCheckRollup":[{"conclusion":"SUCCESS"}]}' ;;
 "pr view"*) echo OPEN ;;
@@ -651,6 +658,48 @@ eq "and nothing moved yet" "$("$TASK" stage rol --json 2>/dev/null | jq -r .stag
 tk pane send-keys "$rp" "[" >/dev/null 2>&1
 sleep 3
 eq "the second press moves it" "$("$TASK" stage rol --json 2>/dev/null | jq -r .stage)" "review"
+
+echo "P3: PR rounds (fake gh: nothing reaches a real PR; the clipboard is a file)"
+"$TASK" new - prt --repo repo-a --epic 70-test-epic --no-open >/dev/null 2>&1
+"$TASK" stage prt pr --yes >/dev/null 2>&1
+P="$W/prt"
+plain() { sed 's/\x1b\[[0-9;]*m//g'; }
+"$TASK" pr prt sync >/dev/null 2>&1
+eq "pr sync: review, issue and inline comments" "$(jq -r '[.prs[0].comments[].kind] | sort | join(",")' "$P/.task/pr.json" 2>/dev/null)" "comment,inline,review"
+eq "my own comments are not input" "$("$TASK" pr prt comments 2>/dev/null | grep -c '^- \[')" "2"
+check "comments: triage instructions for the implementer" grep -q 'Triage each one' <<<"$("$TASK" pr prt comments 2>/dev/null)"
+check "cycle panel: new comments as input" grep -q '2 new comments (c sends them' <<<"$(BOARD_COLS=140 BOARD_LINES=40 "$TASK" cycle prt 2>/dev/null | plain)"
+check "c without an implementer says so" grep -q 'no implementer running' <<<"$("$TASK" cycle prt --key c 2>/dev/null)"
+check "and nothing is marked sent" test ! -e "$P/.task/pr-seen.json"
+mkdir -p "$P/.task/drafts"
+echo "Renamed, thanks." >"$P/.task/drafts/reply-i101.md"
+echo "Good point, done." >"$P/.task/drafts/reply-rPRR_1.md"
+check "cycle panel: drafts wait for a" grep -q '2 replies (a posts them)' <<<"$(BOARD_COLS=140 BOARD_LINES=40 "$TASK" cycle prt 2>/dev/null | plain)"
+before=$(grep -c 'POST\|pr comment' "$T/gh.log")
+check "drafts --post without --yes or a terminal posts nothing" bash -c "! '$TASK' pr prt drafts --post </dev/null >/dev/null 2>&1"
+check "a (first press) only says what would go out" grep -q 'press a again to post' <<<"$("$TASK" cycle prt --key a 2>/dev/null)"
+eq "nothing reached GitHub before the confirmation" "$(grep -c 'POST\|pr comment' "$T/gh.log")" "$before"
+"$TASK" pr prt drafts --post --yes >/dev/null 2>&1
+check "replies posted: the inline reply and a PR comment" bash -c "grep -q 'pulls/9/comments/101/replies' '$T/gh.log' && grep -q 'pr comment 9' '$T/gh.log'"
+check "review re-requested from the colleague" grep -q 'requested_reviewers -f reviewers\[\]=colleague' "$T/gh.log"
+check "posted drafts move to sent" test -z "$(ls "$P/.task/drafts"/reply-*.md 2>/dev/null)"
+jq '.at = (now - 7 * 86400 | floor)' "$P/.task/pr-posted.json" >"$T/pp.json" && mv "$T/pp.json" "$P/.task/pr-posted.json"
+"$TASK" cycle prt --tick >/dev/null 2>&1
+check "a nudge is drafted after 24 working hours without an answer" test -s "$P/.task/drafts/nudge.md"
+TASK_CLIP="tee $T/clip.txt" "$TASK" pr prt drafts --post --yes >/dev/null 2>&1
+check "the nudge is copied, never posted" bash -c "grep -q 'gentle reminder' '$T/clip.txt' && ! grep -q 'gentle reminder' '$T/gh.log'"
+E2E_PR_MERGED=1 "$TASK" pr prt sync >/dev/null 2>&1
+check "cycle panel: the merged PR as information" grep -q 'PR merged: y exits to done' <<<"$(BOARD_COLS=140 BOARD_LINES=40 "$TASK" cycle prt 2>/dev/null | plain)"
+"$TASK" cycle prt --key y >/dev/null 2>&1
+eq "y on a merged PR exits to done" "$("$TASK" stage prt --json 2>/dev/null | jq -r .stage)" "done"
+E2E_GH_IPBLOCK=1 "$TASK" pr prt sync >/dev/null 2>&1
+eq "gh failing keeps the last PR data, marked stale" "$(jq -r '"\(.stale) \([.prs[].comments[]] | length)"' "$P/.task/pr.json")" "true 3"
+"$TASK" map prt add-node api api "the API" >/dev/null 2>&1
+pb=$("$TASK" pr-body prt 2>/dev/null)
+check "pr-body: summary and the change map as Mermaid" bash -c "grep -q '^## Change map' <<<\"\$1\" && grep -q '^flowchart LR' <<<\"\$1\"" _ "$pb"
+check "pr-body --post without confirmation posts nothing" bash -c "! '$TASK' pr-body prt --post </dev/null >/dev/null 2>&1 && ! grep -q 'pr edit' '$T/gh.log'"
+"$TASK" pr-body prt --post --yes >/dev/null 2>&1
+check "pr-body --post --yes edits the PR" grep -q 'pr edit 9' "$T/gh.log"
 
 # ── workspace per task: herdr with workspace groups (E2E_GROUPS_BIN) ──────────
 if [[ -z ${E2E_GROUPS_BIN:-} ]]; then
