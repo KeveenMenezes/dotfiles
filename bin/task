@@ -17,6 +17,9 @@
 #   task bg [id]                             root pane of the task's bg tab (background-task panes)
 #   task desk [personal|<work name>] [--no-agent]   the account desk: standing triage / docs / infra agents
 #   task epic list|open <epic> [--no-agent] [--no-focus] [--no-board]|sync [--all|ids]|new --github owner/repo "title"|pick
+#   task epic new [--github owner/repo "title" | --local "title" | --azure <id>]   (no arguments: a wizard)
+#   task epic close <epic> [--close-issue] [--yes]   archives an epic whose tasks are closed or parked
+#   task move <task> <epic> [--relink] [--yes]       moves a task to another epic (upstream only with --relink)
 #   task epic relayout <epic> [--apply]      moves an epic to the current layout (dry run by default)
 #   task new <ticket|-> <slug> [--repo R…] [--epic E] [--personal] [--base B] [--variant V] [--title T] [--no-open]
 #   task add-repo <id> <repo> [--base B] [--variant V] [--branch EXISTING]
@@ -716,6 +719,7 @@ panels) shift; cmd_panels "$@" ;;
 hooks) shift; cmd_hooks "$@" ;;
 pr) shift; cmd_pr "$@" ;;
 pr-body) shift; cmd_pr_body "$@" ;;
+move) shift; cmd_move "$@" ;;
 map) shift; cmd_map "$@" ;;
 bg) shift; cmd_bg "$@" ;;
 desk) shift; cmd_desk "$@" ;;

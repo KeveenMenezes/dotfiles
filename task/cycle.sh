@@ -111,6 +111,11 @@ cycle_ask() { # question -> 0 on y (only with a terminal; without one the answer
     [[ $a == y || $a == Y ]]
 }
 
+outward_ask() { # question -> 0 only on a terminal y: for anything that writes to GitHub/Azure (never yes by default)
+    [[ -t 0 && -r /dev/tty ]] || return 1
+    cycle_ask "$1"
+}
+
 cmd_stage() { # <id|.> [stage] [--yes] [--json]: show or set the stage (the user's confirmation; clears `ready`)
     local id="" s="" json=0 yes=0 a prev
     for a in "$@"; do case $a in --json) json=1 ;; --yes | -y) yes=1 ;; *) if [[ -z $id ]]; then id=$a; else s=$a; fi ;; esac; done
@@ -345,8 +350,15 @@ map_frame() { # id cols lines
     python3 -I "$DOT/task/map.py" "$(map_file "$1")" render --cols "$2" --lines "$((${3:-40} - 1))" --title "$(cycle_title "$1" map)"
 }
 
-cycle_title() { # id panel -> header line
-    printf '\033[1m%s\033[0m\033[38;2;107;107;107m  %s\033[0m' "$(task_label "$1")" "$2"
+cycle_title() { # id panel -> header line, with the account cue (spec §7)
+    printf '\033[1m%s\033[0m\033[38;2;107;107;107m  %s\033[0m  %s' "$(task_label "$1")" "$2" "$(space_tag "${TASK_SPACE:-work}")"
+}
+
+space_tag() { # space -> the account cue: the work account in amber, personal in cyan
+    case $1 in
+    personal) printf '\033[38;2;86;182;194mpersonal\033[0m' ;;
+    *) printf '\033[38;2;255;192;102m%s\033[0m' "${TASK_WORK_NAME:-work}" ;;
+    esac
 }
 
 cycle_sig() { # id -> changes when the panel can change (its files; no clock: the panel shows "since HH:MM")

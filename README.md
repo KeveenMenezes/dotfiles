@@ -438,6 +438,13 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   without an answer a nudge is drafted and `a` copies it (never posted). A merged PR shows as information; `y` exits
   to done. `task pr-body <id>` prints the description (summary + the change map as Mermaid); `--post` replaces the
   PR's description after the user confirms. Nothing reaches GitHub without the user's key press or confirmation.
+- **Epics and accounts:** `task epic new` (no arguments: a wizard) takes `--github owner/repo "title"`, `--local
+  "title"` or `--azure <epic work-item id>`; `task epic close <epic>` archives an epic whose tasks are all closed,
+  done or parked into `_epics/_archive` (its workspace closes only when its agents are idle; the GitHub issue closes
+  only with `--close-issue` and a confirmation); `task move <task> <epic>` changes the task's epic, both EPIC.md
+  lists and its workspace's herdr group (the GitHub sub-issue moves only with `--relink` and a confirmation; Azure
+  parents are left to Azure). The cycle panel and the board header show the account: the work name (amber) or
+  `personal` (cyan).
   The stage is the development phase, never a mirror of Azure DevOps or GitHub: it changes only through `task stage`
   (the user) or `task ready` + the user's confirmation; upstream data may only show as a badge. A task without a
   stage shows "stage not set" (panel and workspace name). `task migrate-stage` only gives tasks an empty state;
@@ -464,6 +471,7 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
 | `task park <id> [--force]` / `task autopark [epic…] [--dry-run]` | Parks a task (off screen, sessions kept) / parks those done upstream or idle >= 8h with a Next step |
 | `task board [epic] [--json\|--once]` / `task board <epic> --restart` | Live board of the epic (runs in the control tab) / restart it with the current code |
 | `task stage <id\|.> [stage] [--json]` / `task ready <id\|.> <next> [--note T]` | Shows or sets (confirms) the cycle stage / the agent proposes the next stage |
+| `task epic new` / `task epic close <epic>` / `task move <task> <epic>` | New epic (wizard or flags), archive an epic, move a task between epics |
 | `task panels <id\|.>` | Adds the cycle + map panels to a task already on screen (idle implementer only) |
 | `task migrate-stage [epic] [--apply]` / `--unset-inferred [--apply]` / `--lang-en [--apply]` | Empty state (stage not set) for tasks without one / unsets stages inferred from upstream / rewrites Portuguese values (all dry run by default) |
 | `task cycle <id\|.> [--watch\|--json]` / `task map <id\|.> add-node\|add-edge\|set\|render [--watch]\|order\|mermaid\|show` | Cycle panel / change map |

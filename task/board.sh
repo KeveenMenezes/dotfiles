@@ -89,8 +89,14 @@ board_frame() {
         ((n + 4 > maxn)) && maxn=$((n + 4))
     done <<<"$B_TSV"
     local -a L=()
-    board_cut "$title  $(date '+%H:%M') · WIP ${B_OPEN:-0}/$TASK_WIP_LIMIT · ${B_TOTAL:-0} tasks$( ((${B_STALE:-0} > 0)) && echo " · PRs stale for ${B_STALE} (VPN?)")" "$((cols - 1))"
-    L+=("$B$C${CUT%%  *}$R$D  ${CUT#*  }$R$K")
+    board_cut "$title  ${B_ACCOUNT:+$B_ACCOUNT · }$(date '+%H:%M') · WIP ${B_OPEN:-0}/$TASK_WIP_LIMIT · ${B_TOTAL:-0} tasks$( ((${B_STALE:-0} > 0)) && echo " · PRs stale for ${B_STALE} (VPN?)")" "$((cols - 1))"
+    line="$B$C${CUT%%  *}$R$D  ${CUT#*  }$R$K"
+    if [[ -n ${B_ACCOUNT:-} ]]; then # the account cue: work amber, personal cyan (spec §7)
+        local AC=$'\033[38;2;255;192;102m'
+        [[ $B_ACCOUNT == personal ]] && AC=$'\033[38;2;86;182;194m'
+        line=${line/"  $B_ACCOUNT · "/"  $AC$B_ACCOUNT$R$D · "}
+    fi
+    L+=("$line")
     L+=("$K")
     line=""
     for ((c = 0; c < ncol; c++)); do
@@ -206,6 +212,7 @@ cmd_board() { # [epic] [--json] [--once] [--interval S] [--restart] [--defer-aut
     done
     if [[ -z $want && $PWD == */_epics/* ]]; then want=${PWD#*/_epics/}; want=${want%%/*}; fi
     if [[ -n $want ]]; then require_epic "$want"; want=$EPIC; title=$(epic_label "$want"); else title="all epics"; fi
+    [[ -n $want ]] && B_ACCOUNT=$([[ $TASK_SPACE == personal ]] && echo personal || echo "${TASK_WORK_NAME:-work}")
     if ((json)); then board_data "$want" pr | board_json; return; fi
     if ((restart)); then
         [[ -n $want ]] || die "usage: task board <epic> --restart"

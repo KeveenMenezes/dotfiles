@@ -503,8 +503,9 @@ cmd_epic() {
     new) epic_new "$@" ;;
     pick) epic_pick ;;
     relayout) epic_relayout "$@" ;;
+    close) epic_close "$@" ;;
     __dir) require_epic "$1"; epic_dir "$EPIC" ;;
-    *) die "usage: task epic list|open|sync|new|pick|relayout" ;;
+    *) die "usage: task epic list|open|sync|new|pick|relayout|close" ;;
     esac
 }
 
@@ -585,17 +586,42 @@ epic_sync() { # [--all | task-id...]: links tasks to their epics and refreshes t
     done
 }
 
-epic_new() { # --github owner/repo "title" [--short S] | --local "title" [--short S]
-    local repo="" title="" short="" n id
+epic_new() { # --github owner/repo "title" [--short S] | --local "title" [--short S] | --azure <epic work-item id>
+    # (no arguments, with a terminal: a wizard asks which kind and the fields)
+    local repo="" title="" short="" az="" n id type state parent etitle kind
+    if (($# == 0)) && [[ -t 0 ]]; then # the wizard
+        read -rp "epic kind — [g]ithub repo + title, [l]ocal, [a]zure epic by work-item id: " kind </dev/tty
+        case $kind in
+        g*) read -rp "owner/repo: " repo </dev/tty; read -rp "title: " title </dev/tty ;;
+        a*) read -rp "Azure epic work-item id: " az </dev/tty ;;
+        *) read -rp "title: " title </dev/tty ;;
+        esac
+        read -rp "short name (empty: automatic): " short </dev/tty
+    fi
     while (($#)); do
         case $1 in
         --github) repo=$2; shift 2 ;;
+        --azure) az=$2; shift 2 ;;
         --local) shift ;;
         --short) short=$2; shift 2 ;;
         *) title=$1; shift ;;
         esac
     done
-    [[ -n $title ]] || die 'usage: task epic new --github owner/repo "title" [--short S]'
+    if [[ -n $az ]]; then # an Azure epic by its work-item id (work space)
+        use_space work
+        IFS=$'\t' read -r type etitle state parent < <(az_line "$az") || die "work item $az not readable in Azure"
+        [[ $type == Epic ]] || warn "work item $az is a $type, not an Epic"
+        id=$(epic_find_by_ref "$az")
+        if [[ -z $id ]]; then
+            local sh tt
+            IFS=$'\t' read -r sh tt < <(split_title "$etitle")
+            id="$az-$(short_slug "$tt")"
+            epic_create "$id" azure "$az" "${short:-$sh}" "$tt"
+        fi
+        echo "$id"
+        return 0
+    fi
+    [[ -n $title ]] || die 'usage: task epic new --github owner/repo "title" | --local "title" | --azure <id> [--short S]'
     if [[ -n $repo ]]; then
         use_space personal
         gh_require_issues "$repo"
@@ -837,4 +863,82 @@ cmd_handoff() { # task-id agent-target (pane id or agent name)
     "$TASK_HERDR" agent prompt "$target" "This work is moving to a dedicated session for task $id. Update $md with what you know about this task only (other topics stay out): '## Context' (what and why, a few lines), '## Decisions' ('- YYYY-MM-DD decision — why'), '## Next step' (one paragraph: where it stands, what comes next, open questions), and add milestones to '## Log' ('- YYYY-MM-DD HH:MM text'). Keep the front matter and the Repositories block as they are. Reply only: done." --wait --timeout 600000 >/dev/null ||
         die "the agent did not finish; check it with: herdr agent read $target"
     info "TASK.md of $id updated by $target"
+}
+
+# ── closing an epic, moving a task (spec §7) ─────────────────────────────────
+epic_close() { # <epic> [--close-issue] [--yes]: every task closed, done or parked; the control workspace closes (idle
+    # agents only), the folder goes to _epics/_archive; the GitHub issue closes only with confirmation
+    local want="" close_issue=0 yes=0 a e d md st blockers=() ws busy src ref
+    for a in "$@"; do case $a in --close-issue) close_issue=1 ;; --yes) yes=1 ;; *) want=$a ;; esac; done
+    [[ -n $want ]] || die "usage: task epic close <epic> [--close-issue] [--yes]"
+    require_epic "$want"
+    e=$EPIC
+    d=$(epic_dir "$e")
+    for md in "$TASK_ROOT"/*/TASK.md; do
+        [[ -f $md && $(fm_get "$md" epic) == "$e" ]] || continue
+        st=$(fm_get "$md" status)
+        [[ $st =~ ^(closed|encerrada|done)$ || -n $(fm_get "$md" parked) ]] && continue
+        blockers+=("$(basename "$(dirname "$md")")")
+    done
+    ((${#blockers[@]} == 0)) || die "$(epic_label "$e"): tasks still open (close or park them first): ${blockers[*]}"
+    ws=$(ws_find "$(epic_label "$e")")
+    if [[ -n $ws ]]; then
+        busy=$(hj agent list | jq -r --arg w "$ws" '[.result.agents[]? | select(.workspace_id == $w and (.agent_status == "working" or .agent_status == "blocked")) | .name // .pane_id] | join(" ")')
+        [[ -z $busy ]] || die "$(epic_label "$e"): agents still working or blocked in its workspace: $busy"
+        hj workspace close "$ws" >/dev/null 2>&1 || warn "could not close the epic's workspace"
+    fi
+    src=$(fm_get "$d/EPIC.md" source)
+    ref=$(fm_get "$d/EPIC.md" ref)
+    fm_set "$d/EPIC.md" status closed
+    printf -- '- %s epic closed (archived)\n' "$(date '+%F %H:%M')" >>"$d/EPIC.md"
+    mkdir -p "$TASK_ROOT/_epics/_archive"
+    mv "$d" "$TASK_ROOT/_epics/_archive/$e"
+    info "$e archived: $TASK_ROOT/_epics/_archive/$e"
+    if [[ $src == github ]]; then
+        if ((close_issue)) && { ((yes)) || outward_ask "close the GitHub issue $ref?"; }; then
+            gh_personal issue close "${ref##*#}" --repo "${ref%#*}" >/dev/null && info "closed $ref"
+        else
+            info "the GitHub issue $ref stays open (task epic close … --close-issue --yes closes it)"
+        fi
+    fi
+}
+
+cmd_move() { # <task> <epic> [--relink] [--yes]: the task moves to another epic (front matter, both EPIC.md lists, the
+    # herdr group of its workspace); the upstream link changes only with --relink and the user's confirmation
+    local id=${1:-} to=${2:-} relink=0 yes=0 a md from ws ticket oref nref
+    for a in "${@:3}"; do case $a in --relink) relink=1 ;; --yes) yes=1 ;; esac; done
+    [[ -n $id && -n $to ]] || die "usage: task move <task> <epic> [--relink] [--yes]"
+    require_task "$id"
+    md="$(task_dir "$id")/TASK.md"
+    from=$(fm_get "$md" epic)
+    require_epic "$to"
+    to=$EPIC
+    [[ $from != "$to" ]] || { info "$id is already in $to"; return 0; }
+    fm_set "$md" epic "$to"
+    printf -- '- %s moved from epic %s to %s\n' "$(date '+%F %H:%M')" "${from:-none}" "$to" >>"$md"
+    [[ -n $from && -d $(epic_dir "$from") ]] && refresh_epic_block "$from"
+    refresh_epic_block "$to"
+    ws=$(ws_find "$(task_label "$id")")
+    if [[ -n $ws ]] && is_task_ws "$ws" "$id" && herdr_groups; then
+        hj workspace set-group "$ws" "$(epic_label "$to")" >/dev/null 2>&1 && info "$(task_label "$id"): workspace now in $(epic_label "$to")"
+    elif [[ -n $(task_live "$id") ]]; then
+        info "on screen it stays where it is until it is opened again (task park $id, then task open $id)"
+    fi
+    ticket=$(fm_get "$md" ticket)
+    oref=""
+    [[ -n $from && -f $(epic_dir "$from")/EPIC.md ]] && oref=$(fm_get "$(epic_dir "$from")/EPIC.md" ref)
+    nref=$(fm_get "$(epic_dir "$to")/EPIC.md" ref)
+    if [[ $ticket == *'#'* && $nref == *'#'* ]]; then # GitHub sub-issue
+        if ((relink)) && { ((yes)) || outward_ask "move the sub-issue $ticket from ${oref:-none} to $nref on GitHub?"; }; then
+            local cid
+            cid=$(gh_personal api "repos/${ticket%#*}/issues/${ticket##*#}" --jq .id) || die "issue not found: $ticket"
+            [[ $oref == *'#'* ]] && gh_personal api -X DELETE "repos/${oref%#*}/issues/${oref##*#}/sub_issue" -F "sub_issue_id=$cid" >/dev/null 2>&1
+            gh_personal api -X POST "repos/${nref%#*}/issues/${nref##*#}/sub_issues" -F "sub_issue_id=$cid" >/dev/null && info "GitHub: $ticket is now a sub-issue of $nref"
+        else
+            info "GitHub link unchanged ($ticket under ${oref:-nothing}); --relink --yes moves the sub-issue"
+        fi
+    elif [[ $ticket =~ ^[0-9]+$ ]]; then
+        info "Azure: the work item's parent is not changed by task (move it in Azure if the board should follow)"
+    fi
+    info "$id moved: ${from:-none} → $to"
 }

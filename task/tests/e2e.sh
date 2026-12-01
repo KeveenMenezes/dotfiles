@@ -96,7 +96,7 @@ item() { jq -n --arg t "$1" --arg ti "$2" --arg p "$3" '{fields: {"System.WorkIt
   relations: (if $p == "" then [] else [{rel: "System.LinkTypes.Hierarchy-Reverse", url: ("https://x/_apis/wit/workItems/" + $p)}] end)}'; }
 case $id in
 100) item Task "[DEV] Alpha work" 90 ;; 101) item Task "[DEV] Old work" 90 | jq '.fields["System.State"] = "Closed"' ;; 90) item "User Story" "[RC9] S-01: Alpha" 80 ;;
-80) item Feature "[RC9] Feature" 70 ;; 70) item Epic "[RC9] Test epic" "" ;; *) exit 1 ;;
+80) item Feature "[RC9] Feature" 70 ;; 70) item Epic "[RC9] Test epic" "" ;; 60) item Epic "[RC8] Other epic" "" ;; *) exit 1 ;;
 esac
 EOF
 # GitHub: records every call; issue numbers 5, 6…
@@ -700,6 +700,40 @@ check "pr-body: summary and the change map as Mermaid" bash -c "grep -q '^## Cha
 check "pr-body --post without confirmation posts nothing" bash -c "! '$TASK' pr-body prt --post </dev/null >/dev/null 2>&1 && ! grep -q 'pr edit' '$T/gh.log'"
 "$TASK" pr-body prt --post --yes >/dev/null 2>&1
 check "pr-body --post --yes edits the PR" grep -q 'pr edit 9' "$T/gh.log"
+
+echo "P4: epics, moving tasks, account cue"
+eq "epic new --azure: an existing epic is found by its work item" "$("$TASK" epic new --azure 70 2>/dev/null)" "70-test-epic"
+ne=$("$TASK" epic new --azure 60 2>/dev/null)
+EP="$T/work/tasks/_epics"
+check "epic new --azure: a new epic from its work item ($ne)" bash -c "[[ '$ne' == 60-* ]] && grep -q '^source: azure' '$EP/$ne/EPIC.md'"
+le=$("$TASK" epic new --local "Side quest" 2>/dev/null)
+check "epic new --local" test -f "$EP/$le/EPIC.md"
+"$TASK" move gat "$le" >/dev/null 2>&1
+eq "move: the task's epic" "$(fm "$W/gat/TASK.md" epic)" "$le"
+check "move: the new EPIC.md lists it" grep -q '`gat`' "$EP/$le/EPIC.md"
+check "move: the old EPIC.md no longer does" bash -c "! grep -q '\`gat\`' '$EP/70-test-epic/EPIC.md'"
+check "move: logged in TASK.md" grep -q "moved from epic 70-test-epic to $le" "$W/gat/TASK.md"
+check "epic close refuses while a task is open" bash -c "! '$TASK' epic close '$le' 2>/dev/null"
+fm_set_e2e "$W/gat/TASK.md" status closed 2>/dev/null || perl -pi -e 's/^status: .*/status: closed/' "$W/gat/TASK.md"
+"$TASK" epic close "$le" >/dev/null 2>&1
+check "epic close: archived" test -f "$EP/_archive/$le/EPIC.md"
+check "and gone from the epic list" bash -c "! '$TASK' epic list --json 2>/dev/null | jq -e '.[] | select(.id == \"$le\")' >/dev/null"
+ge=$("$TASK" epic new --github me/tool-b "Temp epic" 2>/dev/null)
+gref=$(fm "$T/personal/tasks/_epics/$ge/EPIC.md" ref)
+"$TASK" move tool-b-6-gamma "$ge" </dev/null >/dev/null 2>&1
+check "move without --relink leaves GitHub alone" bash -c "! grep -q -- '-X DELETE' '$T/gh.log'"
+"$TASK" move tool-b-6-gamma gh-tool-b-5-personal-epic >/dev/null 2>&1
+"$TASK" move tool-b-6-gamma "$ge" --relink --yes >/dev/null 2>&1
+check "move --relink --yes: the sub-issue moves on GitHub" bash -c "grep -q -- '-X DELETE repos/me/tool-b/issues/.*/sub_issue' '$T/gh.log' && grep -q -- '-X POST repos/me/tool-b/issues/${gref##*#}/sub_issues' '$T/gh.log'"
+"$TASK" move tool-b-6-gamma gh-tool-b-5-personal-epic >/dev/null 2>&1
+"$TASK" epic close "$ge" --close-issue </dev/null >/dev/null 2>&1
+check "the GitHub issue closes only with confirmation (no terminal, no --yes: stays open)" bash -c "! grep -q 'issue close' '$T/gh.log'"
+ge2=$("$TASK" epic new --github me/tool-b "Temp epic 2" 2>/dev/null)
+"$TASK" epic close "$ge2" --close-issue --yes >/dev/null 2>&1
+check "with --yes it closes" grep -q 'issue close' "$T/gh.log"
+check "account cue: work in the cycle panel" grep -q 'cyc  cycle  work' <<<"$("$TASK" cycle cyc 2>/dev/null | plain)"
+check "account cue: personal for a personal task" grep -q 'personal' <<<"$("$TASK" cycle tool-b-6-gamma 2>/dev/null | plain | head -1)"
+check "account cue: the board header" grep -q 'work · ' <<<"$(BOARD_COLS=200 BOARD_LINES=30 "$TASK" board 70-test-epic --once 2>/dev/null | head -1 | plain)"
 
 # ── workspace per task: herdr with workspace groups (E2E_GROUPS_BIN) ──────────
 if [[ -z ${E2E_GROUPS_BIN:-} ]]; then
