@@ -18,9 +18,10 @@ and docs; review and test belong to the reviewer and the tester. Only `task` wri
 - **plan**: before any code, build the change map: one node per piece the change touches, each with a one-line
   summary, and the dependencies between them (`A B` in add-edge = A depends on B):
   `task map . add-node <id> <external|service|data|flag|test|api> "<label>" --summary "<one line>" [--link URL]`,
-  then `task map . add-edge <from> <to>`. Check it with `task map . order` (the work order, dependencies first).
+  then `task map . add-edge <from> <to>`. Labels and summaries are in English, even when the chat is in
+  Portuguese: everything in the herdr panels is English. Check it with `task map . order` (the work order, dependencies first).
 - **dev** (and when tests run): keep each node's status current as you go:
-  `task map . set <node> fazendo|feito|falhou`. A failed node marks everything that depends on it as blocked.
+  `task map . set <node> doing|done|failed`. A failed node marks everything that depends on it as blocked.
 - **When a stage is done**, say so and propose the next: `task ready . <next> --note "<what is done>"`. The user
   confirms with `task stage`; until then, do not start the next stage's work.
 - For the PR description: `task map . mermaid` prints the map as a Mermaid flowchart.

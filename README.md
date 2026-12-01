@@ -411,15 +411,17 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   imports in every new folder, so the SessionStart hook adds EPIC.md instead (on start, resume and clear), and
   after a compaction it adds the current TASK.md too.
 - **Task cycle:** plan → dev → review → test → docs → pr (a PR round with colleagues returns to plan), exits
-  done / descartada / pausada. The state is `.task/state.json` (stage, stage log with times, `ready`, rounds),
+  done / discarded / paused. The state is `.task/state.json` (stage, stage log with times, `ready`, rounds),
   written only by `task` under an exclusive lock (flock(2); perl takes it on macOS, which has no flock(1)).
   The agent says a stage is done with `task ready . <next>`; the user confirms with `task stage <id> <next>`.
   `task migrate-stage` infers a first stage for existing tasks (upstream state, open PR, commits; dry run by default).
+  Panels are English: Portuguese values written before (descartada, pausada, planejado…) still read and are
+  rewritten on the next write, or all at once with `task migrate-stage --lang-en --apply`.
 - **Change map:** `.task/map.json`, built by the implementer in plan: nodes (external / service / data / flag /
-  test / api, a one-line summary, status planejado / fazendo / feito / falhou) and edges `A B` = A depends on B.
+  test / api, a one-line summary, status planned / doing / done / failed) and edges `A B` = A depends on B.
   `task map <id> render` draws it left to right with graph-easy (Graph::Easy in `~/.local/perl5`; south or the
   work order alone when the pane is narrow), colored by status, with everything depending on a failed node
-  shown as bloqueado; `order` prints the work order, `mermaid` a flowchart for the PR description.
+  shown as blocked; `order` prints the work order, `mermaid` a flowchart for the PR description.
 - **Task control tab (`TASK_CYCLE=1`):** the implementer on the left; on the right the cycle panel
   (`task cycle <id> --watch`: stage strip, round, time in stage, what waits on you, Next step) over the map
   panel (`task map <id> render --watch`). Both redraw only when their files change. In the workspaces layout

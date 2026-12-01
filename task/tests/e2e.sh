@@ -494,18 +494,30 @@ add cob service cobranca; add swap external "Swap BaaS" --link https://example.i
 add t2e test "teste e2e"
 for e in "job db" "calc job" "cob calc" "cob swap" "notif cob" "t2e notif"; do "$TASK" map cyc add-edge $e >/dev/null 2>&1; done
 check "an edge that closes a cycle is refused" bash -c "! '$TASK' map cyc add-edge db t2e 2>/dev/null"
-check "a node that does not exist is refused" bash -c "! '$TASK' map cyc set nope feito 2>/dev/null"
-"$TASK" map cyc set db feito >/dev/null 2>&1; "$TASK" map cyc set swap falhou >/dev/null 2>&1
+check "a node that does not exist is refused" bash -c "! '$TASK' map cyc set nope done 2>/dev/null"
+"$TASK" map cyc set db done >/dev/null 2>&1; "$TASK" map cyc set swap failed >/dev/null 2>&1
 eq "order: dependencies first (nodes without dependencies, then the next layer)" "$("$TASK" map cyc order 2>/dev/null | head -3 | awk '{print $2}' | paste -sd, -)" "db,swap,job"
-eq "a failed node blocks what depends on it (and so on)" "$("$TASK" map cyc show 2>/dev/null | jq -r '[.nodes[] | select(.shown == "bloqueado") | .id] | join(",")')" "cob,notif,t2e"
+eq "a failed node blocks what depends on it (and so on)" "$("$TASK" map cyc show 2>/dev/null | jq -r '[.nodes[] | select(.shown == "blocked") | .id] | join(",")')" "cob,notif,t2e"
 rend=$("$TASK" map cyc render --cols 120 --no-color 2>/dev/null)
 check "render: a left-to-right chart (graph-easy)" bash -c "grep -q '┌' <<<\"\$1\" && grep -q '⊘ cobranca' <<<\"\$1\" && grep -q '✗ Swap BaaS' <<<\"\$1\"" _ "$rend"
 check "render: failed in red bold" grep -qF $'\033[1;38;2;244;71;71m✗ Swap BaaS' <<<"$("$TASK" map cyc render --cols 120 2>/dev/null)"
 check "render: a pane too small for the chart → the work order" grep -q 'small pane: work order' <<<"$("$TASK" map cyc render --cols 30 --no-color 2>/dev/null)"
 check "render: a short pane → the work order too" grep -q 'small pane: work order' <<<"$("$TASK" map cyc render --cols 200 --lines 8 --no-color 2>/dev/null)"
 mm=$("$TASK" map cyc mermaid 2>/dev/null)
-check "mermaid for the PR" bash -c "grep -q '^flowchart LR' <<<\"\$1\" && grep -q 'swap\[\"✗ Swap BaaS\"\]:::falhou' <<<\"\$1\" && grep -q 'click swap' <<<\"\$1\"" _ "$mm"
-check "map set goes to the TASK.md Log" grep -q 'map: swap → falhou' "$C/TASK.md"
+check "mermaid for the PR" bash -c "grep -q '^flowchart LR' <<<\"\$1\" && grep -q 'swap\[\"✗ Swap BaaS\"\]:::failed' <<<\"\$1\" && grep -q 'click swap' <<<\"\$1\"" _ "$mm"
+check "map set goes to the TASK.md Log" grep -q 'map: swap → failed' "$C/TASK.md"
+# panels are English: Portuguese values written before still read, and --lang-en rewrites them
+jq '.nodes[0].status = "feito"' "$C/.task/map.json" >"$T/m.json" && mv "$T/m.json" "$C/.task/map.json"
+jq '.stage = "pausada"' "$C/.task/state.json" >"$T/s.json" && mv "$T/s.json" "$C/.task/state.json"
+eq "an old map status reads in English" "$("$TASK" map cyc show 2>/dev/null | jq -r '.nodes[0].status')" "done"
+eq "an old exit reads in English" "$("$TASK" stage cyc --json 2>/dev/null | jq -r .stage)" "paused"
+le=$("$TASK" migrate-stage --lang-en 2>&1)
+check "lang-en dry run lists both files" bash -c "grep -q 'state  cyc' <<<\"\$1\" && grep -q 'map    cyc' <<<\"\$1\"" _ "$le"
+check "and writes nothing" grep -q '"feito"' "$C/.task/map.json"
+"$TASK" migrate-stage --lang-en --apply >/dev/null 2>&1
+check "lang-en --apply rewrites them in English" bash -c "! grep -qE 'feito|pausada' '$C/.task/map.json' '$C/.task/state.json'"
+check "a Portuguese status is still accepted on input" "$TASK" map cyc set db feito
+"$TASK" stage cyc plan >/dev/null 2>&1 # back to plan for the panel checks
 mg=$("$TASK" migrate-stage 70-test-epic --no-pr 2>/dev/null)
 check "migrate-stage: dry run infers from upstream state (w5 Ready for QA → test)" grep -Eq 'w5 +test' <<<"$mg"
 check "migrate-stage: the dry run writes nothing" test ! -e "$W/w5/.task/state.json"
@@ -519,7 +531,7 @@ sleep 3
 check "cycle panel: the stage strip" grep -q '▶ plan' <<<"$(tk pane read "$cp" --source visible 2>/dev/null)"
 check "cycle panel: what waits on the user (failed node)" grep -q 'failed: Swap BaaS' <<<"$(tk pane read "$cp" --source visible 2>/dev/null)"
 check "map panel: the chart" grep -q 'Swap BaaS' <<<"$(tk pane read "$mp" --source visible 2>/dev/null)"
-"$TASK" map cyc set swap feito >/dev/null 2>&1
+"$TASK" map cyc set swap done >/dev/null 2>&1
 "$TASK" ready cyc dev --note "map ready" >/dev/null 2>&1
 sleep 3
 check "map panel redraws when the map changes" grep -q '● Swap BaaS' <<<"$(tk pane read "$mp" --source visible 2>/dev/null)"

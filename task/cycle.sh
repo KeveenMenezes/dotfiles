@@ -1,6 +1,6 @@
 # shellcheck shell=bash
-# Task cycle: plan → dev → review → test → docs → pr (colleague rounds go back to plan), exits done / descartada /
-# pausada. The machine state lives in <task>/.task/state.json and only `task` writes it, under an exclusive lock
+# Task cycle: plan → dev → review → test → docs → pr (colleague rounds go back to plan), exits done / discarded /
+# paused. The machine state lives in <task>/.task/state.json and only `task` writes it, under an exclusive lock
 # (flock); TASK.md stays the agents' memory. The change map (<task>/.task/map.json, task/map.py) shows what the change
 # touches and what depends on what. Panels: `task cycle <id> --watch` and `task map <id> render --watch`, opened next
 # to the implementer by the task's control tab (TASK_CYCLE=1).
@@ -9,7 +9,14 @@
 #   map.json    {nodes: [{id, kind, label, summary, status, link}], edges: [{from, to}]}   (from depends on to)
 
 CYCLE_STAGES=(plan dev review test docs pr)
-CYCLE_EXITS=(done descartada pausada)
+CYCLE_EXITS=(done discarded paused)
+# Portuguese exits written before the panels went English (2026-11-30) still read: normalized on read and on the next
+# write (task migrate-stage --lang-en rewrites them all at once)
+CYCLE_EN_JQ='def en: if . == "descartada" then "discarded" elif . == "pausada" then "paused" else . end;
+    def opt_en: if . == null then . else en end;
+    .stage |= opt_en | .stage_log |= map(.stage |= opt_en | .from |= opt_en) |
+    .ready |= (if . == null then . else (.next |= opt_en | .from |= opt_en) end)'
+cycle_norm() { case $1 in descartada) echo discarded ;; pausada) echo paused ;; *) echo "$1" ;; esac; }
 CYCLE_STAGE_COLOR=( # one color per stage, everywhere (strip, labels)
     [0]=$'\033[38;2;198;120;221m' [1]=$'\033[38;2;41;184;219m' [2]=$'\033[38;2;255;192;102m'
     [3]=$'\033[38;2;152;195;121m' [4]=$'\033[38;2;86;182;194m' [5]=$'\033[38;2;229;192;123m'
@@ -50,7 +57,7 @@ with_lock() { # file cmd… : runs cmd holding an exclusive lock on file.lock (f
 state_read() { # id -> state JSON (a fresh one when the task has none yet)
     local f
     f=$(state_file "$1")
-    if [[ -s $f ]]; then cat "$f"; else echo '{"stage": null, "stage_log": [], "ready": null, "rounds": 0}'; fi
+    if [[ -s $f ]]; then jq "$CYCLE_EN_JQ" "$f"; else echo '{"stage": null, "stage_log": [], "ready": null, "rounds": 0}'; fi
 }
 
 state_apply() { # id [jq args…] filter: read-modify-write; call it under with_lock
@@ -89,6 +96,7 @@ cmd_stage() { # <id|.> [stage] [--json]: show or set the stage (the user's confi
     cycle_id "$id"
     id=$CYCLE_ID
     if [[ -n $s ]]; then
+        s=$(cycle_norm "$s")
         cycle_valid "$s" || die "stage '$s': one of ${CYCLE_STAGES[*]} or an exit: ${CYCLE_EXITS[*]}"
         prev=$(state_read "$id" | jq -r '.stage // ""')
         with_lock "$(state_file "$id")" state_apply "$id" --arg s "$s" --arg by "${TASK_STAGE_BY:-user}" '
@@ -114,6 +122,7 @@ cmd_ready() { # <id|.> <next> [--note text] [--json]: the agent says the stage i
     cycle_id "$id"
     id=$CYCLE_ID
     [[ -n $next ]] || die "usage: task ready <id> <next stage> [--note text]"
+    next=$(cycle_norm "$next")
     cycle_valid "$next" || die "stage '$next': one of ${CYCLE_STAGES[*]} or an exit: ${CYCLE_EXITS[*]}"
     with_lock "$(state_file "$id")" state_apply "$id" --arg n "$next" --arg note "$note" \
         '.ready = {next: $n, from: .stage, at: $now, ts: (now | floor), note: $note}'
@@ -145,11 +154,41 @@ stage_guess() { # id -> "stage<TAB>reason" for a task that has no state yet
     printf 'plan\tno commits, no PR\n'
 }
 
-cmd_migrate_stage() { # [epic] [--dry-run|--apply] [--no-pr] [--json]: a first stage for active tasks without state.json
-    local want="" apply=0 json=0 a s md id e g reason out=()
-    for a in "$@"; do
-        case $a in --apply) apply=1 ;; --dry-run) apply=0 ;; --no-pr) export STAGE_GUESS_PR=0 ;; --json) json=1 ;; *) want=$a ;; esac
+lang_en() { # [--apply]: rewrite Portuguese stages/exits (state.json) and map statuses (map.json) in English
+    local apply=$1 s md id f n total=0
+    for s in $(all_spaces); do
+        use_space "$s"
+        for md in "$TASK_ROOT"/*/TASK.md; do
+            id=$(basename "$(dirname "$md")")
+            f=$(state_file "$id")
+            if [[ -s $f ]] && ! cmp -s <(jq -S . "$f") <(jq -S "$CYCLE_EN_JQ" "$f"); then
+                printf 'state  %s\n' "$id"
+                total=$((total + 1))
+                ((apply)) && with_lock "$f" state_apply "$id" '.'
+            fi
+            f=$(map_file "$id")
+            if [[ -s $f ]]; then
+                n=$(python3 -I "$DOT/task/map.py" "$f" lang-en)
+                if ((n > 0)); then
+                    printf 'map    %s  (%s nodes)\n' "$id" "$n"
+                    total=$((total + 1))
+                    ((apply)) && with_lock "$f" python3 -I "$DOT/task/map.py" "$f" lang-en --apply >/dev/null
+                fi
+            fi
+        done
     done
+    if ((total == 0)); then info "nothing in Portuguese left"
+    elif ((apply)); then info "$total files rewritten in English"
+    else info "dry run: $total files to rewrite (task migrate-stage --lang-en --apply)"; fi
+}
+
+cmd_migrate_stage() { # [epic] [--dry-run|--apply] [--no-pr] [--json] | --lang-en [--apply]
+    local want="" apply=0 json=0 en=0 a s md id e g reason out=()
+    for a in "$@"; do
+        case $a in --apply) apply=1 ;; --dry-run) apply=0 ;; --no-pr) export STAGE_GUESS_PR=0 ;; --json) json=1 ;;
+        --lang-en) en=1 ;; *) want=$a ;; esac
+    done
+    if ((en)); then lang_en "$apply"; return; fi
     if [[ -n $want ]]; then require_epic "$want"; want=$EPIC; fi
     for s in $(all_spaces); do
         [[ -n $want && $s != "$TASK_SPACE" ]] && continue
@@ -241,10 +280,12 @@ cycle_frame() { # id cols lines -> the cycle panel: stage strip, round, time in 
     next=$(jq -r 'if .ready then "\(.ready.from // "?") done → \(.ready.next)\(if (.ready.note // "") != "" then ": " + .ready.note else "" end)" else "" end' <<<"$st")
     [[ -n $next ]] && waits+=("${Y}confirm:$R $next  ${D}(task stage $id $(jq -r .ready.next <<<"$st"))$R")
     if [[ -s $(map_file "$id") ]]; then
-        while IFS= read -r m; do [[ -n $m ]] && waits+=("${Y}failed:$R $m"); done < <(jq -r '.nodes[] | select(.status == "falhou") | "\(.label) (\(.id))"' "$(map_file "$id")")
-        m=$(jq -r '[.nodes[].status] | "\(map(select(. == "feito")) | length)/\(length) feito" +
-            (if any(. == "fazendo") then " · \(map(select(. == "fazendo")) | length) fazendo" else "" end) +
-            (if any(. == "falhou") then " · \(map(select(. == "falhou")) | length) falhou" else "" end)' "$(map_file "$id")")
+        local mj
+        mj=$(python3 -I "$DOT/task/map.py" "$(map_file "$id")" show) # statuses normalized to English
+        while IFS= read -r m; do [[ -n $m ]] && waits+=("${Y}failed:$R $m"); done < <(jq -r '.nodes[] | select(.status == "failed") | "\(.label) (\(.id))"' <<<"$mj")
+        m=$(jq -r '[.nodes[].status] | "\(map(select(. == "done")) | length)/\(length) done" +
+            (if any(. == "doing") then " · \(map(select(. == "doing")) | length) doing" else "" end) +
+            (if any(. == "failed") then " · \(map(select(. == "failed")) | length) failed" else "" end)' <<<"$mj")
         printf '%smap: %s%s\n' "$D" "$m" "$R"
     elif [[ -n $s && $s != plan ]]; then waits+=("${Y}map:$R empty (the implementer builds it in plan)")
     fi

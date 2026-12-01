@@ -2,8 +2,8 @@
 """A task's change map (.task/map.json): what the change touches and what depends on what.
 
 nodes: {id, kind, label, summary, status, link}; edges: {from, to} = "from depends on to" (drawn from ──> to).
-Status: planejado | fazendo | feito | falhou; on display, every node that depends (directly or not) on a falhou
-node shows as bloqueado. Writes are atomic (tmp + rename); `task` holds the lock around them.
+Status: planned | doing | done | failed; on display, every node that depends (directly or not) on a failed
+node shows as blocked. Writes are atomic (tmp + rename); `task` holds the lock around them.
 
 usage: map.py FILE add-node ID KIND LABEL [--summary S] [--link L] [--status ST]
        map.py FILE add-edge FROM TO
@@ -16,21 +16,23 @@ usage: map.py FILE add-node ID KIND LABEL [--summary S] [--link L] [--status ST]
 import argparse, json, os, re, shutil, subprocess, sys, tempfile
 
 KINDS = ["external", "service", "data", "flag", "test", "api"]
-STATUSES = ["planejado", "fazendo", "feito", "falhou"]
-GLYPH = {"planejado": "○", "fazendo": "◐", "feito": "●", "falhou": "✗", "bloqueado": "⊘"}
+STATUSES = ["planned", "doing", "done", "failed"]
+OLD_STATUS = {"planejado": "planned", "fazendo": "doing", "feito": "done", "falhou": "failed", "bloqueado": "blocked"}
+norm = lambda s: OLD_STATUS.get(s, s)  # maps written before the panels went English (2026-11-30) still read
+GLYPH = {"planned": "○", "doing": "◐", "done": "●", "failed": "✗", "blocked": "⊘"}
 COLOR = {  # same family as the board's role colors
-    "planejado": "\033[38;2;107;107;107m",
-    "fazendo": "\033[1;38;2;255;192;102m",
-    "feito": "\033[38;2;152;195;121m",
-    "falhou": "\033[1;38;2;244;71;71m",
-    "bloqueado": "\033[38;2;198;120;221m",
+    "planned": "\033[38;2;107;107;107m",
+    "doing": "\033[1;38;2;255;192;102m",
+    "done": "\033[38;2;152;195;121m",
+    "failed": "\033[1;38;2;244;71;71m",
+    "blocked": "\033[38;2;198;120;221m",
 }
 MERMAID_CLASS = {
-    "planejado": "fill:#3a3a3a,stroke:#6b6b6b,color:#d0d0d0",
-    "fazendo": "fill:#ffc066,stroke:#b38640,color:#000",
-    "feito": "fill:#98c379,stroke:#5f8a46,color:#000",
-    "falhou": "fill:#f44747,stroke:#a02f2f,color:#fff",
-    "bloqueado": "fill:#c678dd,stroke:#8a4f9c,color:#fff",
+    "planned": "fill:#3a3a3a,stroke:#6b6b6b,color:#d0d0d0",
+    "doing": "fill:#ffc066,stroke:#b38640,color:#000",
+    "done": "fill:#98c379,stroke:#5f8a46,color:#000",
+    "failed": "fill:#f44747,stroke:#a02f2f,color:#fff",
+    "blocked": "fill:#c678dd,stroke:#8a4f9c,color:#fff",
 }
 RESET = "\033[0m"
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
@@ -48,6 +50,8 @@ def load(path):
         m = json.load(f)
     m.setdefault("nodes", [])
     m.setdefault("edges", [])
+    for n in m["nodes"]:
+        n["status"] = norm(n.get("status", "planned"))
     return m
 
 
@@ -86,13 +90,13 @@ def reaches(m, a, b):  # does a depend on b, directly or not?
     return False
 
 
-def effective(m):  # id -> status shown (bloqueado for anything depending on a falhou node)
-    st = {n["id"]: n.get("status", "planejado") for n in m["nodes"]}
-    failed = [i for i, s in st.items() if s == "falhou"]
+def effective(m):  # id -> status shown (blocked for anything depending on a failed node)
+    st = {n["id"]: n.get("status", "planned") for n in m["nodes"]}
+    failed = [i for i, s in st.items() if s == "failed"]
     out = dict(st)
     for i in st:
-        if st[i] != "falhou" and any(reaches(m, i, f) for f in failed):
-            out[i] = "bloqueado"
+        if st[i] != "failed" and any(reaches(m, i, f) for f in failed):
+            out[i] = "blocked"
     return out
 
 
@@ -240,7 +244,7 @@ def main():
     if cmd == "add-node":
         p.add_argument("id"); p.add_argument("kind", choices=KINDS); p.add_argument("label")
         p.add_argument("--summary", default=""); p.add_argument("--link", default="")
-        p.add_argument("--status", default="planejado", choices=STATUSES)
+        p.add_argument("--status", default="planned", type=norm, choices=STATUSES)
         a = p.parse_args(rest)
         if not ID_RE.match(a.id):
             die(f"node id '{a.id}': letters, digits, - and _ only")
@@ -262,7 +266,7 @@ def main():
         m["edges"].append({"from": a.frm, "to": a.to})
         save(path, m)
     elif cmd == "set":
-        p.add_argument("node"); p.add_argument("status", choices=STATUSES)
+        p.add_argument("node"); p.add_argument("status", type=norm, choices=STATUSES)
         a = p.parse_args(rest)
         node(m, a.node)["status"] = a.status
         save(path, m)
@@ -283,6 +287,14 @@ def main():
                 print(f"{k}. {i} [{eff[i]}] {byid[i]['label']}")
     elif cmd == "mermaid":
         cmd_mermaid(m)
+    elif cmd == "lang-en":  # one-off: rewrite Portuguese statuses in English (load already normalizes)
+        p.add_argument("--apply", action="store_true")
+        a = p.parse_args(rest)
+        raw = json.load(open(path)) if os.path.exists(path) else {"nodes": []}
+        old = [n["id"] for n in raw.get("nodes", []) if n.get("status") in OLD_STATUS]
+        print(len(old))
+        if old and a.apply:
+            save(path, m)
     elif cmd == "show":
         eff = effective(m)
         print(json.dumps(dict(m, nodes=[dict(n, shown=eff[n["id"]]) for n in m["nodes"]]), ensure_ascii=False))

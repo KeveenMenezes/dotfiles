@@ -22,9 +22,10 @@
 #   task add-repo <id> <repo> [--base B] [--variant V] [--branch EXISTING]
 #   task close <id>                          checks (clean + merged), confirms, removes the worktrees and the tab
 #   task stage <id|.> [stage] [--json]      shows / sets the cycle stage: plan dev review test docs pr, or an exit
-#                                            done descartada pausada (the user's confirmation; state in .task/state.json)
+#                                            done discarded paused (the user's confirmation; state in .task/state.json)
 #   task ready <id|.> <next> [--note T]      the agent says its stage is done and proposes the next (user confirms)
 #   task migrate-stage [epic] [--apply]      first stage for active tasks without one (dry run by default)
+#   task migrate-stage --lang-en [--apply]   rewrites Portuguese stages and map statuses in English (dry run by default)
 #   task cycle <id|.> [--watch|--json]       cycle panel: stage strip, round, time in stage, what waits on you, Next step
 #   task map <id|.> add-node ID KIND LABEL [--summary S] [--link L] | add-edge FROM TO | set NODE STATUS
 #                   | render [--watch] | order | mermaid | show   change map (.task/map.json): FROM depends on TO
