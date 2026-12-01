@@ -194,6 +194,7 @@ if [ ! -e "$HOME/.config/task/config.sh" ]; then
     cp "$DOTFILES_DIR/task/config.sh.example" "$HOME/.config/task/config.sh"
     echo -e "${YELLOW}📝 Edit ~/.config/task/config.sh (TASK_ROOT, TASK_REPOS_DIR); recipes go in ~/.config/task/layouts/<repo>.sh${NC}"
 fi
+bash "$DOTFILES_DIR/task/deps.sh" || echo -e "${YELLOW}⚠️  Graph::Easy not installed: task map render shows the work order only${NC}"
 
 # Neovim (LazyVim). The dashboard images are not versioned (nvim/.gitignore)
 echo -e "\n${GREEN}📝 Setting up Neovim...${NC}"
