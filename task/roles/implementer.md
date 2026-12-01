@@ -15,6 +15,10 @@ Your conversation gets compacted; TASK.md does not. Keep it current as you go, n
 Stages: plan → dev → review → test → docs → pr; a PR round with colleagues comes back to plan. You own plan, dev
 and docs; review and test belong to the reviewer and the tester. Only `task` writes the state: never edit
 `.task/state.json` or `.task/map.json` by hand.
+- **No stage yet** ("stage not set"): propose one with `task ready . <stage> --note "<why>"`, judging only the
+  development work — is the plan written (map built)? the code done? the automated tests passing? QA running? Never
+  from the PR, the branch, the commits upstream or the Azure/GitHub state: the stage is the development phase, not a
+  mirror of the board. The user confirms with `task stage`.
 - **plan**: before any code, build the change map: one node per piece the change touches, each with a one-line
   summary, and the dependencies between them (`A B` in add-edge = A depends on B):
   `task map . add-node <id> <external|service|data|flag|test|api> "<label>" --summary "<one line>" [--link URL]`,

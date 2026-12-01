@@ -414,7 +414,10 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   done / discarded / paused. The state is `.task/state.json` (stage, stage log with times, `ready`, rounds),
   written only by `task` under an exclusive lock (flock(2); perl takes it on macOS, which has no flock(1)).
   The agent says a stage is done with `task ready . <next>`; the user confirms with `task stage <id> <next>`.
-  `task migrate-stage` infers a first stage for existing tasks (upstream state, open PR, commits; dry run by default).
+  The stage is the development phase, never a mirror of Azure DevOps or GitHub: it changes only through `task stage`
+  (the user) or `task ready` + the user's confirmation; upstream data may only show as a badge. A task without a
+  stage shows "stage not set" (panel and workspace name). `task migrate-stage` only gives tasks an empty state;
+  `--unset-inferred` unsets the stages an older version inferred from upstream.
   Panels are English: Portuguese values written before (descartada, pausada, planejado…) still read and are
   rewritten on the next write, or all at once with `task migrate-stage --lang-en --apply`.
 - **Change map:** `.task/map.json`, built by the implementer in plan: nodes (external / service / data / flag /
@@ -434,7 +437,7 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
 | `task park <id> [--force]` / `task autopark [epic…] [--dry-run]` | Parks a task (off screen, sessions kept) / parks those done upstream or idle >= 8h with a Next step |
 | `task board [epic] [--json\|--once]` / `task board <epic> --restart` | Live board of the epic (runs in the control tab) / restart it with the current code |
 | `task stage <id\|.> [stage] [--json]` / `task ready <id\|.> <next> [--note T]` | Shows or sets (confirms) the cycle stage / the agent proposes the next stage |
-| `task migrate-stage [epic] [--apply] [--no-pr]` | First stage for active tasks without one (dry run by default) |
+| `task migrate-stage [epic] [--apply]` / `--unset-inferred [--apply]` / `--lang-en [--apply]` | Empty state (stage not set) for tasks without one / unsets stages inferred from upstream / rewrites Portuguese values (all dry run by default) |
 | `task cycle <id\|.> [--watch\|--json]` / `task map <id\|.> add-node\|add-edge\|set\|render [--watch]\|order\|mermaid\|show` | Cycle panel / change map |
 | `task bg [id]` | First pane of the task's `bg` tab (created on demand) |
 | `task desk [personal\|<work name>] [--no-agent]` | The account desk with its triage / docs / infra agents |

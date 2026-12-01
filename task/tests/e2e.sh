@@ -518,10 +518,24 @@ check "and writes nothing" grep -q '"feito"' "$C/.task/map.json"
 check "lang-en --apply rewrites them in English" bash -c "! grep -qE 'feito|pausada' '$C/.task/map.json' '$C/.task/state.json'"
 check "a Portuguese status is still accepted on input" "$TASK" map cyc set db feito
 "$TASK" stage cyc plan >/dev/null 2>&1 # back to plan for the panel checks
-mg=$("$TASK" migrate-stage 70-test-epic --no-pr 2>/dev/null)
-check "migrate-stage: dry run infers from upstream state (w5 Ready for QA → test)" grep -Eq 'w5 +test' <<<"$mg"
+# the stage is never derived from upstream: w5 has "Ready for QA" upstream and an open PR, and still no stage
+mg=$("$TASK" migrate-stage 70-test-epic 2>/dev/null)
+check "migrate-stage: no inference from upstream (w5 Ready for QA, PR open → stage not set)" grep -Eq 'w5 +stage not set' <<<"$mg"
 check "migrate-stage: the dry run writes nothing" test ! -e "$W/w5/.task/state.json"
 check "migrate-stage: tasks with a stage are left alone" bash -c "! grep -q ' cyc ' <<<\"\$1\"" _ "$mg"
+"$TASK" migrate-stage 70-test-epic --apply >/dev/null 2>&1
+eq "migrate-stage --apply: an empty state, stage not set" "$(jq -r '.stage' "$W/w5/.task/state.json" 2>/dev/null)" "null"
+eq "a task without a stage: label says so" "$("$TASK" cycle w5 --json 2>/dev/null | jq -r .label)" "w5 · stage not set"
+check "cycle panel: stage not set + the hint" bash -c "BOARD_COLS=80 '$TASK' cycle w5 2>/dev/null | grep -q 'stage not set.*task stage w5 <stage>'"
+# stages an older migrate-stage inferred from upstream (log only by: migrate) are unset, with a Log line
+jq -n '{stage: "test", stage_log: [{stage: "test", from: null, at: "x", ts: 1, by: "migrate"}], ready: null, rounds: 0}' >"$W/w5/.task/state.json"
+ui=$("$TASK" migrate-stage --unset-inferred 2>&1)
+check "unset-inferred: dry run lists it" grep -Eq 'w5 +test → stage not set' <<<"$ui"
+check "and leaves stages the user set" bash -c "! grep -q 'cyc' <<<\"\$1\"" _ "$ui"
+eq "unset-inferred: the dry run writes nothing" "$(jq -r .stage "$W/w5/.task/state.json")" "test"
+"$TASK" migrate-stage --unset-inferred --apply >/dev/null 2>&1
+eq "unset-inferred --apply: stage unset, file kept" "$(jq -r '"\(.stage) \(.stage_log[-1].by)"' "$W/w5/.task/state.json")" "null controller"
+check "with the reason in the TASK.md Log" grep -q 'stage unset by controller: inferred from upstream (was test)' "$W/w5/TASK.md"
 echo "task control tab (TASK_CYCLE=1): implementer + cycle + map panels"
 TASK_CYCLE=1 "$TASK" open cyc --no-agent --no-focus >/dev/null 2>&1
 ct=$(tabid cyc)

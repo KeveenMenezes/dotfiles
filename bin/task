@@ -21,10 +21,12 @@
 #   task new <ticket|-> <slug> [--repo R…] [--epic E] [--personal] [--base B] [--variant V] [--title T] [--no-open]
 #   task add-repo <id> <repo> [--base B] [--variant V] [--branch EXISTING]
 #   task close <id>                          checks (clean + merged), confirms, removes the worktrees and the tab
-#   task stage <id|.> [stage] [--json]      shows / sets the cycle stage: plan dev review test docs pr, or an exit
+#   task stage <id|.> [stage] [--json]      shows / sets the cycle stage (only the user, or ready + confirmation): plan dev review test docs pr, or an exit
 #                                            done discarded paused (the user's confirmation; state in .task/state.json)
 #   task ready <id|.> <next> [--note T]      the agent says its stage is done and proposes the next (user confirms)
-#   task migrate-stage [epic] [--apply]      first stage for active tasks without one (dry run by default)
+#   task migrate-stage [epic] [--apply]      an empty state (stage not set) for active tasks without one; the stage
+#                                            is never derived from Azure/GitHub (dry run by default)
+#   task migrate-stage --unset-inferred [--apply]   unsets stages an older migrate-stage inferred from upstream
 #   task migrate-stage --lang-en [--apply]   rewrites Portuguese stages and map statuses in English (dry run by default)
 #   task cycle <id|.> [--watch|--json]       cycle panel: stage strip, round, time in stage, what waits on you, Next step
 #   task map <id|.> add-node ID KIND LABEL [--summary S] [--link L] | add-edge FROM TO | set NODE STATUS

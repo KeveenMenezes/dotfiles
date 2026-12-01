@@ -69,12 +69,13 @@ state_apply() { # id [jq args…] filter: read-modify-write; call it under with_
     state_read "$id" | jq --arg now "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$@" >"$tmp" && mv -f "$tmp" "$f" || { rm -f "$tmp"; return 1; }
 }
 
-cycle_label() { # id -> "<task label> · <stage>[ rN]" (plain label on an exit or without a stage)
+cycle_label() { # id -> "<task label> · <stage>[ rN]", "<task label> · stage not set", or the plain label on an exit
     local id=$1 st s r
     st=$(state_read "$id")
     s=$(jq -r '.stage // ""' <<<"$st")
     r=$(jq -r '.rounds // 0' <<<"$st")
-    if [[ -z $s || $(cycle_index "$s") -lt 0 ]]; then task_label "$id"; return; fi
+    if [[ -z $s ]]; then printf '%s · stage not set' "$(task_label "$id")"; return; fi
+    if [[ $(cycle_index "$s") -lt 0 ]]; then task_label "$id"; return; fi
     printf '%s · %s' "$(task_label "$id")" "$s"
     ((r > 0)) && printf ' r%s' "$r"
     return 0
@@ -107,7 +108,7 @@ cmd_stage() { # <id|.> [stage] [--json]: show or set the stage (the user's confi
         cycle_relabel "$id"
     fi
     if ((json)); then state_read "$id" | jq -c --arg id "$id" '{id: $id} + .'
-    else info "$(task_label "$id"): $(state_read "$id" | jq -r '(.stage // "no stage yet") + (if .ready then " · ready for \(.ready.next) (task stage '"$id"' \(.ready.next))" else "" end)')"; fi
+    else info "$(task_label "$id"): $(state_read "$id" | jq -r '(.stage // "stage not set (task stage '"$id"' <stage>)") + (if .ready then " · ready for \(.ready.next) (task stage '"$id"' \(.ready.next))" else "" end)')"; fi
 }
 
 cmd_ready() { # <id|.> <next> [--note text] [--json]: the agent says the stage is done and proposes the next one
@@ -129,29 +130,6 @@ cmd_ready() { # <id|.> <next> [--note text] [--json]: the agent says the stage i
     task_log "$id" "ready: ${note:+$note — }next $next (waiting for the user: task stage $id $next)"
     if ((json)); then state_read "$id" | jq -c --arg id "$id" '{id: $id} + .'
     else info "$(task_label "$id"): ready for $next — the user confirms with: task stage $id $next"; fi
-}
-
-stage_guess() { # id -> "stage<TAB>reason" for a task that has no state yet
-    local id=$1 dir md st up wt base n prs=""
-    dir=$(task_dir "$id")
-    md="$dir/TASK.md"
-    st=$(fm_get "$md" status)
-    up=$(fm_get "$md" upstream_state)
-    if [[ $st == done ]]; then printf 'done\tstatus done\n'; return; fi
-    if [[ $up =~ [Tt]est|QA|[Qq]a$|[Vv]alida ]]; then printf 'test\tupstream "%s"\n' "$up"; return; fi
-    if [[ $up =~ [Rr]eview ]]; then printf 'review\tupstream "%s"\n' "$up"; return; fi
-    for wt in "$dir"/*/; do
-        wt=${wt%/}
-        [[ -e $wt/.git ]] || continue
-        if [[ ${STAGE_GUESS_PR:-1} == 1 ]]; then
-            prs=$(TASK_PR_CACHE_TTL=${TASK_PR_CACHE_TTL:-300} pr_line "$wt" 2>/dev/null || true)
-            if [[ $prs =~ \ open ]]; then printf 'pr\tPR %s\n' "${prs%% open*}"; return; fi
-        fi
-        base=$(git_default_base "$(git_main_of "$wt")" 2>/dev/null || true)
-        n=$(git -C "$wt" rev-list --count "origin/${base:-main}..HEAD" 2>/dev/null || echo 0)
-        if ((n > 0)); then printf 'dev\t%s commits on %s\n' "$n" "$(basename "$wt")"; return; fi
-    done
-    printf 'plan\tno commits, no PR\n'
 }
 
 lang_en() { # [--apply]: rewrite Portuguese stages/exits (state.json) and map statuses (map.json) in English
@@ -182,13 +160,39 @@ lang_en() { # [--apply]: rewrite Portuguese stages/exits (state.json) and map st
     else info "dry run: $total files to rewrite (task migrate-stage --lang-en --apply)"; fi
 }
 
-cmd_migrate_stage() { # [epic] [--dry-run|--apply] [--no-pr] [--json] | --lang-en [--apply]
-    local want="" apply=0 json=0 en=0 a s md id e g reason out=()
-    for a in "$@"; do
-        case $a in --apply) apply=1 ;; --dry-run) apply=0 ;; --no-pr) export STAGE_GUESS_PR=0 ;; --json) json=1 ;;
-        --lang-en) en=1 ;; *) want=$a ;; esac
+unset_inferred() { # [--apply]: stages the old migrate-stage inferred from upstream (log only by: migrate) are unset
+    local apply=$1 s md id f st total=0
+    for s in $(all_spaces); do
+        use_space "$s"
+        for md in "$TASK_ROOT"/*/TASK.md; do
+            id=$(basename "$(dirname "$md")")
+            f=$(state_file "$id")
+            [[ -s $f ]] || continue
+            st=$(state_read "$id")
+            jq -e '.stage != null and (.stage_log | length > 0) and all(.stage_log[]; .by == "migrate")' <<<"$st" >/dev/null || continue
+            printf '%s  %s  %s → stage not set\n' "$(fm_get "$md" epic)" "$id" "$(jq -r .stage <<<"$st")"
+            total=$((total + 1))
+            ((apply)) || continue
+            with_lock "$f" state_apply "$id" '.stage_log += [{stage: null, from: .stage, at: $now, ts: (now | floor),
+                by: "controller", note: "unset: inferred from upstream"}] | .stage = null | .ready = null'
+            task_log "$id" "stage unset by controller: inferred from upstream (was $(jq -r .stage <<<"$st"))"
+            cycle_relabel "$id"
+        done
     done
-    if ((en)); then lang_en "$apply"; return; fi
+    if ((total == 0)); then info "no inferred stage left"
+    elif ((apply)); then info "$total stages unset"
+    else info "dry run: $total inferred stages to unset (task migrate-stage --unset-inferred --apply)"; fi
+}
+
+cmd_migrate_stage() { # [epic] [--apply] | --unset-inferred [--apply] | --lang-en [--apply]   (dry run by default)
+    # The stage is never derived from Azure/GitHub (no PR, branch, commit or upstream state): it changes only through
+    # `task stage` (the user) or `task ready` + the user's confirmation. This only gives tasks an empty state.
+    local want="" apply=0 json=0 mode=empty a s md id e out=()
+    for a in "$@"; do
+        case $a in --apply) apply=1 ;; --dry-run) apply=0 ;; --json) json=1 ;; --lang-en) mode=en ;;
+        --unset-inferred) mode=unset ;; *) want=$a ;; esac
+    done
+    case $mode in en) lang_en "$apply"; return ;; unset) unset_inferred "$apply"; return ;; esac
     if [[ -n $want ]]; then require_epic "$want"; want=$EPIC; fi
     for s in $(all_spaces); do
         [[ -n $want && $s != "$TASK_SPACE" ]] && continue
@@ -200,15 +204,15 @@ cmd_migrate_stage() { # [epic] [--dry-run|--apply] [--no-pr] [--json] | --lang-e
             e=$(fm_get "$md" epic)
             [[ -n $want && $e != "$want" ]] && continue
             [[ -s $(state_file "$id") ]] && continue
-            IFS=$'\t' read -r g reason < <(stage_guess "$id") || true
-            out+=("$(jq -nc --arg id "$id" --arg epic "$e" --arg stage "$g" --arg reason "$reason" '{id: $id, epic: $epic, stage: $stage, reason: $reason}')")
-            if ((apply)); then TASK_STAGE_BY=migrate cmd_stage "$id" "$g" >/dev/null 2>&1; fi
+            out+=("$(jq -nc --arg id "$id" --arg epic "$e" '{id: $id, epic: $epic, stage: null}')")
+            if ((apply)); then with_lock "$(state_file "$id")" state_apply "$id" '.'; fi
         done
     done
     if ((json)); then printf '%s\n' "${out[@]}" | jq -s .; return; fi
-    ((${#out[@]})) || { info "every active task already has a stage"; return 0; }
-    printf '%s\n' "${out[@]}" | jq -r '"\(.epic)\t\(.id)\t\(.stage)\t\(.reason)"' | column -t -s $'\t'
-    ((apply)) && info "stages written (.task/state.json)" || info "dry run: nothing written (task migrate-stage --apply)"
+    ((${#out[@]})) || { info "every active task already has a state"; return 0; }
+    printf '%s\n' "${out[@]}" | jq -r '"\(.epic)\t\(.id)\tstage not set"' | column -t -s $'\t'
+    ((apply)) && info "empty states written (.task/state.json): set each stage with task stage <id> <stage>" ||
+        info "dry run: nothing written (task migrate-stage --apply)"
 }
 
 cmd_map() { # <id|.> add-node|add-edge|set|render [--watch]|mermaid|order|show …
@@ -267,11 +271,11 @@ cycle_frame() { # id cols lines -> the cycle panel: stage strip, round, time in 
         ((k < ${#CYCLE_STAGES[@]} - 1)) && line+="$D ─ $R"
     done
     printf '%s\n' "$line"
-    jq -r --arg D "$D" --arg R "$R" '
+    jq -r --arg D "$D" --arg R "$R" --arg Y "$Y" --arg id "$id" '
         def ago: (now - (.ts // now)) as $x |
             if $x < 3600 then "\($x / 60 | floor)m" elif $x < 86400 then "\($x / 3600 | floor)h\(($x % 3600) / 60 | floor)m"
             else "\($x / 86400 | floor)d" end;
-        if .stage == null then $D + "no stage yet: task stage <id> plan (or task migrate-stage)" + $R
+        if .stage == null then $Y + "stage not set" + $R + $D + ": task stage " + $id + " <stage>" + $R
         else $D + (if (.stage_log | length) > 0 then "in \(.stage) for \(.stage_log[-1] | ago)" else .stage end) +
             (if (.rounds // 0) > 0 then " · round \(.rounds)" else "" end) + $R end' <<<"$st" 2>/dev/null || true
     printf '\n'
