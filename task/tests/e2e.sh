@@ -735,6 +735,16 @@ check "account cue: work in the cycle panel" grep -q 'cyc  cycle  work' <<<"$("$
 check "account cue: personal for a personal task" grep -q 'personal' <<<"$("$TASK" cycle tool-b-6-gamma 2>/dev/null | plain | head -1)"
 check "account cue: the board header" grep -q 'work · ' <<<"$(BOARD_COLS=200 BOARD_LINES=30 "$TASK" board 70-test-epic --once 2>/dev/null | head -1 | plain)"
 
+echo "P5: the ∞, history, stats"
+big=$(BOARD_COLS=60 BOARD_LINES=40 "$TASK" cycle cyc 2>/dev/null | plain)
+check "cycle panel: the ∞ in braille when there is room" grep -q '[⠁-⣿]' <<<"$big"
+check "with the round under it" grep -q 'round 2' <<<"$big"
+check "a small pane: the strip only" bash -c "o=\$(BOARD_COLS=60 BOARD_LINES=12 '$TASK' cycle cyc 2>/dev/null); ! grep -q '[⠁-⣿]' <<<\"\$o\" && grep -q 'plan' <<<\"\$o\""
+hist=$("$TASK" cycle cyc --history 2>/dev/null)
+check "cycle --history: every change and the time per stage" bash -c "grep -q '→ plan' <<<\"\$1\" && grep -q '^time per stage: .*plan' <<<\"\$1\" && grep -q 'rounds: 2' <<<\"\$1\"" _ "$hist"
+eq "cycle --history --json: totals per stage" "$("$TASK" cycle cyc --history --json 2>/dev/null | jq -r '.totals | has("plan") and has("dev")')" "true"
+check "task stats: tasks with a stage, hours per stage, rounds" bash -c "'$TASK' stats --json --days 1 2>/dev/null | jq -e '.summary.cycle.tasks_with_a_stage >= 1 and (.summary.cycle.hours_per_stage | has(\"plan\"))'"
+
 # ── workspace per task: herdr with workspace groups (E2E_GROUPS_BIN) ──────────
 if [[ -z ${E2E_GROUPS_BIN:-} ]]; then
     printf '  \033[33m~\033[0m %s\n' "workspace-per-task checks skipped (set E2E_GROUPS_BIN to a herdr with workspace create --group)"

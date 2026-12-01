@@ -31,7 +31,7 @@
 #                                            is never derived from Azure/GitHub (dry run by default)
 #   task migrate-stage --unset-inferred [--apply]   unsets stages an older migrate-stage inferred from upstream
 #   task migrate-stage --lang-en [--apply]   rewrites Portuguese stages and map statuses in English (dry run by default)
-#   task cycle <id|.> [--watch|--json]       cycle panel: stage strip, round, time in stage, what waits on you, Next step
+#   task cycle <id|.> [--watch|--json|--history]       cycle panel: stage strip, round, time in stage, what waits on you, Next step
 #   task pr <id|.> sync|comments [--send]|drafts [--post --yes]   PR rounds: comments as input, drafts posted by the user
 #   task pr-body <id|.> [--post]             PR description: summary + change map (Mermaid); posts only when confirmed
 #   task hooks [--apply]                     writes the current hooks (SessionStart, Stop) into task folders

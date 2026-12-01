@@ -143,6 +143,24 @@ def main():
                 txt = open(md, encoding="utf-8").read()
                 m = re.search(r"^## Next step\n(.*?)(?=^## |\Z)", txt, re.S | re.M)
                 tasks_md.append(bool(m and m.group(1).strip()))
+    # the task cycle (spec §8): time per stage and rounds, from each task's .task/state.json
+    cyc_tasks, per_stage, rounds = 0, {}, []
+    for root in roots:
+        for sf in glob.glob(os.path.join(root, "*", ".task", "state.json")):
+            try:
+                st = json.load(open(sf, encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            log = st.get("stage_log") or []
+            if not any(e.get("stage") for e in log):
+                continue
+            cyc_tasks += 1
+            rounds.append(st.get("rounds", 0))
+            for i, e in enumerate(log):
+                if not e.get("stage") or not e.get("ts"):
+                    continue
+                end = log[i + 1].get("ts") if i + 1 < len(log) else time.time()
+                per_stage[e["stage"]] = per_stage.get(e["stage"], 0) + max((end or e["ts"]) - e["ts"], 0)
     summary = {
         "date": date.today().isoformat(), "days": a.days, "sessions": len(sessions),
         "avg_ctx_per_call": sum(s["ctx_total"] for s in sessions) // calls,
@@ -152,6 +170,8 @@ def main():
         "subagent_share": round(sub_ctx / (total + sub_ctx), 3),
         "controller_avg_ctx": (sum(s["ctx_total"] for s in ctl) // max(sum(s["calls"] for s in ctl), 1)) if ctl else None,
         "active_tasks_with_next_step": f"{sum(tasks_md)}/{len(tasks_md)}",
+        "cycle": {"tasks_with_a_stage": cyc_tasks, "hours_per_stage": {k: round(v / 3600, 1) for k, v in per_stage.items()},
+                  "avg_rounds": round(sum(rounds) / len(rounds), 2) if rounds else 0},
         "targets": TARGETS,
     }
 
@@ -182,6 +202,9 @@ def main():
         print(f"{ok(summary['controller_avg_ctx'] < t['controller_avg_ctx'])} controller average context: {summary['controller_avg_ctx'] / 1e3:.0f}k (target < {t['controller_avg_ctx'] // 1000}k)")
     print(f"  subagents' share of context tokens: {summary['subagent_share']:.1%}")
     print(f"  active tasks with a Next step: {summary['active_tasks_with_next_step']}")
+    c = summary["cycle"]
+    print(f"  task cycle: {c['tasks_with_a_stage']} tasks with a stage · hours per stage: "
+          + (" ".join(f"{k} {v}" for k, v in c["hours_per_stage"].items()) or "none") + f" · average rounds {c['avg_rounds']}")
 
 
 if __name__ == "__main__":

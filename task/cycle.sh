@@ -376,6 +376,11 @@ cycle_frame() { # id cols lines -> the cycle panel: stage strip, round, time in 
     i=$(cycle_index "$s")
     cycle_title "$id" "cycle"
     printf '\n\n'
+    # the ∞ (spec §8) when the pane has room: the current stage's arc in its color, the round under it
+    if ((cols >= 30 && ${3:-40} >= 24)) && [[ -n $s ]]; then
+        python3 -I "$DOT/task/loop.py" draw "$s" "$(jq -r '.rounds // 0' <<<"$st")" --cols "$cols" 2>/dev/null || true
+        printf '\n'
+    fi
     # strip: done stages ✓ in their color, the current one bold and marked, the rest grey
     line=""
     for k in "${!CYCLE_STAGES[@]}"; do
@@ -433,12 +438,17 @@ cycle_frame() { # id cols lines -> the cycle panel: stage strip, round, time in 
     printf '\n%s%s%s\n' "$D" "$(jq -r '[.stage_log[-3:][] | "\(.at[11:16]) \(.from // "·") → \(.stage)"] | join("  ")' <<<"$st" 2>/dev/null)" "$R"
 }
 
-cmd_cycle() { # <id|.> [--watch] [--json] | --key K (one panel key, for scripts and tests) | --tick
-    local id="" watch=0 json=0 tick=0 key="" a
+cmd_cycle() { # <id|.> [--watch] [--json] | --history [--json] | --key K (one panel key, for scripts) | --tick
+    local id="" watch=0 json=0 tick=0 hist=0 key="" a
     while (($#)); do
-        case $1 in --watch) watch=1 ;; --json) json=1 ;; --tick) tick=1 ;; --key) key=${2:-}; shift ;; *) id=$1 ;; esac
+        case $1 in --watch) watch=1 ;; --json) json=1 ;; --tick) tick=1 ;; --history) hist=1 ;; --key) key=${2:-}; shift ;; *) id=$1 ;; esac
         shift
     done
+    if ((hist)); then
+        cycle_id "$id"
+        state_read "$CYCLE_ID" | python3 -I "$DOT/task/loop.py" history /dev/stdin $( ((json)) && echo --json)
+        return
+    fi
     cycle_id "$id"
     id=$CYCLE_ID
     if ((json)); then

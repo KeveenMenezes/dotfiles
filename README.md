@@ -445,6 +445,10 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   lists and its workspace's herdr group (the GitHub sub-issue moves only with `--relink` and a confirmation; Azure
   parents are left to Azure). The cycle panel and the board header show the account: the work name (amber) or
   `personal` (cyan).
+- **The ∞ and the numbers:** the cycle panel draws the cycle as an ∞ in braille (left lobe plan → dev → review,
+  right lobe test → docs → pr; the current stage's arc in its color, the round under it), and the linear strip when
+  the pane is small. `task cycle <id> --history [--json]` lists every stage change with the time spent per stage;
+  `task stats` adds the tasks with a stage, hours per stage and the average number of rounds.
   The stage is the development phase, never a mirror of Azure DevOps or GitHub: it changes only through `task stage`
   (the user) or `task ready` + the user's confirmation; upstream data may only show as a badge. A task without a
   stage shows "stage not set" (panel and workspace name). `task migrate-stage` only gives tasks an empty state;
