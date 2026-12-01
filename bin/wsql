@@ -1,0 +1,50 @@
+#!/bin/bash
+# wsql — read-only SQL on the DEV SQL Server for agents and scripts: the non-interactive sibling of lazysql-kc.
+#
+#   wsql "SELECT TOP 10 * FROM dbo.X"      wsql -f query.sql      [--conn NAME] [--max-rows N (200)]
+#
+# Connection: the lazysql config (the only sqlserver entry, or --conn NAME); password: the Keychain (lazysql-kc).
+# Read-only twice over: (a) write / DDL / transaction / procedure keywords outside comments and strings are refused
+# — use wsql-write, which asks the user; (b) the batch runs inside SET XACT_ABORT ON; BEGIN TRAN … ROLLBACK, so
+# nothing persists even if (a) misses something. Output: trimmed, '|' between columns, at most --max-rows lines.
+# Tunnel down or no Keychain value: it says so; the caller stops and asks the user (never looks for credentials).
+set -euo pipefail
+WSQL_NAME=wsql
+DOT=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)
+# shellcheck source=../sql/wsql-common.sh
+source "$DOT/sql/wsql-common.sh"
+
+wsql_args "$@"
+# (a) refuse writes: comments, strings and quoted identifiers are removed first, then whole words are checked
+bad=$(python3 -I - <<'PY' "$WSQL_SQL"
+import re, sys
+s = sys.argv[1]
+s = re.sub(r"/\*.*?\*/", " ", s, flags=re.S)          # block comments
+s = re.sub(r"--[^\n]*", " ", s)                        # line comments
+s = re.sub(r"N?'(?:[^']|'')*'", " ", s)                # strings (N'…', '' escapes)
+s = re.sub(r"\[(?:[^\]]|\]\])*\]", " x ", s)           # [bracketed identifiers]
+s = re.sub(r'"(?:[^"]|"")*"', " x ", s)                # "quoted identifiers"
+words = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", s)
+up = [w.upper() for w in words]
+write = {"INSERT", "UPDATE", "DELETE", "MERGE", "TRUNCATE", "CREATE", "ALTER", "DROP", "EXEC", "EXECUTE", "GRANT",
+         "REVOKE", "DENY", "INTO", "BULK", "OPENROWSET", "OPENDATASOURCE", "OPENQUERY", "DBCC", "BACKUP", "RESTORE",
+         "KILL", "SHUTDOWN", "RECONFIGURE", "COMMIT", "ROLLBACK", "SAVE", "UPDATETEXT", "WRITETEXT", "SETUSER",
+         "ENABLE", "DISABLE", "CHECKPOINT"}
+hits = [w for w in up if w in write]
+hits += [w for w in up if w.startswith(("SP_", "XP_"))]                       # procedures (sp_executesql…)
+hits += [f"BEGIN {n}" for b, n in zip(up, up[1:]) if b == "BEGIN" and n in ("TRAN", "TRANSACTION", "DISTRIBUTED")]
+print(" ".join(dict.fromkeys(hits)))
+PY
+)
+if [[ -n $bad ]]; then
+    printf 'wsql: refused (%s): wsql is read-only. For a write, use wsql-write "…" — it asks the user each time.\n' "$bad" >&2
+    exit 3
+fi
+wsql_connection
+wsql_preflight
+tmp=$(mktemp "${TMPDIR:-/tmp}/wsql.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+# (b) nothing persists: the batch runs in a transaction that is always rolled back (an error or a dropped connection
+# rolls it back too)
+printf 'SET XACT_ABORT ON;\nSET NOCOUNT ON;\nBEGIN TRAN;\n%s\n;\nGO\nIF @@TRANCOUNT > 0 ROLLBACK;\n' "$WSQL_SQL" >"$tmp"
+wsql_run "$tmp" | wsql_cap "$WSQL_MAX"
