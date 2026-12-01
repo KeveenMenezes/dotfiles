@@ -11,6 +11,9 @@ created: {{DATE}}
 ## Goal
 
 
+<!-- Two boards, two sources: the epic board (task board) follows Azure/GitHub only; each task's cycle
+     (task cycle) follows the development work only. -->
+
 ## Tasks
 <!-- tasks:start -->
 <!-- tasks:end -->

@@ -112,7 +112,7 @@ case "\$*" in
 *"--jq .has_issues"*) echo true ;;
 "issue create"*) n=\$((n + 1)); echo \$n >"$T/gh.n"; echo "https://github.com/me/tool-b/issues/\$n" ;;
 "label create"*) ;;
-*"sub_issues --paginate"*) printf 'me/tool-b#6\topen\n' ;;
+*"sub_issues --paginate"*) printf 'me/tool-b#6\topen\t%s\n' "\${E2E_GH_LABELS:-}" ;;
 *"-X POST"*sub_issues*) echo '{}' ;;
 "api repos/me/tool-b/issues/"*" --jq .id") echo 999 ;;
 "pr view feature/w5 "*"--json number"*) echo '{"number":9,"state":"OPEN","isDraft":false,"reviewDecision":"REVIEW_REQUIRED","statusCheckRollup":[]}' ;;
@@ -264,6 +264,15 @@ check "status --pr: first lines before any PR is in (${first}s)" awk -v f="$firs
 npr=$(grep -c ' pr: ' <<<"$stream")
 check "status --pr: PR lookups in parallel (${last}s for $npr × 2s)" awk -v l="$last" -v n="$npr" 'BEGIN{exit !(n >= 2 && l < 2 * n - 1)}'
 check "status --pr: the PR lines in the stream" grep -q 'pr: repo-a #7 open ✓ checks approved' <<<"$stream"
+# GitHub (personal): open → planned; label qa/test → test (labels synced from the issue)
+"$TASK" epic sync --all >/dev/null 2>&1
+eq "GitHub: an open issue is planned" "$("$TASK" status --all --json 2>/dev/null | jq -r '.[] | select(.id == "tool-b-6-gamma") | .column')" "planned"
+E2E_GH_LABELS=qa "$TASK" epic sync --all >/dev/null 2>&1
+eq "GitHub: label qa → test" "$("$TASK" status --all --json 2>/dev/null | jq -r '.[] | select(.id == "tool-b-6-gamma") | .column')" "test"
+"$TASK" epic sync --all >/dev/null 2>&1
+# without VPN the PR part is stale: the last good answer, marked with its age (never a guess)
+TASK_PR_CACHE_TTL=0 "$TASK" status --json --pr >/dev/null 2>&1
+check "PR cache: a failed lookup keeps the last answer, marked stale" grep -q 'repo-a #7 open .* · stale ' <<<"$(E2E_GH_IPBLOCK=1 TASK_PR_CACHE_TTL=0 "$TASK" status --pr 2>/dev/null)"
 check "status --pr: an org IP allow list is named (not a raw GraphQL error)" grep -qF 'repo-a: gh blocked by the acme IP allow list (VPN off?)' <<<"$(E2E_GH_IPBLOCK=1 "$TASK" status --pr 2>/dev/null)"
 
 echo "list, stats, close"
@@ -384,8 +393,8 @@ echo "board"
 fm_set_e2e "$W/w3/TASK.md" upstream_state "Code Review" 2>/dev/null
 grep -q '^upstream_state:' "$W/w3/TASK.md" || perl -0pi -e 's/^(status: .*)$/$1\nupstream_state: Code Review/m' "$W/w3/TASK.md"
 b=$("$TASK" board 70-test-epic --json 2>/dev/null)
-eq "columns" "$(jq -r 'keys_unsorted | join(",")' <<<"$b")" "planned,in progress,review,test,parked-done"
-eq "in progress: open tasks" "$(jq -r '."in progress" | sort | join(",")' <<<"$b")" "100-alpha"
+eq "columns" "$(jq -r 'keys_unsorted | join(",")' <<<"$b")" "planned,in progress,review,test,done"
+eq "in progress: Azure Active (100-alpha)" "$(jq -r '."in progress" | sort | join(",")' <<<"$b")" "100-alpha"
 eq "review: upstream state (w3) and an open PR awaiting review (w5)" "$(jq -r '.review | sort | join(",")' <<<"$b")" "w3,w5"
 check "status --pr: the PR awaiting review" grep -q 'repo-a #9 open awaiting review' <<<"$("$TASK" status 70-test-epic --pr 2>/dev/null)"
 fm_set_e2e "$W/w5/TASK.md" upstream_state "Ready for QA" 2>/dev/null
@@ -400,8 +409,13 @@ check "board: a working role renders green bold" grep -qF "${GREEN}impl:working"
 check "board (narrow): the same state as a green glyph" grep -qF "${GREEN}i●" <<<"$(BOARD_COLS=60 BOARD_LINES=30 "$TASK" board 70-test-epic --once 2>/dev/null)"
 check "status: a working role renders green bold" grep -qF "${GREEN}impl:working" <<<"$("$TASK" status 70-test-epic 2>/dev/null)"
 check "status: idle roles stay grey" grep -qF $'\033[38;2;107;107;107mimpl:idle' <<<"$("$TASK" status 70-test-epic 2>/dev/null)"
-eq "parked-done: parked and done tasks" "$(jq -r '."parked-done" | sort | join(",")' <<<"$b")" "101-delta,w1,w2,w4"
-eq "planned: nothing else (beta is closed)" "$(jq -r '.planned | join(",")' <<<"$b")" ""
+eq "done: closed upstream only (101-delta Closed, w4 done)" "$(jq -r '.done | sort | join(",")' <<<"$b")" "101-delta,w4"
+eq "planned: no upstream state; parked does not move a card (w1, w2)" "$(jq -r '.planned | sort | join(",")' <<<"$b")" "w1,w2"
+eq "a working agent does not move a card (w5 stays in test)" "$("$TASK" status 70-test-epic --all --json 2>/dev/null | jq -r '.[] | select(.id == "w5") | "\(.roles.implementer) \(.column)"')" "working test"
+wide=$(BOARD_COLS=320 BOARD_LINES=30 "$TASK" board 70-test-epic --once 2>/dev/null)
+check "parked is a dim tag on the card" grep -q 'parked' <<<"$wide"
+check "the cycle tag is off by default" bash -c "! grep -q 'cycle not set' <<<\"\$1\"" _ "$wide"
+check "c (BOARD_CYCLE_TAG=1): the cycle stage as a tag" grep -q 'cycle not set' <<<"$(BOARD_CYCLE_TAG=1 BOARD_COLS=320 BOARD_LINES=30 "$TASK" board 70-test-epic --once 2>/dev/null)"
 frame=$(BOARD_COLS=150 BOARD_LINES=30 "$TASK" board 70-test-epic --once 2>/dev/null)
 check "board frame: headers and WIP" bash -c "grep -q 'review (1)' <<<\"\$1\" && grep -q 'test (1)' <<<\"\$1\" && grep -q 'WIP 3/3' <<<\"\$1\"" _ "$frame"
 # no flicker: a recorded live run (refresh every second for ~7s, one key) clears the screen once (on entering
@@ -477,9 +491,16 @@ r=$("$TASK" stage cyc dev --json 2>/dev/null)
 eq "stage: the user confirms, ready cleared, logged" "$(jq -r '"\(.stage) \(.ready) \(.stage_log | length)"' <<<"$r")" "dev null 2"
 check "stage changes go to the TASK.md Log" grep -q 'stage: plan → dev' "$C/TASK.md"
 check "an unknown stage is refused" bash -c "! '$TASK' stage cyc shipping 2>/dev/null"
-"$TASK" stage cyc pr >/dev/null 2>&1
-eq "pr → plan is a new round" "$("$TASK" stage cyc plan --json 2>/dev/null | jq -r '"\(.stage) \(.rounds)"')" "plan 1"
-eq "cycle --json: the label shows stage and round" "$("$TASK" cycle cyc --json 2>/dev/null | jq -r .label)" "cyc · plan r1"
+check "an unusual step (dev → pr) warns but is not refused" bash -c "'$TASK' stage cyc pr 2>&1 </dev/null | grep -q 'not a usual step'"
+eq "and it moved" "$("$TASK" stage cyc --json 2>/dev/null | jq -r .stage)" "pr"
+check "a usual step (pr → plan) does not warn" bash -c "! '$TASK' stage cyc plan 2>&1 </dev/null | grep -q 'not a usual step'"
+"$TASK" stage cyc pr --yes >/dev/null 2>&1
+eq "pr → plan is a new round (twice: r2)" "$("$TASK" stage cyc plan --json 2>/dev/null | jq -r '"\(.stage) \(.rounds)"')" "plan 2"
+eq "cycle --json: the label shows stage and round" "$("$TASK" cycle cyc --json 2>/dev/null | jq -r .label)" "cyc · plan r2"
+check "status shows the stage (text)" grep -q 'cyc  .*cycle plan r2' <<<"$("$TASK" status 70-test-epic 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')"
+eq "status shows the stage (--json)" "$("$TASK" status 70-test-epic --json 2>/dev/null | jq -r '.[] | select(.id == "cyc") | "\(.stage) \(.rounds)"')" "plan 2"
+"$TASK" ready cyc dev --note "same proposal" >/dev/null 2>&1; "$TASK" ready cyc dev --note "same proposal" >/dev/null 2>&1
+eq "ready: one Log line per proposal" "$(grep -c 'ready: same proposal' "$C/TASK.md")" "1"
 # the lock: 12 writers at once lose nothing (macOS has no flock(1): perl's flock(2) on bash's fd)
 pids=() # (a bare wait would also wait for the tk server this script started)
 for i in $(seq 12); do "$TASK" map cyc add-node p$i service "par $i" >/dev/null 2>&1 & pids+=($!); done
@@ -550,8 +571,20 @@ check "map panel: the chart" grep -q 'Swap BaaS' <<<"$(tk pane read "$mp" --sour
 sleep 3
 check "map panel redraws when the map changes" grep -q '● Swap BaaS' <<<"$(tk pane read "$mp" --source visible 2>/dev/null)"
 check "cycle panel shows the ready signal" grep -q 'confirm: plan done → dev' <<<"$(tk pane read "$cp" --source visible 2>/dev/null)"
-"$TASK" park cyc >/dev/null 2>&1 # no --force: its own panels do not count as a running process
-check "park closes the panels with the tab" test -z "$(tabid cyc)"
+"$TASK" stage cyc paused --yes >/dev/null 2>&1 # exit paused → park (its own panels do not count as running processes)
+check "paused parks the task: the tab and its panels close" test -z "$(tabid cyc)"
+eq "and the label says paused" "$("$TASK" cycle cyc --json 2>/dev/null | jq -r .label)" "cyc · paused"
+check "done only from pr: plan → done warns" bash -c "'$TASK' stage w2 plan >/dev/null 2>&1; '$TASK' stage w2 done 2>&1 </dev/null | grep -q 'not a usual step'"
+check "done offers task close" bash -c "'$TASK' stage w2 pr >/dev/null 2>&1; '$TASK' stage w2 done 2>&1 </dev/null | grep -q 'task close w2'"
+echo "task panels: a live task gets them without closing anything"
+"$TASK" open w2 --no-agent --no-focus >/dev/null 2>&1
+"$TASK" panels w2 >/dev/null 2>&1
+eq "task panels: implementer + cycle + map in the same tab" "$(tk pane list --workspace "$WS" | jq -r --arg t "$(tabid w2)" '[.result.panes[] | select(.tab_id == $t) | .label] | sort | join(",")')" "cycle,implementer,map"
+check "a second call adds nothing" grep -q 'already has its panels' <<<"$("$TASK" panels w2 2>&1)"
+tk pane report-agent "$(tabpane w5 implementer)" --source e2e --agent claude --state working >/dev/null 2>&1
+check "task panels refuses a working implementer" bash -c "! '$TASK' panels w5 2>/dev/null"
+check "and touches nothing there" test -z "$(tabpane w5 cycle)"
+tk pane report-agent "$(tabpane w5 implementer)" --source e2e --agent claude --state idle >/dev/null 2>&1
 
 # ── workspace per task: herdr with workspace groups (E2E_GROUPS_BIN) ──────────
 if [[ -z ${E2E_GROUPS_BIN:-} ]]; then

@@ -288,19 +288,21 @@ gh_add_sub_issue() { # owner/repo parent-number child-owner/repo child-number
 }
 
 gh_sync_epic() { # epic id: copies the sub-issues' state into the tasks (upstream_state)
-    local e=$1 ref repo n t ticket st key
+    local e=$1 ref repo n t ticket st key lab
     ref=$(fm_get "$(epic_dir "$e")/EPIC.md" ref)
     repo=${ref%#*}
     n=${ref##*#}
-    declare -A states=()
-    while IFS=$'\t' read -r key st; do states[$key]=$st; done < <(
+    declare -A states=() labels=()
+    while IFS=$'\t' read -r key st lab; do states[$key]=$st; labels[$key]=$lab; done < <(
         gh_personal api "repos/$repo/issues/$n/sub_issues" --paginate \
-            --jq '.[] | [(.repository_url | split("/") | .[-2:] | join("/")) + "#" + (.number | tostring), .state] | @tsv' 2>/dev/null)
+            --jq '.[] | [(.repository_url | split("/") | .[-2:] | join("/")) + "#" + (.number | tostring), .state,
+                ([.labels[]?.name] | join(","))] | @tsv' 2>/dev/null)
     for t in "$TASK_ROOT"/*/TASK.md; do
         [[ -f $t && $(fm_get "$t" epic) == "$e" ]] || continue
         ticket=$(fm_get "$t" ticket)
         if [[ -n ${states[$ticket]:-} ]]; then
             fm_set "$t" upstream_state "${states[$ticket]}"
+            fm_set "$t" upstream_labels "${labels[$ticket]:-}" # the epic board: label qa/test → test
             mark_done_if_finished "$t" "${states[$ticket]}"
         fi
     done
@@ -655,7 +657,14 @@ pr_line() { # worktree -> "repo #n state [draft] checks review" (empty when the 
         f="${XDG_CACHE_HOME:-$HOME/.cache}/task/pr/$(printf '%s' "$wt" | tr '/ ' '__')"
         if [[ -f $f ]] && (($(date +%s) - $(mtime "$f") < TASK_PR_CACHE_TTL)); then cat "$f"; return 0; fi
         mkdir -p "${f%/*}"
-        pr_line_gh "$wt" >"$f.tmp" && mv -f "$f.tmp" "$f"
+        pr_line_gh "$wt" >"$f.tmp" || true
+        # gh failed (no VPN…): keep the last good answer, marked stale with its age, rather than guess
+        if grep -q ': gh \(failed\|blocked\)' "$f.tmp" && [[ -s $f ]] && ! grep -q ': gh \(failed\|blocked\)' "$f"; then
+            rm -f "$f.tmp"
+            printf '%s · stale %s\n' "$(sed 's/ · stale .*//' "$f")" "$(dur $(($(date +%s) - $(mtime "$f"))))"
+            return 0
+        fi
+        mv -f "$f.tmp" "$f"
         cat "$f"
         return 0
     fi
@@ -704,15 +713,26 @@ pr_dispatch() { # dir < worktrees, one per line: pr_line of each into dir/<key>,
 
 pr_key() { printf '%s' "$1" | tr '/ ' '__'; } # worktree -> file name (same as jq's gsub("[/ ]"; "_"))
 
-# Board column of a task, in this precedence: parked-done (done upstream, or parked and off screen) > test (a tester
-# is live, or a test/QA/validation upstream state: the later stage) > review (an open PR awaiting review, with --pr;
-# a live reviewer; or a review upstream state) > in progress (on screen or a role live) > planned (the rest).
-STATUS_COLUMN_JQ='def column:
-    if .status == "done" or (.parked != "" and (.open | not)) then "parked-done"
-    elif .roles.tester != null or (.state | test("test|qa|validat"; "i")) then "test"
-    elif .roles.reviewer != null or .pr_review or (.state | test("review"; "i")) then "review"
-    elif .open or (.roles | length > 0) then "in progress"
-    else "planned" end;'
+# Epic board column of a task, from Azure / GitHub only (spec §1): never live agents, screen state, parking or the cycle
+# stage. Azure (System.State): Closed/Done/Removed → done; Test/QA/validat* → test; Review or an open non-draft PR
+# awaiting review → review; Active → in progress; New (and the rest) → planned. GitHub (issue): closed or PR merged →
+# done; label qa/test → test; PR awaiting review → review; open draft PR → in progress; open → planned.
+STATUS_COLUMN_JQ='def prflags: .pr_review = any(.prs[]; test("awaiting review")) |
+        .pr_draft = any(.prs[]; test(" open draft")) | .pr_merged = any(.prs[]; test(" merged"));
+    def column:
+    if .status == "done" then "done"
+    elif .source == "github" then
+        (if (.state | test("^closed$"; "i")) or .pr_merged then "done"
+         elif (.labels | test("(^|,)(qa|test)(,|$)"; "i")) then "test"
+         elif .pr_review then "review"
+         elif .pr_draft then "in progress"
+         else "planned" end)
+    else
+        (if (.state | test("^(closed|done|removed)$"; "i")) then "done"
+         elif (.state | test("test|qa|validat"; "i")) then "test"
+         elif (.state | test("review"; "i")) or .pr_review then "review"
+         elif (.state | test("^active$"; "i")) then "in progress"
+         else "planned" end) end;'
 
 cmd_status() { # [epic] [--pr] [--json] [--all]  (--all: done and parked tasks too, as the board shows them)
     local want="" pr=0 json=0 all=0 a s md id e agents rows=() prs t wt st ws_json tabs_json wts sorted prdir="" disp=""
@@ -742,7 +762,9 @@ cmd_status() { # [epic] [--pr] [--json] [--all]  (--all: done and parked tasks t
                 --arg state "$(fm_get "$md" upstream_state)" --arg next "$(section_first_line "$md" "Next step")" \
                 --arg status "$st" --arg parked "$(fm_get "$md" parked)" --arg label "$(task_label "$id")" \
                 --arg idle "$(task_idle_s "$id")" --arg prs "$prs" --arg wts "$wts" --argjson ag "$agents" --argjson ws "$ws_json" --argjson tb "$tabs_json" \
-                --arg si "$(fm_get "$md" session_implementer)" --arg st "$(fm_get "$md" session_tester)" --arg sr "$(fm_get "$md" session_reviewer)" "
+                --arg si "$(fm_get "$md" session_implementer)" --arg st "$(fm_get "$md" session_tester)" --arg sr "$(fm_get "$md" session_reviewer)" \
+                --arg source "$([[ $(fm_get "$md" ticket) == *'#'* ]] && echo github || echo azure)" \
+                --arg labels "$(fm_get "$md" upstream_labels)" --argjson cyc "$(state_read "$id" 2>/dev/null || echo '{}')" "
                 $STATUS_COLUMN_JQ $LABEL_JQ"'
                 ($ag.result.agents // []) as $a |
                 def st($s): if $s == "" then null else ($a | map(select(.agent_session.value == $s)) | first | .agent_status // null) end;
@@ -750,7 +772,8 @@ cmd_status() { # [epic] [--pr] [--json] [--all]  (--all: done and parked tasks t
                  parked: $parked, idle_s: ($idle | tonumber),
                  open: ((($ws.result.workspaces // []) | any(.label | labeled($label))) or (($tb.result.tabs // []) | any(.label == $label))),
                  roles: ({implementer: st($si), tester: st($st), reviewer: st($sr)} | with_entries(select(.value))),
-                 prs: ($prs | split("\n") | map(select(. != "")))} | .pr_review = any(.prs[]; test("awaiting review$")) |
+                 source: $source, labels: $labels, stage: ($cyc.stage // null), rounds: ($cyc.rounds // 0),
+                 prs: ($prs | split("\n") | map(select(. != "")))} | prflags |
                  .column = column | if $wts == "" then . else .wts = ($wts | split("\n") | map(select(. != ""))) end')")
         done
     done
@@ -770,7 +793,7 @@ cmd_status() { # [epic] [--pr] [--json] [--all]  (--all: done and parked tasks t
                 jq -Rn '[inputs | split("\t") | {(.[0]): (.[1:] | join("\t"))}] | add // {}')
             jq --argjson m "$m" "$STATUS_COLUMN_JQ"'
                 map(.prs = [.wts[]? | ($m[gsub("[/ ]"; "_")] // "") | select(. != "")] | del(.wts) |
-                    .pr_review = any(.prs[]; test("awaiting review$")) | .column = column)' <<<"$sorted"
+                    prflags | .column = column)' <<<"$sorted"
             rm -rf "$prdir"
         else
             printf '%s\n' "$sorted"
@@ -793,7 +816,8 @@ cmd_status() { # [epic] [--pr] [--json] [--all]  (--all: done and parked tasks t
     done < <(jq -r --arg C "$C" --arg D "$D" --arg Y "$Y" --arg R "$R" --arg RW "$RW" --arg RB "$RB" --arg RD "$RD" '
         sort_by(.space, .epic, .id) | group_by(.epic)[] |
         ("\n" + $C + "▸ " + .[0].epic + $R + $D + "  (" + ([.[] | select(.open)] | length | tostring) + " open)" + $R),
-        (.[] | "  " + (if .open then $C + "●" else $D + "○" end) + $R + " " + .id + "  " + $D + (.state // "") +
+        (.[] | "  " + (if .open then $C + "●" else $D + "○" end) + $R + " " + .id + "  " + $D + "cycle " + (.stage // "not set") + (if (.rounds // 0) > 0 then " r\(.rounds)" else "" end) +
+            (if (.state // "") != "" then " · " + .state else "" end) +
             (if .parked != "" then " parked " + .parked elif .status == "done" then " done" else "" end) + $R +
             ([.roles | to_entries[] | " " + (if .value == "working" then $RW elif .value == "blocked" then $RB elif .value == "done" then $RD else $D end) + .key[0:4] + ":" + .value + $R] | join("")),
          "     " + $D + (.title | .[0:100]) + $R,

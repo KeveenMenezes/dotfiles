@@ -12,7 +12,7 @@
 #   task agent <epic> controller             the epic's controller
 #   task park <id> [--force] [--reason T]    closes its tab/workspace, keeps worktrees, TASK.md and sessions
 #   task autopark [epic…] [--dry-run]        parks open tasks done upstream or idle >= 8h (with a Next step)
-#   task board [epic] [--json|--once]        live board: planned / in progress / review / test / parked-done
+#   task board [epic] [--json|--once]        epic board from Azure/GitHub: planned / in progress / review / test / done
 #   task board <epic> --restart              restarts the running board of the epic with the current code
 #   task bg [id]                             root pane of the task's bg tab (background-task panes)
 #   task desk [personal|<work name>] [--no-agent]   the account desk: standing triage / docs / infra agents
@@ -29,6 +29,7 @@
 #   task migrate-stage --unset-inferred [--apply]   unsets stages an older migrate-stage inferred from upstream
 #   task migrate-stage --lang-en [--apply]   rewrites Portuguese stages and map statuses in English (dry run by default)
 #   task cycle <id|.> [--watch|--json]       cycle panel: stage strip, round, time in stage, what waits on you, Next step
+#   task panels <id|.>                       adds the cycle + map panels to a live task (idle implementer only)
 #   task map <id|.> add-node ID KIND LABEL [--summary S] [--link L] | add-edge FROM TO | set NODE STATUS
 #                   | render [--watch] | order | mermaid | show   change map (.task/map.json): FROM depends on TO
 #   task status [epic] [--pr] [--json]      the board: per epic, active tasks with upstream state, live roles,
@@ -708,6 +709,7 @@ stage) shift; cmd_stage "$@" ;;
 ready) shift; cmd_ready "$@" ;;
 migrate-stage) shift; cmd_migrate_stage "$@" ;;
 cycle) shift; cmd_cycle "$@" ;;
+panels) shift; cmd_panels "$@" ;;
 map) shift; cmd_map "$@" ;;
 bg) shift; cmd_bg "$@" ;;
 desk) shift; cmd_desk "$@" ;;

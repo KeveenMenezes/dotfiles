@@ -8,6 +8,9 @@ tags: [task]
 ---
 # {{LABEL}}
 
+<!-- The task cycle (stage, rounds) and the change map live in .task/ and change only through `task stage`,
+     `task ready` and `task map`; this file stays the memory. Panels show what agents write here in English. -->
+
 ## Context
 
 

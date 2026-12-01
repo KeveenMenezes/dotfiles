@@ -1,8 +1,8 @@
 # shellcheck shell=bash
 # `task board [epic]`: the live board of an epic, built on `task status --all --json` (computed, no tokens).
-# Columns: planned / in progress / review / test / parked-done (see STATUS_COLUMN_JQ in task/epic.sh): review is an
-# open PR awaiting review (PR state cached TASK_PR_CACHE_TTL, 5 min, so gh is not called per refresh), a live
-# reviewer or a review upstream state; test (tester live, test/QA upstream state) wins over review.
+# Columns: planned / in progress / review / test / done, from Azure / GitHub only (STATUS_COLUMN_JQ in task/epic.sh;
+# PR state cached TASK_PR_CACHE_TTL, 5 min, so gh is not called per refresh). Live agents, screen state, parking and
+# the task's cycle stage never move a card: "parked" is a dim tag, the cycle stage a dim tag toggled with c.
 # It runs in the control tab next to the controller (task epic open puts it there) and, every
 # TASK_AUTOPARK_EVERY seconds (15 min), runs the auto-park of its epic: the board is the timer, no daemon.
 #
@@ -11,10 +11,12 @@
 # changed; alternate screen, hidden cursor and no echo, restored on exit / ctrl-c / kill; resize redraws.
 #
 # Keys: h/l or ←/→ column · j/k or ↑/↓ task · enter/o bring the task up (task open: focus + implementer)
-#       u bring it up in the background (no focus) · p park it · a auto-park now · r refresh · q quit
+#       u bring it up in the background (no focus) · p park it · c cycle tags · a auto-park now · r refresh
+#       ? help · q quit
 
-BOARD_COLUMNS=(planned "in progress" review test parked-done)
-BOARD_SHORT=(plan prog rev test park)
+BOARD_COLUMNS=(planned "in progress" review test done)
+BOARD_CYCLE_TAG=${BOARD_CYCLE_TAG:-0} # c toggles the cycle stage tag on the cards (information only)
+BOARD_SHORT=(plan prog rev test done)
 
 board_data() { # epic|"" [pr] -> JSON array (status rows); with pr, the PR state too (cached)
     local args=(--all --json)
@@ -40,16 +42,18 @@ board_cut() { # text width -> sets CUT: text cut to width (… when cut), padded
 # B_OPEN and B_TOTAL.
 board_prepare() {
     local out
-    out=$(jq -r --argjson cols "$(printf '%s\n' "${BOARD_COLUMNS[@]}" | jq -R . | jq -s .)" '
+    B_ROWS=$1
+    out=$(jq -r --argjson cyc "$BOARD_CYCLE_TAG" --argjson cols "$(printf '%s\n' "${BOARD_COLUMNS[@]}" | jq -R . | jq -s .)" '
         def d: if . >= 172800 then "\(. / 86400 | floor)d" elif . >= 3600 then "\(. / 3600 | floor)h" else "\(. / 60 | floor)m" end;
-        "\([.[] | select(.open)] | length)\t\(length)",
+        "\([.[] | select(.open)] | length)\t\(length)\t\([.[] | select(any(.prs[]?; test(": gh (failed|blocked)| · stale ")))] | length)",
         (.[] | .column as $k | [($cols | index($k)), .id,
             ([.roles | to_entries[] | "\(.key[0:4]):\(.value)"] | join(" ")),
             ("idle " + (.idle_s | d)),
             ([(if .status == "done" then "done" else empty end), (if .parked != "" then "parked" else empty end),
-              (if .open then "open" else empty end), (if .state != "" then "[" + .state + "]" else empty end)] | join(" ")),
+              (if .open then "open" else empty end), (if .state != "" then "[" + .state + "]" else empty end),
+              (if $cyc == 1 then "cycle " + (.stage // "not set") + (if (.rounds // 0) > 0 then " r\(.rounds)" else "" end) else empty end)] | join(" ")),
             (if .next == "" then "⚠ no Next step" else .next end)] | map(tostring | gsub("[\u001f\n]"; " ")) | join("\u001f"))' <<<"$1" 2>/dev/null)
-    IFS=$'\t' read -r B_OPEN B_TOTAL <<<"${out%%$'\n'*}" || true
+    IFS=$'\t' read -r B_OPEN B_TOTAL B_STALE <<<"${out%%$'\n'*}" || true
     B_TSV=""
     [[ $out == *$'\n'* ]] && B_TSV=${out#*$'\n'}
 }
@@ -85,7 +89,7 @@ board_frame() {
         ((n + 4 > maxn)) && maxn=$((n + 4))
     done <<<"$B_TSV"
     local -a L=()
-    board_cut "$title  $(date '+%H:%M') · WIP ${B_OPEN:-0}/$TASK_WIP_LIMIT · ${B_TOTAL:-0} tasks" "$((cols - 1))"
+    board_cut "$title  $(date '+%H:%M') · WIP ${B_OPEN:-0}/$TASK_WIP_LIMIT · ${B_TOTAL:-0} tasks$( ((${B_STALE:-0} > 0)) && echo " · PRs stale for ${B_STALE} (VPN?)")" "$((cols - 1))"
     L+=("$B$C${CUT%%  *}$R$D  ${CUT#*  }$R$K")
     L+=("$K")
     line=""
@@ -117,7 +121,7 @@ board_frame() {
         L+=("$line$K")
     done
     while ((${#L[@]} < H - 1)); do L+=("$K"); done
-    board_cut "${msg:-enter open · u up (no focus) · p park · a auto-park · r refresh · q quit}" "$((cols - 1))"
+    board_cut "${msg:-enter open · u up · p park · c cycle tags · a auto-park · ? help · q quit}" "$((cols - 1))"
     L+=("$D$CUT$R$K")
     local IFS=$'\n'
     FRAME="${L[*]}"
@@ -277,6 +281,8 @@ cmd_board() { # [epic] [--json] [--once] [--interval S] [--restart] [--defer-aut
         p) [[ -n $sel ]] && msg=$("$SELF" park "$sel" 2>&1 | tail -1); reload=1 ;;
         a) last_auto=0; reload=1 ;;
         r) reload=1 ;;
+        c) BOARD_CYCLE_TAG=$((1 - BOARD_CYCLE_TAG)); board_prepare "$B_ROWS" ;;
+        '?') msg="columns from Azure/GitHub only · o/enter open · u up · p park · c cycle stage tags · a auto-park · r refresh · q quit" ;;
         esac
         msg=$(sed 's/\x1b\[[0-9;]*m//g' <<<"$msg")
     done

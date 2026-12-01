@@ -32,8 +32,11 @@ context, resumed by id.
   sessions are kept and `task agent <id> <role>` resumes them. It refuses while an agent is working or
   blocked; never work around that. Idle (8h) and done tasks are parked automatically.
 - The board (`task board`, next to you) and `task status --all --json` show the columns planned / in progress
-  / review / test / parked-done without spending tokens. Role colors: working green, blocked red (needs the
-  user), done cyan, idle grey.
+  / review / test / done, from Azure/GitHub only (never agents or the cycle stage), without spending tokens.
+  Role colors: working green, blocked red (needs the user), done cyan, idle grey.
+- Each task's cycle (plan → dev → review → test → docs → pr; exits done / discarded / paused) is separate: it
+  follows the development work and changes only through `task stage` (the user) or `task ready` + the user's
+  confirmation. Never set or suggest a stage from a PR, a branch or a work-item state. `task status` shows it.
 
 ## What you keep up to date
 - `task epic sync` refreshes the task list in EPIC.md (Azure / GitHub state); run it after creating or

@@ -372,13 +372,16 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   blocked agent is never parked.
 - **WIP limit:** opening a 4th task in an epic (`TASK_WIP_LIMIT`, 3) warns and suggests the idlest task to park;
   it never refuses.
-- **Board:** `task board [epic]` — columns planned / in progress / review / test / parked-done, from TASK.md,
-  the upstream state, the live roles and the PRs (`task status --all --json --pr`, no tokens; PR state cached
-  5 minutes). **review** = an open PR awaiting review, a live reviewer or a review upstream state; **test** = a live
-  tester or a test/QA upstream state, and wins over review (precedence parked-done > test > review > in progress
-  > planned). Role tokens are colored by state, on the board and in `task status`: working green, blocked red
-  (needs you), done cyan, idle grey; narrow panes show `i● t· r!`. Keys: `h/l j/k` move, `enter` brings the
-  task up, `u` brings it up without focus, `p` parks it, `a` auto-park now, `q` quit. It redraws without flicker
+- **Board:** `task board [epic]` — columns planned / in progress / review / test / done, from Azure / GitHub only
+  (`task status --all --json --pr`, no tokens; PR state cached 5 minutes). Azure (`System.State`): New → planned,
+  Active → in progress, Review or an open non-draft PR awaiting review → review, Test / QA / validat* → test,
+  Closed / Done / Removed → done. GitHub (issue): open → planned, open draft PR → in progress, PR awaiting review
+  → review, label `qa`/`test` → test, closed or PR merged → done. Live agents, screen state, parking and the cycle
+  stage never move a card: `parked` is a dim tag, and `c` toggles a dim `cycle <stage>` tag. When `gh` fails (no
+  VPN) the board keeps the last PR answer marked `stale <age>` and says so in its header. Role tokens are colored
+  by state, on the board and in `task status`: working green, blocked red (needs you), done cyan, idle grey; narrow
+  panes show `i● t· r!`. Keys: `h/l j/k` move, `enter` brings the task up, `u` brings it up without focus, `p`
+  parks it, `c` cycle tags, `a` auto-park now, `?` help, `q` quit. It redraws without flicker
   (frame built off screen, written in one go and only when it changed). A running board keeps the code it
   started with: `task board <epic> --restart` restarts only the board pane (no auto-park on that restart).
 - **Background panes:** the `background-panes` skill, inside a task, puts its monitors in the task's `bg` tab
@@ -414,6 +417,9 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   done / discarded / paused. The state is `.task/state.json` (stage, stage log with times, `ready`, rounds),
   written only by `task` under an exclusive lock (flock(2); perl takes it on macOS, which has no flock(1)).
   The agent says a stage is done with `task ready . <next>`; the user confirms with `task stage <id> <next>`.
+  Usual steps: forward one, back to dev or plan, pr → plan (a new round), any → paused / discarded, done only from
+  pr; anything else warns and asks (never refuses). Exits: done and discarded offer `task close` (the branches
+  stay), paused parks the task (its name says `paused` when it comes back). `task status` shows the stage.
   The stage is the development phase, never a mirror of Azure DevOps or GitHub: it changes only through `task stage`
   (the user) or `task ready` + the user's confirmation; upstream data may only show as a badge. A task without a
   stage shows "stage not set" (panel and workspace name). `task migrate-stage` only gives tasks an empty state;
@@ -427,7 +433,10 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   shown as blocked; `order` prints the work order, `mermaid` a flowchart for the PR description.
 - **Task control tab (`TASK_CYCLE=1`):** the implementer on the left; on the right the cycle panel
   (`task cycle <id> --watch`: stage strip, round, time in stage, what waits on you, Next step) over the map
-  panel (`task map <id> render --watch`). Both redraw only when their files change. In the workspaces layout
+  panel (`task map <id> render --watch`): implementer top-left, cycle top-right, the map full width at the
+  bottom (the chart needs ~86 columns; top-down or the work order alone when the pane is smaller). Both redraw only
+  when their files change. `task panels <id>` adds them to a task already on screen without closing anything (only
+  while its implementer is idle). Graph::Easy comes from `task/deps.sh` (CPAN into `~/.local/perl5`). In the workspaces layout
   the task's workspace is named with its stage (`6424 · inatividade · dev`, `… · pr r2`); lookups still match.
 
 | Command | What it does |
@@ -437,6 +446,7 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
 | `task park <id> [--force]` / `task autopark [epic…] [--dry-run]` | Parks a task (off screen, sessions kept) / parks those done upstream or idle >= 8h with a Next step |
 | `task board [epic] [--json\|--once]` / `task board <epic> --restart` | Live board of the epic (runs in the control tab) / restart it with the current code |
 | `task stage <id\|.> [stage] [--json]` / `task ready <id\|.> <next> [--note T]` | Shows or sets (confirms) the cycle stage / the agent proposes the next stage |
+| `task panels <id\|.>` | Adds the cycle + map panels to a task already on screen (idle implementer only) |
 | `task migrate-stage [epic] [--apply]` / `--unset-inferred [--apply]` / `--lang-en [--apply]` | Empty state (stage not set) for tasks without one / unsets stages inferred from upstream / rewrites Portuguese values (all dry run by default) |
 | `task cycle <id\|.> [--watch\|--json]` / `task map <id\|.> add-node\|add-edge\|set\|render [--watch]\|order\|mermaid\|show` | Cycle panel / change map |
 | `task bg [id]` | First pane of the task's `bg` tab (created on demand) |

@@ -75,6 +75,7 @@ cycle_label() { # id -> "<task label> · <stage>[ rN]", "<task label> · stage n
     s=$(jq -r '.stage // ""' <<<"$st")
     r=$(jq -r '.rounds // 0' <<<"$st")
     if [[ -z $s ]]; then printf '%s · stage not set' "$(task_label "$id")"; return; fi
+    [[ $s == paused ]] && { printf '%s · paused' "$(task_label "$id")"; return; }
     if [[ $(cycle_index "$s") -lt 0 ]]; then task_label "$id"; return; fi
     printf '%s · %s' "$(task_label "$id")" "$s"
     ((r > 0)) && printf ' r%s' "$r"
@@ -91,24 +92,61 @@ cycle_relabel() { # id: the task's own workspace shows the stage (TASK_CYCLE=1, 
 
 task_log() { printf -- '- %s %s\n' "$(date '+%F %H:%M')" "$2" >>"$(task_dir "$1")/TASK.md"; }
 
-cmd_stage() { # <id|.> [stage] [--json]: show or set the stage (the user's confirmation; clears `ready`)
-    local id="" s="" json=0 a prev
-    for a in "$@"; do case $a in --json) json=1 ;; *) if [[ -z $id ]]; then id=$a; else s=$a; fi ;; esac; done
+cycle_step_ok() { # prev next -> 0 for a usual transition (spec §2): forward one step, back to dev or plan, pr → plan,
+    # any → paused / discarded, done only from pr; from no stage or from paused anything goes
+    local p=$1 n=$2 pi ni
+    [[ -z $p || $p == paused || $p == "$n" || $n == paused || $n == discarded ]] && return 0
+    [[ $n == done ]] && { [[ $p == pr ]]; return; }
+    pi=$(cycle_index "$p") ni=$(cycle_index "$n")
+    ((pi < 0 || ni < 0)) && return 1
+    ((ni == pi + 1)) && return 0
+    [[ $n == dev || $n == plan ]] && ((ni < pi)) && return 0
+    return 1
+}
+
+cycle_ask() { # question -> 0 on y (only with a terminal; without one the answer is "yes, with the warning shown")
+    local a
+    [[ -t 0 && -r /dev/tty ]] || return 0
+    read -rp "$1 [y/N] " a </dev/tty || return 1
+    [[ $a == y || $a == Y ]]
+}
+
+cmd_stage() { # <id|.> [stage] [--yes] [--json]: show or set the stage (the user's confirmation; clears `ready`)
+    local id="" s="" json=0 yes=0 a prev
+    for a in "$@"; do case $a in --json) json=1 ;; --yes | -y) yes=1 ;; *) if [[ -z $id ]]; then id=$a; else s=$a; fi ;; esac; done
     cycle_id "$id"
     id=$CYCLE_ID
     if [[ -n $s ]]; then
         s=$(cycle_norm "$s")
         cycle_valid "$s" || die "stage '$s': one of ${CYCLE_STAGES[*]} or an exit: ${CYCLE_EXITS[*]}"
         prev=$(state_read "$id" | jq -r '.stage // ""')
+        if ! cycle_step_ok "$prev" "$s"; then # unusual: warn and ask, never refuse
+            warn "$(task_label "$id"): $prev → $s is not a usual step (forward one, back to dev/plan, pr → plan, done only from pr)"
+            ((yes)) || cycle_ask "move anyway?" || { info "stage unchanged ($prev)"; return 0; }
+        fi
         with_lock "$(state_file "$id")" state_apply "$id" --arg s "$s" --arg by "${TASK_STAGE_BY:-user}" '
             .rounds = ((.rounds // 0) + (if .stage == "pr" and $s == "plan" then 1 else 0 end)) |
             .stage_log = ((.stage_log // []) + [{stage: $s, from: .stage, at: $now, ts: (now | floor), by: $by}]) |
             .stage = $s | .ready = null'
         [[ $prev != "$s" ]] && task_log "$id" "stage: ${prev:-none} → $s"
         cycle_relabel "$id"
+        cycle_exit "$id" "$s" "$yes"
     fi
     if ((json)); then state_read "$id" | jq -c --arg id "$id" '{id: $id} + .'
     else info "$(task_label "$id"): $(state_read "$id" | jq -r '(.stage // "stage not set (task stage '"$id"' <stage>)") + (if .ready then " · ready for \(.ready.next) (task stage '"$id"' \(.ready.next))" else "" end)')"; fi
+}
+
+cycle_exit() { # id stage yes: what an exit does (spec §2) — done → offer task close; discarded → offer task close (the
+    # branches stay, as always); paused → park (the label says paused when it comes back)
+    local id=$1 s=$2 yes=${3:-0}
+    case $s in
+    done | discarded)
+        if ((yes == 0)) && [[ -t 0 ]] && cycle_ask "close $(task_label "$id") now (task close: checks, worktrees go, branches stay)?"; then
+            cmd_close "$id"
+        else info "to close it: task close $id (the branches stay)"; fi ;;
+    paused) (cmd_park "$id") || warn "not parked: task park $id when its agents are idle" ;;
+    esac
+    return 0
 }
 
 cmd_ready() { # <id|.> <next> [--note text] [--json]: the agent says the stage is done and proposes the next one
@@ -125,9 +163,11 @@ cmd_ready() { # <id|.> <next> [--note text] [--json]: the agent says the stage i
     [[ -n $next ]] || die "usage: task ready <id> <next stage> [--note text]"
     next=$(cycle_norm "$next")
     cycle_valid "$next" || die "stage '$next': one of ${CYCLE_STAGES[*]} or an exit: ${CYCLE_EXITS[*]}"
+    local same
+    same=$(state_read "$id" | jq -r --arg n "$next" --arg note "$note" '.ready != null and .ready.next == $n and (.ready.note // "") == $note')
     with_lock "$(state_file "$id")" state_apply "$id" --arg n "$next" --arg note "$note" \
         '.ready = {next: $n, from: .stage, at: $now, ts: (now | floor), note: $note}'
-    task_log "$id" "ready: ${note:+$note — }next $next (waiting for the user: task stage $id $next)"
+    [[ $same == true ]] || task_log "$id" "ready: ${note:+$note — }next $next (waiting for the user: task stage $id $next)"
     if ((json)); then state_read "$id" | jq -c --arg id "$id" '{id: $id} + .'
     else info "$(task_label "$id"): ready for $next — the user confirms with: task stage $id $next"; fi
 }
@@ -247,11 +287,11 @@ cycle_title() { # id panel -> header line
     printf '\033[1m%s\033[0m\033[38;2;107;107;107m  %s\033[0m' "$(task_label "$1")" "$2"
 }
 
-cycle_sig() { # id -> changes when the panel can change (files, and the minute for the time in stage)
+cycle_sig() { # id -> changes when the panel can change (its files; no clock: the panel shows "since HH:MM")
     local d
     d=$(task_dir "$1")
-    printf '%s %s %s %s' "$(mtime "$d/.task/state.json" 2>/dev/null)" "$(mtime "$d/TASK.md" 2>/dev/null)" \
-        "$(mtime "$d/.task/map.json" 2>/dev/null)" "$(date +%H:%M)"
+    printf '%s %s %s' "$(mtime "$d/.task/state.json" 2>/dev/null)" "$(mtime "$d/TASK.md" 2>/dev/null)" \
+        "$(mtime "$d/.task/map.json" 2>/dev/null)"
 }
 
 cycle_frame() { # id cols lines -> the cycle panel: stage strip, round, time in stage, Next step, what waits on you
@@ -276,7 +316,7 @@ cycle_frame() { # id cols lines -> the cycle panel: stage strip, round, time in 
             if $x < 3600 then "\($x / 60 | floor)m" elif $x < 86400 then "\($x / 3600 | floor)h\(($x % 3600) / 60 | floor)m"
             else "\($x / 86400 | floor)d" end;
         if .stage == null then $Y + "stage not set" + $R + $D + ": task stage " + $id + " <stage>" + $R
-        else $D + (if (.stage_log | length) > 0 then "in \(.stage) for \(.stage_log[-1] | ago)" else .stage end) +
+        else $D + (if (.stage_log | length) > 0 then "in \(.stage) since \(.stage_log[-1].ts // now | localtime | strftime("%a %d %b %H:%M"))" else .stage end) +
             (if (.rounds // 0) > 0 then " · round \(.rounds)" else "" end) + $R end' <<<"$st" 2>/dev/null || true
     printf '\n'
     # what waits on you: a stage the agent says is done, failed nodes of the map, an empty map past plan
@@ -350,17 +390,37 @@ panel_watch() { # "sig-fn args" "frame-fn args": full-pane panel, redrawn only w
     done
 }
 
-cycle_panels_up() { # id implementer-pane: right column = cycle panel (top) + map panel (below) — TASK_CYCLE=1
-    [[ ${TASK_CYCLE:-0} == 1 ]] || return 0
+cycle_panels_up() { # id implementer-pane [force]: implementer top-left, cycle panel top-right, the map full width at the
+    # bottom (spec §4: the chart needs the width) — with TASK_CYCLE=1, or forced by `task panels`
+    [[ ${TASK_CYCLE:-0} == 1 || -n ${3:-} ]] || return 0
     local id=$1 pane=$2 dir cp mp
     dir=$(task_dir "$id")
-    cp=$(pane_split "$pane" right "$dir" 0.45) # the implementer keeps 45%: the chart needs ~86 columns
-    [[ -n $cp && $cp != null ]] || { warn "could not open the cycle panel"; return 0; }
-    pane_label "$cp" cycle
-    hj pane run "$cp" "$(task_cmd cycle "$id" --watch)" >/dev/null || warn "could not start the cycle panel"
-    mp=$(pane_split "$cp" down "$dir" 0.34) # the ratio is what the cycle pane keeps
+    mp=$(pane_split "$pane" down "$dir" 0.5) # herdr's ratio is the share the original pane keeps
     [[ -n $mp && $mp != null ]] || { warn "could not open the map panel"; return 0; }
     pane_label "$mp" map
     hj pane run "$mp" "$(task_cmd map "$id" render --watch)" >/dev/null || warn "could not start the map panel"
+    cp=$(pane_split "$pane" right "$dir" 0.55)
+    [[ -n $cp && $cp != null ]] || { warn "could not open the cycle panel"; return 0; }
+    pane_label "$cp" cycle
+    hj pane run "$cp" "$(task_cmd cycle "$id" --watch)" >/dev/null || warn "could not start the cycle panel"
     hj pane focus "$pane" >/dev/null 2>&1 || true
+}
+
+cmd_panels() { # <id|.>: adds the cycle and map panels beside a live task's implementer without closing anything
+    # (spec §9); only when the implementer is idle (never touches a working or blocked agent)
+    local id=${1:-} ws tab pane st p
+    cycle_id "$id"
+    id=$CYCLE_ID
+    read -r ws tab < <(task_live "$id") || true
+    [[ -n $tab ]] || die "$(task_label "$id") is not on screen (task open $id brings it up, with the panels)"
+    for p in cycle map; do
+        [[ -n $(tab_pane_labeled "$tab" "$p") ]] && { info "$(task_label "$id") already has its panels"; return 0; }
+    done
+    pane=$(tab_pane_labeled "$tab" implementer)
+    [[ -n $pane ]] || pane=$(tab_root_pane "$tab")
+    st=$(hj pane get "$pane" | jq -r '.result.pane.agent_status // ""')
+    [[ $st == working || $st == blocked ]] && die "$(task_label "$id"): the implementer is $st; try again when it is idle"
+    cycle_panels_up "$id" "$pane" force
+    cycle_relabel "$id"
+    info "$(task_label "$id"): cycle and map panels added"
 }

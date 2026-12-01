@@ -8,3 +8,6 @@ Both come back after a compaction.
 
 - Work inside the right repository's subfolder; the task root is only for notes.
 - Keep TASK.md current: Context, Decisions, Next step and Log (`- YYYY-MM-DD HH:MM text`).
+- The task cycle: `task stage .` shows the stage; when yours is done, `task ready . <next> --note "…"` (the user
+  confirms). The change map: `task map . order|set <node> doing|done|failed`. Never edit `.task/` by hand.
+- Text the panels show (Next step, map labels and summaries) is written in English.
