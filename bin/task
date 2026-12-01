@@ -21,6 +21,13 @@
 #   task new <ticket|-> <slug> [--repo R…] [--epic E] [--personal] [--base B] [--variant V] [--title T] [--no-open]
 #   task add-repo <id> <repo> [--base B] [--variant V] [--branch EXISTING]
 #   task close <id>                          checks (clean + merged), confirms, removes the worktrees and the tab
+#   task stage <id|.> [stage] [--json]      shows / sets the cycle stage: plan dev review test docs pr, or an exit
+#                                            done descartada pausada (the user's confirmation; state in .task/state.json)
+#   task ready <id|.> <next> [--note T]      the agent says its stage is done and proposes the next (user confirms)
+#   task migrate-stage [epic] [--apply]      first stage for active tasks without one (dry run by default)
+#   task cycle <id|.> [--watch|--json]       cycle panel: stage strip, round, time in stage, what waits on you, Next step
+#   task map <id|.> add-node ID KIND LABEL [--summary S] [--link L] | add-edge FROM TO | set NODE STATUS
+#                   | render [--watch] | order | mermaid | show   change map (.task/map.json): FROM depends on TO
 #   task status [epic] [--pr] [--json]      the board: per epic, active tasks with upstream state, live roles,
 #                                            Next step and (with --pr) each worktree's PR / checks / review
 #   task handoff <id> <pane|agent>           asks an existing conversation to write what it knows into TASK.md
@@ -60,6 +67,8 @@ source "$DOT/task/epic.sh"
 source "$DOT/task/layout.sh"
 # shellcheck source=../task/board.sh
 source "$DOT/task/board.sh"
+# shellcheck source=../task/cycle.sh
+source "$DOT/task/cycle.sh"
 use_space "$(space_of_path "$PWD")"
 
 # ── TASK.md ──────────────────────────────────────────────────────────────────
@@ -189,9 +198,9 @@ cmd_list() {
                 --arg s_impl "$(fm_get "$md" session_implementer)" --arg s_test "$(fm_get "$md" session_tester)" \
                 --arg s_rev "$(fm_get "$md" session_reviewer)" \
                 --arg repos "$(task_repos "$id" | paste -sd, -)" --argjson tabs "$tabs" --argjson ag "$agents" \
-                --arg parked "$(fm_get "$md" parked)" --argjson wss "$wss" '
+                --arg parked "$(fm_get "$md" parked)" --argjson wss "$wss" "$LABEL_JQ"'
                 ($tabs.result.tabs // [] | map(select(.label == $label)) | first) as $t |
-                ($wss.result.workspaces // [] | map(select(.label == $label)) | first) as $w |
+                ($wss.result.workspaces // [] | map(select(.label | labeled($label))) | first) as $w |
                 ($ag.result.agents // []) as $a |
                 def st($s): if $s == "" then null else ($a | map(select(.agent_session.value == $s)) | first | .agent_status // null) end;
                 {id: $id, ticket: $ticket, title: $title, status: $status, label: $label, dir: $dir, space: $space,
@@ -692,6 +701,11 @@ status | st) shift; cmd_status "$@" ;;
 park) shift; cmd_park "$@" ;;
 autopark) shift; cmd_autopark "$@" ;;
 board) shift; cmd_board "$@" ;;
+stage) shift; cmd_stage "$@" ;;
+ready) shift; cmd_ready "$@" ;;
+migrate-stage) shift; cmd_migrate_stage "$@" ;;
+cycle) shift; cmd_cycle "$@" ;;
+map) shift; cmd_map "$@" ;;
 bg) shift; cmd_bg "$@" ;;
 desk) shift; cmd_desk "$@" ;;
 epic) shift; cmd_epic "$@" ;;

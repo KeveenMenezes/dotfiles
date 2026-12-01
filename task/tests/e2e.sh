@@ -466,6 +466,67 @@ eq "desk agent session = DESK.md" "$(sid_of desk-personal-triage)" "$(fm "$T/per
 check "desk roles have their prompt" bash -c "ps -axo command | grep -v grep | grep -- '$(fm "$T/personal/tasks/_desk/DESK.md" session_triage)' | grep -q 'roles/triage.md'"
 for s in e2e herdr:claude; do tk pane report-agent "$(tabpane w5 implementer)" --source "$s" --agent claude --state idle >/dev/null 2>&1; done
 
+echo "task cycle: stage, ready, map"
+"$TASK" new - cyc --repo repo-a --epic 70-test-epic --no-open >/dev/null 2>&1
+C="$W/cyc"
+eq "no stage before the first one" "$("$TASK" stage cyc --json 2>/dev/null | jq -r '.stage')" "null"
+"$TASK" stage cyc plan >/dev/null 2>&1
+r=$(cd "$C/repo-a" && "$TASK" ready . dev --note "map built" --json 2>/dev/null)
+eq "ready from inside the task: the agent proposes the next stage" "$(jq -r '"\(.stage) \(.ready.from)→\(.ready.next) \(.ready.note)"' <<<"$r")" "plan plan→dev map built"
+r=$("$TASK" stage cyc dev --json 2>/dev/null)
+eq "stage: the user confirms, ready cleared, logged" "$(jq -r '"\(.stage) \(.ready) \(.stage_log | length)"' <<<"$r")" "dev null 2"
+check "stage changes go to the TASK.md Log" grep -q 'stage: plan → dev' "$C/TASK.md"
+check "an unknown stage is refused" bash -c "! '$TASK' stage cyc shipping 2>/dev/null"
+"$TASK" stage cyc pr >/dev/null 2>&1
+eq "pr → plan is a new round" "$("$TASK" stage cyc plan --json 2>/dev/null | jq -r '"\(.stage) \(.rounds)"')" "plan 1"
+eq "cycle --json: the label shows stage and round" "$("$TASK" cycle cyc --json 2>/dev/null | jq -r .label)" "cyc · plan r1"
+# the lock: 12 writers at once lose nothing (macOS has no flock(1): perl's flock(2) on bash's fd)
+pids=() # (a bare wait would also wait for the tk server this script started)
+for i in $(seq 12); do "$TASK" map cyc add-node p$i service "par $i" >/dev/null 2>&1 & pids+=($!); done
+for i in $(seq 12); do "$TASK" ready cyc dev --note "n$i" >/dev/null 2>&1 & pids+=($!); done
+wait "${pids[@]}"
+eq "12 parallel add-node: 12 nodes" "$(jq '.nodes | length' "$C/.task/map.json")" "12"
+check "parallel ready: state.json still valid" jq -e '.ready.next == "dev"' "$C/.task/state.json"
+rm -f "$C/.task/map.json"
+add() { "$TASK" map cyc add-node "$@" >/dev/null 2>&1; }
+add db data "ultima mov" --summary "última movimentação"; add job service "job inativas"; add calc service "calculo tarifa"
+add cob service cobranca; add swap external "Swap BaaS" --link https://example.invalid; add notif service notificacao
+add t2e test "teste e2e"
+for e in "job db" "calc job" "cob calc" "cob swap" "notif cob" "t2e notif"; do "$TASK" map cyc add-edge $e >/dev/null 2>&1; done
+check "an edge that closes a cycle is refused" bash -c "! '$TASK' map cyc add-edge db t2e 2>/dev/null"
+check "a node that does not exist is refused" bash -c "! '$TASK' map cyc set nope feito 2>/dev/null"
+"$TASK" map cyc set db feito >/dev/null 2>&1; "$TASK" map cyc set swap falhou >/dev/null 2>&1
+eq "order: dependencies first (nodes without dependencies, then the next layer)" "$("$TASK" map cyc order 2>/dev/null | head -3 | awk '{print $2}' | paste -sd, -)" "db,swap,job"
+eq "a failed node blocks what depends on it (and so on)" "$("$TASK" map cyc show 2>/dev/null | jq -r '[.nodes[] | select(.shown == "bloqueado") | .id] | join(",")')" "cob,notif,t2e"
+rend=$("$TASK" map cyc render --cols 120 --no-color 2>/dev/null)
+check "render: a left-to-right chart (graph-easy)" bash -c "grep -q '┌' <<<\"\$1\" && grep -q '⊘ cobranca' <<<\"\$1\" && grep -q '✗ Swap BaaS' <<<\"\$1\"" _ "$rend"
+check "render: failed in red bold" grep -qF $'\033[1;38;2;244;71;71m✗ Swap BaaS' <<<"$("$TASK" map cyc render --cols 120 2>/dev/null)"
+check "render: a pane too small for the chart → the work order" grep -q 'small pane: work order' <<<"$("$TASK" map cyc render --cols 30 --no-color 2>/dev/null)"
+check "render: a short pane → the work order too" grep -q 'small pane: work order' <<<"$("$TASK" map cyc render --cols 200 --lines 8 --no-color 2>/dev/null)"
+mm=$("$TASK" map cyc mermaid 2>/dev/null)
+check "mermaid for the PR" bash -c "grep -q '^flowchart LR' <<<\"\$1\" && grep -q 'swap\[\"✗ Swap BaaS\"\]:::falhou' <<<\"\$1\" && grep -q 'click swap' <<<\"\$1\"" _ "$mm"
+check "map set goes to the TASK.md Log" grep -q 'map: swap → falhou' "$C/TASK.md"
+mg=$("$TASK" migrate-stage 70-test-epic --no-pr 2>/dev/null)
+check "migrate-stage: dry run infers from upstream state (w5 Ready for QA → test)" grep -Eq 'w5 +test' <<<"$mg"
+check "migrate-stage: the dry run writes nothing" test ! -e "$W/w5/.task/state.json"
+check "migrate-stage: tasks with a stage are left alone" bash -c "! grep -q ' cyc ' <<<\"\$1\"" _ "$mg"
+echo "task control tab (TASK_CYCLE=1): implementer + cycle + map panels"
+TASK_CYCLE=1 "$TASK" open cyc --no-agent --no-focus >/dev/null 2>&1
+ct=$(tabid cyc)
+eq "panes: implementer, cycle, map" "$(tk pane list --workspace "$WS" | jq -r --arg t "$ct" '[.result.panes[] | select(.tab_id == $t) | .label] | sort | join(",")')" "cycle,implementer,map"
+cp=$(tabpane cyc cycle) mp=$(tabpane cyc map)
+sleep 3
+check "cycle panel: the stage strip" grep -q '▶ plan' <<<"$(tk pane read "$cp" --source visible 2>/dev/null)"
+check "cycle panel: what waits on the user (failed node)" grep -q 'failed: Swap BaaS' <<<"$(tk pane read "$cp" --source visible 2>/dev/null)"
+check "map panel: the chart" grep -q 'Swap BaaS' <<<"$(tk pane read "$mp" --source visible 2>/dev/null)"
+"$TASK" map cyc set swap feito >/dev/null 2>&1
+"$TASK" ready cyc dev --note "map ready" >/dev/null 2>&1
+sleep 3
+check "map panel redraws when the map changes" grep -q '● Swap BaaS' <<<"$(tk pane read "$mp" --source visible 2>/dev/null)"
+check "cycle panel shows the ready signal" grep -q 'confirm: plan done → dev' <<<"$(tk pane read "$cp" --source visible 2>/dev/null)"
+"$TASK" park cyc >/dev/null 2>&1 # no --force: its own panels do not count as a running process
+check "park closes the panels with the tab" test -z "$(tabid cyc)"
+
 # ── workspace per task: herdr with workspace groups (E2E_GROUPS_BIN) ──────────
 if [[ -z ${E2E_GROUPS_BIN:-} ]]; then
     printf '  \033[33m~\033[0m %s\n' "workspace-per-task checks skipped (set E2E_GROUPS_BIN to a herdr with workspace create --group)"
@@ -515,3 +576,14 @@ check "the old tab is gone" test -z "$(tg tab list --workspace "$CW" | jq -r '.r
 check "the working agent's tab stays" test -n "$(tg tab list --workspace "$CW" | jq -r '.result.tabs[] | select(.label == "w5") | .tab_id')"
 "$TASK" desk personal --no-agent --no-focus >/dev/null 2>&1
 eq "desk workspace in the Desk group" "$(wsg "Desk · Personal")" "Desk"
+# the stage in the task workspace's name; every lookup still finds the task
+TASK_CYCLE=1 "$TASK" stage w3 dev >/dev/null 2>&1
+check "the workspace name shows the stage" test -n "$(wsid "w3 · dev")"
+TASK_CYCLE=1 "$TASK" stage w3 pr >/dev/null 2>&1; TASK_CYCLE=1 "$TASK" stage w3 plan >/dev/null 2>&1
+check "and the round after a PR round" test -n "$(wsid "w3 · plan r1")"
+TASK_CYCLE=1 "$TASK" open w3 --no-agent --no-focus >/dev/null 2>&1
+eq "open finds it (no second workspace)" "$(tg workspace list | jq '[.result.workspaces[] | select(.label | startswith("w3"))] | length')" "1"
+eq "status sees it open" "$("$TASK" status 70-test-epic --json 2>/dev/null | jq -r '.[] | select(.id == "w3") | .open')" "true"
+"$TASK" park w3 >/dev/null 2>&1
+check "park finds and closes it" test -z "$(wsid "w3 · plan r1")"
+

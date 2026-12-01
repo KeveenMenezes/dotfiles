@@ -43,3 +43,6 @@ TASK_PARK_HOURS=8
 # Name of the work account's desk (`task desk <name>` → workspace "Desk · <Name>"); desk agents run Sonnet
 # unless TASK_MODEL_triage / TASK_MODEL_docs / TASK_MODEL_infra say otherwise
 TASK_WORK_NAME=work
+# Task cycle panels: 1 gives each task a control tab (implementer + cycle panel + change map panel) and, in the
+# workspaces layout, the stage in the task workspace name ("6424 · inatividade · dev").
+# TASK_CYCLE=0

@@ -180,7 +180,7 @@ board_color_roles() { # colors the role tokens inside CUT (after cutting, so wid
 
 board_size() { # sets B_COLS / B_LINES: the terminal's size, else COLUMNS / LINES, else 80x24
     local r c
-    if read -r r c < <(stty size </dev/tty 2>/dev/null) && ((r > 0 && c > 0)); then B_LINES=$r B_COLS=$c
+    if read -r r c < <({ stty size </dev/tty; } 2>/dev/null) && ((r > 0 && c > 0)); then B_LINES=$r B_COLS=$c
     else B_COLS=${COLUMNS:-80} B_LINES=${LINES:-24}; fi
     [[ -n ${BOARD_COLS:-} ]] && B_COLS=$BOARD_COLS # tests: a fixed size
     [[ -n ${BOARD_LINES:-} ]] && B_LINES=$BOARD_LINES

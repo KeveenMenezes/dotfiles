@@ -10,6 +10,7 @@ export PATH="/opt/homebrew/bin:$HOME/.local/bin:$PATH"
 dir=${WK_CWD:-$PWD}
 tab=${WK_TAB_LABEL:-$(jq -r '.tab_label // empty' <<<"${WK_CTX:-{\}}" 2>/dev/null)}
 ws=${WK_WORKSPACE_LABEL:-$(jq -r '.workspace_label // empty' <<<"${WK_CTX:-{\}}" 2>/dev/null)}
+ws=$(sed -E "s/ · (plan|dev|review|test|docs|pr)( r[0-9]+)?$//" <<<"$ws") # a task workspace may show its stage
 
 current() {
     task list --json | jq -r --arg d "$dir/" --arg t "$tab" --arg w "$ws" \

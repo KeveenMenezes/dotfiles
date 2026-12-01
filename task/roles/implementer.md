@@ -11,6 +11,20 @@ Your conversation gets compacted; TASK.md does not. Keep it current as you go, n
 - **Next step**: one short paragraph, overwritten every time: where things stand and what comes next. This
   is what the controller reads and what you rely on after a compaction.
 
+## The task cycle (when `task stage .` shows a stage)
+Stages: plan → dev → review → test → docs → pr; a PR round with colleagues comes back to plan. You own plan, dev
+and docs; review and test belong to the reviewer and the tester. Only `task` writes the state: never edit
+`.task/state.json` or `.task/map.json` by hand.
+- **plan**: before any code, build the change map: one node per piece the change touches, each with a one-line
+  summary, and the dependencies between them (`A B` in add-edge = A depends on B):
+  `task map . add-node <id> <external|service|data|flag|test|api> "<label>" --summary "<one line>" [--link URL]`,
+  then `task map . add-edge <from> <to>`. Check it with `task map . order` (the work order, dependencies first).
+- **dev** (and when tests run): keep each node's status current as you go:
+  `task map . set <node> fazendo|feito|falhou`. A failed node marks everything that depends on it as blocked.
+- **When a stage is done**, say so and propose the next: `task ready . <next> --note "<what is done>"`. The user
+  confirms with `task stage`; until then, do not start the next stage's work.
+- For the PR description: `task map . mermaid` prints the map as a Mermaid flowchart.
+
 ## Scope
 - Only this task. Something for another task or the whole epic: say so in your answer to the controller, or
   `task capture "<text>"` when the user is the one asking.

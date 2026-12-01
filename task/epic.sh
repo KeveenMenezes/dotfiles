@@ -743,12 +743,12 @@ cmd_status() { # [epic] [--pr] [--json] [--all]  (--all: done and parked tasks t
                 --arg status "$st" --arg parked "$(fm_get "$md" parked)" --arg label "$(task_label "$id")" \
                 --arg idle "$(task_idle_s "$id")" --arg prs "$prs" --arg wts "$wts" --argjson ag "$agents" --argjson ws "$ws_json" --argjson tb "$tabs_json" \
                 --arg si "$(fm_get "$md" session_implementer)" --arg st "$(fm_get "$md" session_tester)" --arg sr "$(fm_get "$md" session_reviewer)" "
-                $STATUS_COLUMN_JQ"'
+                $STATUS_COLUMN_JQ $LABEL_JQ"'
                 ($ag.result.agents // []) as $a |
                 def st($s): if $s == "" then null else ($a | map(select(.agent_session.value == $s)) | first | .agent_status // null) end;
                 {id: $id, epic: $epic, space: $space, title: $title, state: $state, next: $next, status: $status,
                  parked: $parked, idle_s: ($idle | tonumber),
-                 open: ((($ws.result.workspaces // []) | any(.label == $label)) or (($tb.result.tabs // []) | any(.label == $label))),
+                 open: ((($ws.result.workspaces // []) | any(.label | labeled($label))) or (($tb.result.tabs // []) | any(.label == $label))),
                  roles: ({implementer: st($si), tester: st($st), reviewer: st($sr)} | with_entries(select(.value))),
                  prs: ($prs | split("\n") | map(select(. != "")))} | .pr_review = any(.prs[]; test("awaiting review$")) |
                  .column = column | if $wts == "" then . else .wts = ($wts | split("\n") | map(select(. != ""))) end')")

@@ -72,7 +72,7 @@ task_epic_of() { # id -> its epic (empty when the epic folder is missing)
 
 # ── where a task is on screen ────────────────────────────────────────────────
 is_task_ws() { # ws id -> 0 when ws is the task's own workspace
-    [[ $(hj workspace get "$1" | jq -r '.result.workspace.label // empty') == "$(task_label "$2")" ]]
+    [[ $(hj workspace get "$1" | jq -r --arg l "$(task_label "$2")" "$LABEL_JQ"' .result.workspace.label // "" | labeled($l)') == true ]]
 }
 
 task_live() { # id -> "ws tab" of the task's main tab when it is open (either layout), else nothing
@@ -143,6 +143,7 @@ task_busy() { # id [agents] -> reasons not to close it, one per line: "agent: �
         pane=$(jq -r .pane_id <<<"$p")
         agent=$(jq -r '.agent // empty' <<<"$p")
         st=$(jq -r '.agent_status // empty' <<<"$p")
+        case $(jq -r '.label // ""' <<<"$p") in cycle | map) continue ;; esac # the task's own panels: safe to close
         if [[ -n $agent ]]; then
             [[ $st == working || $st == blocked ]] && echo "agent: pane $pane ($(jq -r '.label // .agent' <<<"$p")) is $st"
         elif [[ -z $only_agents ]] && ! shell_only "$pane"; then
@@ -207,6 +208,8 @@ task_up() { # id -> "ws tab": the task's main tab, created when missing (unparks
     fi
     [[ -n $tab && $tab != null ]] || die "herdr did not create the task tab (is the server running?)"
     pane_label "$pane" implementer
+    cycle_panels_up "$id" "$pane" # TASK_CYCLE=1: cycle + map panels on the right
+    cycle_relabel "$id"
     unpark "$id"
     echo "$ws $tab"
 }
@@ -355,7 +358,7 @@ cmd_autopark() { # [epic…] [--dry-run]: runs from epic open, epic sync and the
 # ── the board pane in the control tab ────────────────────────────────────────
 task_cmd() { # args… -> a command line that runs this `task` in a pane, valid in sh/zsh/nu (whole tokens quoted)
     local line="/usr/bin/env" v a
-    for v in TASK_CONFIG TASK_LAYOUT TASK_CLAUDE_DIRS TASK_AZ TASK_GH TASK_DIRENV; do
+    for v in TASK_CONFIG TASK_LAYOUT TASK_CYCLE TASK_CLAUDE_DIRS TASK_AZ TASK_GH TASK_DIRENV; do
         [[ -n ${!v:-} ]] && line+=" '$v=${!v}'"
     done
     line+=" '$SELF'"
