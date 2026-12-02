@@ -48,6 +48,7 @@ hub_lines() { # [--pr]: the rows (kind TAB key TAB display)
             (if badge != "" then "  " + $D + "[" + badge + "]" + $R else "" end) +
             "  " + $D + ((.next // "") | .[0:90]) + $R] | @tsv;
         [.[] | select($closed == 1 or .status != "done") | select($only == "" or .epic == $only)] |
+        ([.[].epic] | unique) as $all_epics |
         if $mode == "column" then
             . as $all | $cols[] as $c | ($all | map(select(.column == $c)) | sort_by(rank, .id)) as $g |
             (["col", $c, $C + "▸ " + $c + $R + $D + "  (" + ($g | length | tostring) + ")" + $R] | @tsv), ($g[] | row)
@@ -57,7 +58,10 @@ hub_lines() { # [--pr]: the rows (kind TAB key TAB display)
             ([.[] | select(needs != "")] | length) as $nn |
             (["epic", $e, (if $x.workspace then $C + "▣" else $D + "□" end) + $R + " " + $C + $x.label + $R + $D + "  (" +
               (length | tostring) + " tasks" + (if $nn > 0 then ", " + ($nn | tostring) + " need you" else "" end) + ")" + $R] | @tsv),
-            (sort_by(rank, .id)[] | row)
+            (sort_by(rank, .id)[] | row),
+            # epics with nothing listed (new, or every task closed) still get their row: enter / S / C / X reach them
+            (if $only == "" then ($ep[] | select(.id as $i | ($all_epics | index($i)) | not) |
+                (["epic", .id, (if .workspace then $C + "▣" else $D + "□" end) + $R + " " + $C + .label + $R + $D + "  (no task listed)" + $R] | @tsv)) else empty end)
         end' <<<"$rows"
     [[ $mode == column || -n $epic ]] && return 0
     pick_lines_dirs

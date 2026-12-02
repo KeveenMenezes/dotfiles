@@ -1,7 +1,7 @@
 #!/opt/homebrew/bin/bash
 # task — work organized as Epic → Task → role agents. A task is a folder (TASK.md + one worktree per
 # repository); an epic is TASK_ROOT/_epics/<id>/EPIC.md. Only work in progress is on screen: the epic's control
-# (controller + board) and its open tasks (at most TASK_WIP_LIMIT, 3, before a warning); a task is parked when
+# (controller + hub pane) and its open tasks (at most TASK_WIP_LIMIT, 3, before a warning); a task is parked when
 # done upstream or idle >= 8h. With herdr workspace groups, each open task is its own workspace (dev / review /
 # bg tabs) in the epic's group; otherwise a tab in the epic workspace (task/layout.sh). Every agent keeps one
 # Claude session per stage (id in the front matter, resumed by id). Config: ~/.config/task/config.sh
@@ -747,7 +747,7 @@ task — work by epic and task; the everyday commands (task help --all: everythi
 
   task new <ticket|-> <slug> --repo R      a task: folder, worktrees, TASK.md (task new-wizard asks)
   task open <id>                           brings the task up with its implementer
-  task pick                                the task picker (ctrl+a ctrl+t)
+  task pick                                the hub: every task and epic (ctrl+a T t)
   task ready . <stage> [--note T]          (agents) build: plan for approval · check: starts the check · ship: proposed
   task stage <id> [stage]                  shows / sets the stage: build check ship · done discarded paused
   task approve <id>                        approves the plan (gate 1); ship is gate 2 (y in the cycle panel)

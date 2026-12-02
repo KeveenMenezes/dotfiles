@@ -36,6 +36,10 @@ hits += [f"BEGIN {n}" for b, n in zip(up, up[1:]) if b == "BEGIN" and n in ("TRA
 print(" ".join(dict.fromkeys(hits)))
 PY
 )
+if grep -Eiq '^[[:space:]]*go([[:space:]]|;|$)' <<<"$WSQL_SQL"; then # one batch: a GO would start one outside the checks
+    echo 'wsql: refused (GO): wsql runs one batch; split it into separate wsql calls.' >&2
+    exit 3
+fi
 if [[ -n $bad ]]; then
     printf 'wsql: refused (%s): wsql is read-only. For a write, use wsql-write "…" — it asks the user each time.\n' "$bad" >&2
     exit 3

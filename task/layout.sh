@@ -357,7 +357,7 @@ cmd_autopark() { # [epic…] [--dry-run]: runs from epic open, epic sync and the
     return 0
 }
 
-# ── the board pane in the control tab ────────────────────────────────────────
+# ── the hub pane in the control tab ────────────────────────────────────────
 task_cmd() { # args… -> a command line that runs this `task` in a pane, valid in sh/zsh/nu (whole tokens quoted)
     local line="/usr/bin/env" v a
     for v in TASK_CONFIG TASK_LAYOUT TASK_CYCLE TASK_CLAUDE_DIRS TASK_AZ TASK_GH TASK_DIRENV; do

@@ -1,6 +1,5 @@
 # shellcheck shell=bash
-# Task cycle: plan → dev → review → test → docs → pr (colleague rounds go back to plan), exits done / discarded /
-# paused. The machine state lives in <task>/.task/state.json and only `task` writes it, under an exclusive lock
+# Task cycle: build → check → ship (a colleague PR round goes back to build), exits done / discarded / paused. The machine state lives in <task>/.task/state.json and only `task` writes it, under an exclusive lock
 # (flock); TASK.md stays the agents' memory. The change map (<task>/.task/map.json, task/map.py) shows what the change
 # touches and what depends on what. Panels: `task cycle <id> --watch` and `task map <id> render --watch`, opened next
 # to the implementer by the task's control tab (TASK_CYCLE=1).
@@ -185,7 +184,10 @@ cycle_roles() { # id prev next: the role of the new stage gets its briefing (bor
     if [[ $nr == reviewer && $prev != check ]]; then # a fresh reviewer for each check, in the same review tab
         old=$(fm_get "$md" session_reviewer)
         if [[ -n $old ]]; then
-            cycle_fresh_reviewer "$id" "$old" || return 0
+            if ! cycle_fresh_reviewer "$id" "$old"; then
+                task_log "$id" "check: the previous reviewer is still busy; the fresh review waits (task stage $id check again when it is idle)"
+                return 0
+            fi
             prevs=$(fm_get "$md" previous_reviewer)
             fm_set "$md" previous_reviewer "$old${prevs:+,$prevs}"
             fm_del "$md" session_reviewer
@@ -212,7 +214,7 @@ cycle_fresh_reviewer() { # id old-session: the old reviewer's pane makes way for
     local id=$1 old=$2 ws rt opane _ st np
     read -r opane _ < <(agent_of_session "$old") || true
     [[ -n $opane ]] || return 0
-    st=$(hj pane get "$opane" | jq -r '.result.pane.agent_status // ""')
+    st=$(hj pane get "$opane" 2>/dev/null | jq -r '.result.pane.agent_status // ""') || st=""
     if [[ $st == working || $st == blocked ]]; then warn "the reviewer of $id is $st: the fresh review waits"; return 1; fi
     read -r ws rt < <(task_role_tab "$id" reviewer) || true
     if [[ $(hj pane get "$opane" | jq -r '.result.pane.tab_id // ""') == "$rt" ]]; then
@@ -231,7 +233,7 @@ cycle_park_role() { # id role: closes the role's pane when its agent is idle (th
     [[ -n $u ]] || return 0
     read -r pane _ < <(agent_of_session "$u") || true
     [[ -n $pane ]] || return 0
-    st=$(hj pane get "$pane" | jq -r '.result.pane.agent_status // ""')
+    st=$(hj pane get "$pane" 2>/dev/null | jq -r '.result.pane.agent_status // ""') || st=""
     if [[ $st == working || $st == blocked ]]; then warn "the $role of $id is $st: left as it is"; return 0; fi
     hj pane close "$pane" >/dev/null 2>&1 && task_log "$id" "cycle: $role parked (session kept)"
 }
@@ -344,7 +346,10 @@ cmd_review_finding() { # <id|.> add <blocking|minor> <file[:line]> "summary" | s
         local sev=${1:-} loc=${2:-} sum=${3:-}
         [[ $sev == blocking || $sev == minor ]] || die "severity: blocking or minor"
         [[ -n $loc && -n $sum ]] || die 'usage: task review-finding <id> add <blocking|minor> <file[:line]> "summary"'
-        for wt in "$(task_dir "$id")"/*/; do [[ -e $wt/.git ]] && { sha=$(git -C "$wt" rev-parse --short HEAD 2>/dev/null); break; }; done
+        # the sha of the repository the file is in (its first path part names a worktree), else the first worktree
+        local repo=${loc%%/*}
+        if [[ $loc == */* && -e $(task_dir "$id")/$repo/.git ]]; then sha=$(git -C "$(task_dir "$id")/$repo" rev-parse --short HEAD 2>/dev/null)
+        else for wt in "$(task_dir "$id")"/*/; do [[ -e $wt/.git ]] && { sha=$(git -C "$wt" rev-parse --short HEAD 2>/dev/null); break; }; done; fi
         with_lock "$f" bash -c 'jq --arg sev "$1" --arg file "${2%%:*}" --arg line "$([[ $2 == *:* ]] && echo "${2##*:}")" --arg sum "$3" --arg sha "$4" \
             '"'"'. + [{id: ("f\(length + 1)"), severity: $sev, file: $file, line: ($line | tonumber? // null), summary: $sum, status: "open", sha: $sha}]'"'"' "$5" >"$5.tmp" && mv -f "$5.tmp" "$5"' _ "$sev" "$loc" "$sum" "${sha:-}" "$f"
         task_log "$id" "review: $sev finding on $loc — $sum"
@@ -707,6 +712,11 @@ cycle_key() { # id key: the cycle panel's keys. y approves the plan / confirms a
     # letter jumps to a stage directly (b build, c check, s ship, d done, x discarded, p paused); an unusual step needs
     # the key twice
     local id=$1 k=$2 st s target="" why=""
+    # a pending confirmation is only for the same key, pressed again within a minute
+    if [[ -n $PANEL_PENDING && $PANEL_PENDING != g ]] && { [[ ${PANEL_PENDING:0:1} != "$k" ]] || (($(date +%s) - ${PANEL_PENDING_AT:-0} > 60)); }; then
+        PANEL_PENDING=""
+    fi
+    PANEL_PENDING_AT=$(date +%s)
     st=$(state_read "$id")
     s=$(jq -r '.stage // ""' <<<"$st")
     if [[ $PANEL_PENDING == g ]]; then # the stage picker's second key
@@ -756,7 +766,8 @@ cycle_drafts_key_run() { # a, in the panel's own shell (PANEL_PENDING must survi
     local id=$1 summary
     summary=$(pr_drafts "$id" | paste -sd';' - | cut -c1-200)
     if [[ $summary == "no drafts" ]]; then PANEL_MSG="no drafts"; return 0; fi
-    if [[ $PANEL_PENDING != a ]]; then PANEL_PENDING=a; PANEL_MSG="press a again to post: $summary"; return 0; fi
+    # the second press posts only the drafts the first press showed
+    if [[ $PANEL_PENDING != "a:$summary" ]]; then PANEL_PENDING="a:$summary"; PANEL_MSG="press a again to post: $summary"; return 0; fi
     PANEL_PENDING=""
     PANEL_MSG=$(pr_drafts "$id" --post --yes 2>&1 | tail -1) || true
 }
@@ -847,7 +858,7 @@ cmd_panels() { # <id|.> [--rearrange]: adds the cycle and map panels beside a li
     done
     pane=$(tab_pane_labeled "$tab" implementer)
     [[ -n $pane ]] || pane=$(tab_root_pane "$tab")
-    st=$(hj pane get "$pane" | jq -r '.result.pane.agent_status // ""')
+    st=$(hj pane get "$pane" 2>/dev/null | jq -r '.result.pane.agent_status // ""') || st=""
     [[ $st == working || $st == blocked ]] && die "$(task_label "$id"): the implementer is $st; try again when it is idle"
     cycle_panels_up "$id" "$pane" force
     cycle_relabel "$id"
@@ -910,7 +921,7 @@ pr_comments() { # id [--send]: the new comments as the implementer's input (tria
     dir=$(task_dir "$id")
     new=$(pr_new_comments "$id")
     [[ $(jq length <<<"$new") -gt 0 ]] || { echo "no new PR comments"; return 0; }
-    msg="New review comments on the pull request of task $id (round input). Triage each one: a question → write the answer as a draft in .task/drafts/reply-<id>.md (the user posts it with a); a change request → note it in TASK.md and propose task ready . plan --note \"PR round: <summary>\"; a disagreement → write it in TASK.md Next step for the user. Do not post anything yourself.
+    msg="New review comments on the pull request of task $id (round input). Triage each one: a question → write the answer as a draft in .task/drafts/reply-<id>.md (the user posts it with a); a change request → note it in TASK.md and run task ready . build --note \"PR round: <summary>\"; a disagreement → write it in TASK.md Next step for the user. Do not post anything yourself.
 $(jq -r '.[] | "- [\(.id)] \(.author) on \(.repo)#\(.number)\(if .path then " \(.path):\(.line // "")" else "" end): \(.body | gsub("\n"; " ") | .[0:400])"' <<<"$new")"
     if [[ $send != --send ]]; then printf '%s\n' "$msg"; return 0; fi
     name=$(agent_name_for task "$id" implementer)
@@ -952,17 +963,20 @@ pr_drafts() { # id [--post [--yes]]: lists the drafts; --post posts the replies 
         else
             gh_in "$wt" pr comment "$n" --body-file "$f" >/dev/null || { echo "failed: $cid"; continue; }
         fi
-        reviewers+=("$(jq -r .author <<<"$c")")
+        reviewers+=("$(jq -r '"\(.repo)#\(.number) \(.author)"' <<<"$c")") # per PR: repo#n reviewer
         mv -f "$f" "$d/sent/$(date +%s)-$(basename "$f")"
         posted=$((posted + 1))
     done
-    if ((posted)); then
-        for r in $(printf '%s\n' "${reviewers[@]}" | sort -u); do
-            gh_in "$wt" api -X POST "repos/{owner}/{repo}/pulls/$n/requested_reviewers" -f "reviewers[]=$r" >/dev/null 2>&1 || true
-        done
-        jq -n --arg r "$(printf '%s\n' "${reviewers[@]}" | sort -u | paste -sd, -)" --arg repo "$(basename "$wt")" --argjson n "$n" \
-            '{at: (now | floor), reviewers: ($r | split(",")), repo: $repo, number: $n}' >"$dir/.task/pr-posted.json"
-        task_log "$id" "PR round: $posted replies posted, review re-requested ($(printf '%s\n' "${reviewers[@]}" | sort -u | paste -sd' ' -))"
+    if ((posted)); then # review re-requested on each PR from the people who commented on it
+        local pr_ rv_
+        while read -r pr_ rv_; do
+            gh_in "$dir/${pr_%#*}" api -X POST "repos/{owner}/{repo}/pulls/${pr_##*#}/requested_reviewers" -f "reviewers[]=$rv_" >/dev/null 2>&1 || true
+        done < <(printf '%s\n' "${reviewers[@]}" | sort -u)
+        printf '%s\n' "${reviewers[@]}" | sort -u | jq -R 'split(" ") | {pr: .[0], reviewer: .[1]}' | jq -s \
+            '{at: (now | floor), prs: (group_by(.pr) | map({pr: .[0].pr, reviewers: map(.reviewer)})),
+              reviewers: (map(.reviewer) | unique), repo: (.[0].pr | split("#")[0]), number: (.[0].pr | split("#")[1] | tonumber)}' \
+            >"$dir/.task/pr-posted.json"
+        task_log "$id" "PR round: $posted replies posted, review re-requested ($(printf '%s\n' "${reviewers[@]}" | sort -u | paste -sd';' -))"
     fi
     if [[ -f $nudge ]]; then
         ${TASK_CLIP:-pbcopy} <"$nudge" && mv -f "$nudge" "$d/sent/$(date +%s)-nudge.md" && echo "nudge copied to the clipboard (send it yourself)"
@@ -988,7 +1002,7 @@ pr_nudge_check() { # id: 24 working hours after the last post with no new commen
     (($(work_hours_since "$at") >= ${TASK_NUDGE_HOURS:-24})) || return 0
     [[ $(jq --argjson at "$at" '[.[] | select((.at // "") | fromdateiso8601? // 0 | . > $at)] | length' <<<"$(pr_new_comments "$id")") == 0 ]] || return 0
     mkdir -p "$dir/.task/drafts"
-    jq -r '"Hi \(.reviewers | map("@" + .) | join(" ")), a gentle reminder: I answered your comments on \(.repo)#\(.number). Could you take another look when you have a moment? Thanks!"' "$p" >"$dir/.task/drafts/nudge.md"
+    jq -r '"Hi \(.reviewers | map("@" + .) | join(" ")), a gentle reminder: I answered your comments on \(if .prs then (.prs | map(.pr) | join(", ")) else "\(.repo)#\(.number)" end). Could you take another look when you have a moment? Thanks!"' "$p" >"$dir/.task/drafts/nudge.md"
     task_log "$id" "PR round: no answer for ${TASK_NUDGE_HOURS:-24} working hours; nudge drafted (a copies it)"
 }
 

@@ -519,6 +519,9 @@ r=$("$TASK" ready cyc check --json 2>/dev/null)
 eq "after it, ready . check starts the check by itself (by: agent)" "$(jq -r '"\(.stage) \(.check_phase) \(.stage_log[-1].by)"' <<<"$r")" "check review agent"
 "$TASK" review-finding cyc add blocking a.go:3 "nil deref" >/dev/null 2>&1
 eq "review-finding add: recorded open, with file and line" "$("$TASK" review-finding cyc list --json 2>/dev/null | jq -r '.[0] | "\(.id) \(.severity) \(.status) \(.file) \(.line)"')" "f1 blocking open a.go 3"
+"$TASK" review-finding cyc add minor repo-a/x.go:1 "sha of its repo" >/dev/null 2>&1
+eq "a finding records the sha of its own repository (f3)" "$("$TASK" review-finding cyc list --json 2>/dev/null | jq -r '.[-1].sha')" "$(git -C "$C/repo-a" rev-parse --short HEAD)"
+"$TASK" review-finding cyc set f2 accepted >/dev/null 2>&1
 r=$("$TASK" ready cyc check --note "review done" --json 2>/dev/null)
 eq "an open blocking finding: back to build by itself, round 1, the plan still approved" "$(jq -r '"\(.stage) \(.rounds) \(.plan_approved)"' <<<"$r")" "build 1 true"
 check "stage changes go to the TASK.md Log" grep -q 'stage: check → build' "$C/TASK.md"
@@ -844,6 +847,8 @@ hc=$("$TASK" hub --lines --mode column 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
 check "ctrl-g: grouped by the Azure/GitHub columns" bash -c "grep -q \$'^col\tplanned\t' <<<\"\$1\" && grep -q \$'^col\treview\t' <<<\"\$1\" && ! grep -q \$'^epic\t' <<<\"\$1\"" _ "$hc"
 check "the preview: cycle, PRs, worktrees" bash -c "o=\$('$TASK' hub --preview task w2 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g'); grep -q 'approve plan' <<<\"\$o\" && grep -q '^PRs' <<<\"\$o\" && grep -q '^worktrees' <<<\"\$o\""
 check "S on an epic row syncs that epic's tasks" bash -c "o=\$('$TASK' hub --act S epic 70-test-epic 2>&1); ! grep -qi 'not found' <<<\"\$o\""
+check "an epic with no task listed still has its row (f6)" grep -q $'^epic\t'"$ne"$'\t' <<<"$("$TASK" hub --lines 2>/dev/null)"
+check "wsql refuses a GO line (one batch, f7)" bash -c "! '$DOT/bin/wsql' \$'SELECT 1\nGO\nSELECT 2' >/dev/null 2>&1 && '$DOT/bin/wsql' \$'SELECT 1\nGO' 2>&1 | grep -q 'refused (GO)'"
 echo n | "$TASK" hub --act p task w2 >/dev/null 2>&1
 check "p asks first: n keeps the task on screen" test -n "$(tabid w2)"
 echo n | "$TASK" hub --act x task w2 >/dev/null 2>&1
@@ -913,7 +918,7 @@ check "cycle --history: every change and the time per stage" bash -c "grep -q '�
 eq "cycle --history --json: totals per stage" "$("$TASK" cycle cyc --history --json 2>/dev/null | jq -r '.totals | has("build") and has("check")')" "true"
 check "task stats: tasks with a stage, hours per stage, rounds" bash -c "'$TASK' stats --json --days 1 2>/dev/null | jq -e '.summary.cycle.tasks_with_a_stage >= 1 and (.summary.cycle.hours_per_stage | has(\"build\"))'"
 stj=$("$TASK" stats --json --days 1 2>/dev/null)
-check "task stats: per task — lead time, gates, interventions, tokens, findings, rounds, checks skipped" jq -e '.summary.tasks | map(select(.task == "cyc")) | .[0] | has("lead_time_h") and .user_gates >= 2 and has("tokens") and .findings == 1 and .rounds == 3 and has("checks_skipped")' <<<"$stj"
+check "task stats: per task — lead time, gates, interventions, tokens, findings, rounds, checks skipped" jq -e '.summary.tasks | map(select(.task == "cyc")) | .[0] | has("lead_time_h") and .user_gates >= 2 and has("tokens") and .findings == 2 and .rounds == 3 and has("checks_skipped")' <<<"$stj"
 check "task stats: exits are not hours" jq -e '.summary.cycle.hours_per_stage | (has("done") or has("paused") or has("discarded")) | not' <<<"$stj"
 check "task stats: tooling hours" jq -e '.summary.tooling_hours | type == "number"' <<<"$stj"
 
