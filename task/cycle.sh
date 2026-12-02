@@ -137,7 +137,9 @@ cmd_stage() { # <id|.> [stage] [--yes] [--json]: show or set the stage (the user
         with_lock "$(state_file "$id")" state_apply "$id" --arg s "$s" --arg by "${TASK_STAGE_BY:-user}" '
             ((.stage == "check" or .stage == "ship") and $s == "build") as $back |
             .rounds = ((.rounds // 0) + (if $back then 1 else 0 end)) |
-            .plan_approved = (if $back or .stage == null then false else (.plan_approved // false) end) |
+            # a round back from check keeps the approved plan (findings, a failed test); a colleague PR round (from
+            # ship) or a first stage needs a plan approval again
+            .plan_approved = (if .stage == null or (.stage == "ship" and $s == "build") then false else (.plan_approved // false) end) |
             .check_phase = (if $s == "check" then "review" else null end) | .env_blocked = [] |
             .stage_log = ((.stage_log // []) + [{stage: $s, from: .stage, at: $now, ts: (now | floor), by: $by}]) |
             .stage = $s | .ready = null'
@@ -156,9 +158,13 @@ cycle_briefing() { # id stage|plan-approved|test -> the message a role gets when
     local id=$1 s=$2 r what f
     r=$(state_read "$id" | jq -r '.rounds // 0')
     case $s in
-    build) what="write the plan in TASK.md: a \"## Plan\" section and an \"## Acceptance\" section (acceptance criteria and test scenarios, from the QA card when there is one), in English. Then run task ready . build --note \"plan: <one line>\" and wait: the user approves the plan (gate 1). After the approval you code, test and document without asking again."
+    build)
         f=$(cycle_findings_text "$id")
-        [[ -n $f ]] && what="this round comes back from the check. Fix these first: $f. Update the plan only if it changes, then task ready . check when it is done (the user already approved the plan)." ;;
+        if [[ $(state_read "$id" | jq -r '.plan_approved // false') == true ]]; then
+            what="this round comes back from the check; the plan stays approved. Fix what came back${f:+ — these findings first: $f} (a failed test: its reproduction is in TASK.md's Log), then task ready . check: the check starts by itself."
+        else
+            what="write the plan in TASK.md: a \"## Plan\" section and an \"## Acceptance\" section (acceptance criteria and test scenarios, from the QA card when there is one), in English. Then run task ready . build --note \"plan: <one line>\" and wait: the user approves the plan (gate 1). After the approval you code, test and document without asking again."
+        fi ;;
     plan-approved) what="the user approved the plan. Now write the code, the automated tests and the docs, without asking again. When it is done: task ready . check (the check starts by itself: a fresh reviewer, then the tester)." ;;
     check) what="fresh review, read-only. Use the skill agent-skills:code-review-and-quality, and agent-skills:security-and-hardening when the change touches money, auth or personal data. Scope: every repository and branch of the task (production ports too, checked against develop). In a new round first verify every open finding (task review-finding . list), then review the diff since its recorded sha. Record each finding: task review-finding . add <blocking|minor> <file[:line]> \"<summary>\"; mark fixed ones: task review-finding . set <id> fixed. When done: task ready . check --note \"review done\" (an open blocking finding sends the task back to build by itself; otherwise the tester starts)." ;;
     test) what="run the Acceptance scenarios of TASK.md for real. Skills: agent-skills:test-driven-development (a bug = a failing test first), agent-skills:browser-testing-with-devtools (front ends), postman:api-testing (HTTP); in Wiipo also the swap agent, wsql (read-only DB) and the lookup agent. Write no feature code. All pass: task ready . ship --note \"<evidence>\" (the user decides to ship). A failure: task ready . build --note \"repro: <steps>\" (back to build by itself)." ;;
