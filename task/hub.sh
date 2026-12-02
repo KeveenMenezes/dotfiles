@@ -141,6 +141,14 @@ hub_act() { # key kind id: one hub action (the destructive ones confirm)
     esac
 }
 
+hub_autopark() { # runs `task autopark` in the background when the last run is older than TASK_AUTOPARK_EVERY (900 s)
+    local stamp="${XDG_CACHE_HOME:-$HOME/.cache}/task/autopark.stamp"
+    mkdir -p "${stamp%/*}"
+    [[ -f $stamp ]] && (($(date +%s) - $(mtime "$stamp") < ${TASK_AUTOPARK_EVERY:-900})) && return 0
+    : >"$stamp"
+    ( "$SELF" autopark >/dev/null 2>&1 & )
+}
+
 cmd_hub() { # the hub; --lines / --act / --preview / --help for scripts and tests
     case ${1:-} in
     --lines)
@@ -159,6 +167,7 @@ cmd_hub() { # the hub; --lines / --act / --preview / --help for scripts and test
         closed) [[ $(hub_opt closed 0) == 0 ]] && echo 1 >"$HUB/closed" || echo 0 >"$HUB/closed" ;; esac
         return ;;
     esac
+    hub_autopark # the auto-park timer (the board pane used to be it): at most every 15 min, in the background
     HUB=$(mktemp -d "${TMPDIR:-/tmp}/task-hub.XXXXXX")
     export HUB
     trap 'rm -rf "$HUB"' EXIT

@@ -368,21 +368,6 @@ task_cmd() { # args… -> a command line that runs this `task` in a pane, valid 
     echo "$line"
 }
 
-board_pane_up() { # epic: the board pane next to the controller in the control tab (created when missing)
-    local e=$1 ws tab p base
-    ws=$(epic_workspace "$e")
-    tab=$(tab_find "$ws" control)
-    [[ -n $tab ]] || return 0
-    p=$(tab_pane_labeled "$tab" board)
-    [[ -n $p ]] && return 0
-    base=$(tab_pane_labeled "$tab" controller)
-    [[ -n $base ]] || base=$(tab_root_pane "$tab")
-    p=$(pane_split "$base" right "$(epic_dir "$e")" 0.4)
-    [[ -n $p && $p != null ]] || { warn "could not open the board pane"; return 0; }
-    pane_label "$p" board
-    hj pane run "$p" "$(task_cmd board "$e")" >/dev/null || warn "could not start the board in $p"
-}
-
 # ── account desks: standing triage / docs / infra agents ─────────────────────
 desk_space_of() { # name -> work|personal
     case $1 in
@@ -533,7 +518,6 @@ epic_relayout() { # epic [--apply]
         [[ $(hj workspace get "$ws" | jq -r '.result.workspace.group // empty') == "$(epic_label "$e")" ]] ||
             hj workspace set-group "$ws" "$(epic_label "$e")" >/dev/null || warn "could not set the group of the control workspace"
     fi
-    board_pane_up "$e"
     while IFS=$'\t' read -r action id detail; do
         case $action in
         park) park_task "$id" "relayout, $detail" 0 || true ;;

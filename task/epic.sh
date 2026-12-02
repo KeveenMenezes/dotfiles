@@ -539,7 +539,7 @@ epic_open() { # epic [--no-agent] [--no-focus] [--no-board]: the control tab onl
     if ((agent)); then
         name=$(role_up epic "$e" controller) && info "controller: $name"
     fi
-    ((board)) && board_pane_up "$e"
+    : "$board" # (the board pane is gone: the board is a mode of the hub, ctrl+a T t then ctrl-g)
     autopark_epic "$e" 0
 }
 

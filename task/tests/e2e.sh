@@ -177,7 +177,7 @@ check "workspace per epic" test -n "$WS"
 eq "epic open: only the control tab (task tabs come on demand)" \
     "$(tk tab list --workspace "$WS" | jq -r '[.result.tabs[].label] | join(",")')" "control"
 CTL_TAB=$(tk tab list --workspace "$WS" | jq -r '.result.tabs[] | select(.label == "control") | .tab_id')
-eq "control tab: controller + board" "$(tk pane list --workspace "$WS" | jq -r --arg t "$CTL_TAB" '[.result.panes[] | select(.tab_id == $t) | .label] | sort | join(",")')" "board,controller"
+eq "control tab: the controller only (the board is a hub mode now)" "$(tk pane list --workspace "$WS" | jq -r --arg t "$CTL_TAB" '[.result.panes[] | select(.tab_id == $t) | .label] | sort | join(",")')" "controller"
 ctl_sid=$(fm "$E/EPIC.md" session_controller)
 eq "controller runs its own session" "$(sid_of e70-ctl)" "$ctl_sid"
 eq "controller in the epic folder" "$(tk agent get e70-ctl | jq -r '.result.agent.cwd')" "$E"
@@ -307,8 +307,10 @@ tabpane() { tk pane list --workspace "$WS" | jq -r --arg t "$(tabid "$1")" --arg
 old() { touch -t "$(date -v-"$2"H +%Y%m%d%H%M)" "$1"; } # file hours: backdates the mtime (idle clock)
 next_step() { perl -0pi -e "s/## Next step\n\n/## Next step\n$2\n\n/" "$1"; }
 
-echo "board pane in the control tab"
-BP=$(tk pane list --workspace "$WS" | jq -r --arg t "$CTL_TAB" '.result.panes[] | select(.tab_id == $t and .label == "board") | .pane_id')
+echo "a board pane (by hand: task board <epic> still runs in any terminal)"
+BP=$(tk pane split --pane "$(tk pane list --workspace "$WS" | jq -r --arg t "$CTL_TAB" '.result.panes[] | select(.tab_id == $t and .label == "controller") | .pane_id')" --direction right --no-focus 2>/dev/null | jq -r '.result.pane.pane_id')
+tk pane rename "$BP" board >/dev/null 2>&1
+tk pane run "$BP" "/usr/bin/env TASK_LAYOUT=tabs '$TASK' board 70-test-epic" >/dev/null 2>&1
 for _ in $(seq 40); do tk pane read "$BP" --source visible 2>/dev/null | grep -q 'WIP' && break; sleep 0.5; done
 check "the board runs next to the controller" grep -q 'WIP' <<<"$(tk pane read "$BP" --source visible 2>/dev/null)"
 board_dump() { tk pane read "$BP" --source visible 2>&1 | grep -v '^[[:space:]]*$' | sed 's/^/    board│ /'; }
