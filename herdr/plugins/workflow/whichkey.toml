@@ -141,42 +141,12 @@ native = "next_tab"
 desc = "tasks"
 
 [T.t]
-desc = "task picker, grouped by epic (ctrl-n new)"
+desc = "the task hub: every task and epic, its actions (? for the keys)"
 bind = "prefix+ctrl+t"
-
-[T.o]
-desc = "status board: tasks, roles, next step, PRs"
-tool = 'task status --pr | less -R'
-width = "90%"
-height = "85%"
-
-[T.b]
-desc = "epic board, Azure/GitHub only (o open · p park · c cycle tags · ? help)"
-tool = 'if e=$("$WK_DIR/task-current.sh" epic); then task board "$e"; else read -rp "enter to close " _; fi'
-width = "95%"
-height = "85%"
-
-[T.P]
-desc = "park this task (closes it on screen, keeps sessions)"
-tool = 'if id=$("$WK_DIR/task-current.sh"); then task park "$id"; fi; read -rp "enter to close " _'
-width = "70%"
-height = "40%"
-
-[T.A]
-desc = "auto-park: done or idle >= 8h (dry run, then confirm)"
-tool = 'task autopark --dry-run && read -rp "park these? [y/N] " a && [[ $a == y ]] && task autopark; read -rp "enter to close " _'
-width = "80%"
-height = "60%"
 
 [T.D]
 desc = "desk of this account (triage, docs, infra)"
 tool = 'task desk || read -rp "enter to close " _'
-width = "60%"
-height = "40%"
-
-[T.p]
-desc = "role agent for this task (tester, reviewer…)"
-tool = 'if id=$("$WK_DIR/task-current.sh") && r=$(printf "implementer\ntester\nreviewer\n" | fzf --layout=reverse --prompt "role for $id › "); then task agent "$id" "$r" --focus; else read -rp "enter to close " _; fi'
 width = "60%"
 height = "40%"
 
@@ -189,10 +159,6 @@ height = "70%"
 [T.c]
 desc = "capture to the task log"
 bind = "prefix+ctrl+n"
-
-[T.e]
-desc = "edit the task's TASK.md"
-tool = 'if id=$("$WK_DIR/task-current.sh"); then exec nvim "$(task path "$id")/TASK.md"; else read -rp "enter to close " _; fi'
 
 [T.a]
 desc = "add a repository to the task"
@@ -213,73 +179,6 @@ desc = "review a PR (task's reviewer agent)"
 prompt = "PR (owner/repo number):"
 pattern = '[\w.-]+/[\w.-]+ +\d+'
 tool = 'set -f; task review $WK_INPUT --review || read -rp "enter to close " _'
-width = "80%"
-height = "60%"
-
-[T.x]
-desc = "close the task (checks, removes worktrees and its tab/workspace)"
-tool = 'if id=$("$WK_DIR/task-current.sh"); then task close "$id"; fi; read -rp "enter to close " _'
-width = "80%"
-height = "70%"
-
-[T.E]
-desc = "epics: open, sync, controller, new, close, move a task"
-
-[T.E.o]
-desc = "open an epic (control + controller + board)"
-tool = 'task epic pick || read -rp "enter to close " _'
-width = "80%"
-height = "70%"
-
-[T.E.s]
-desc = "sync epics (Azure / GitHub) and EPIC.md task lists"
-tool = 'task epic sync --all; read -rp "enter to close " _'
-width = "80%"
-height = "60%"
-
-[T.E.C]
-desc = "the epic's controller"
-tool = 'if e=$("$WK_DIR/task-current.sh" epic); then task agent "$e" controller --focus; else read -rp "enter to close " _; fi'
-width = "60%"
-height = "40%"
-
-[T.E.n]
-desc = "new epic (GitHub repo, local or Azure epic by id)"
-tool = 'task epic new; read -rp "enter to close " _'
-width = "70%"
-height = "40%"
-
-[T.E.x]
-desc = "close an epic (its tasks closed or parked; archives it)"
-tool = 'if e=$(task epic list --json | jq -r ".[] | \"\(.id)\t\(.label)\"" | fzf --layout=reverse --delimiter="\t" --with-nth=2 --prompt "close epic › " | cut -f1); then task epic close "$e" --close-issue; fi; read -rp "enter to close " _'
-width = "70%"
-height = "50%"
-
-[T.E.m]
-desc = "move this task to another epic"
-tool = 'if id=$("$WK_DIR/task-current.sh") && e=$(task epic list --json | jq -r ".[] | \"\(.id)\t\(.label)\"" | fzf --layout=reverse --delimiter="\t" --with-nth=2 --prompt "move $id to › " | cut -f1); then task move "$id" "$e" --relink; fi; read -rp "enter to close " _'
-width = "70%"
-height = "50%"
-
-# ── panes ─────────────────────────────────────────────────────────────────────
-[T.k]
-desc = "this task's cycle: confirm, set the stage, history"
-
-[T.k.y]
-desc = "confirm the stage this task's agent proposed (task ready)"
-tool = 'if id=$("$WK_DIR/task-current.sh"); then n=$(task stage "$id" --json | jq -r ".ready.next // empty"); if [[ -n $n ]]; then task stage "$id" "$n"; else echo "nothing proposed for $id"; fi; fi; read -rp "enter to close " _'
-width = "70%"
-height = "40%"
-
-[T.k.s]
-desc = "set this task's stage (menu)"
-tool = 'if id=$("$WK_DIR/task-current.sh") && s=$(printf "plan\ndev\nreview\ntest\ndocs\npr\ndone\ndiscarded\npaused\n" | fzf --layout=reverse --prompt "stage for $id › "); then task stage "$id" "$s"; fi; read -rp "enter to close " _'
-width = "60%"
-height = "50%"
-
-[T.k.h]
-desc = "stage history with the time per stage"
-tool = 'if id=$("$WK_DIR/task-current.sh"); then task cycle "$id" --history; fi; read -rp "enter to close " _'
 width = "80%"
 height = "60%"
 

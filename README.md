@@ -154,31 +154,13 @@ below, `prefix` = `ctrl+b`.
 | `ctrl+a t a` | previous tab |
 | `ctrl+a t p` | next tab |
 | `ctrl+a T` | **tasks** |
-| `ctrl+a T t` | task picker, grouped by epic (ctrl-n new) (`^b ^t`) |
-| `ctrl+a T o` | status board: tasks, roles, next step, PRs |
-| `ctrl+a T b` | epic board, Azure/GitHub only (o open · p park · c cycle tags · ? help) |
-| `ctrl+a T P` | park this task (closes it on screen, keeps sessions) |
-| `ctrl+a T A` | auto-park: done or idle >= 8h (dry run, then confirm) |
+| `ctrl+a T t` | the task hub: every task and epic, its actions (? for the keys) (`^b ^t`) |
 | `ctrl+a T D` | desk of this account (triage, docs, infra) |
-| `ctrl+a T p` | role agent for this task (tester, reviewer…) |
 | `ctrl+a T n` | new task (ticket, title, repos) |
 | `ctrl+a T c` | capture to the task log (`^b ^n`) |
-| `ctrl+a T e` | edit the task's TASK.md |
 | `ctrl+a T a` | add a repository to the task |
 | `ctrl+a T i` | new task from an issue |
 | `ctrl+a T r` | review a PR (task's reviewer agent) |
-| `ctrl+a T x` | close the task (checks, removes worktrees and its tab/workspace) |
-| `ctrl+a T E` | **epics: open, sync, controller, new, close, move a task** |
-| `ctrl+a T E o` | open an epic (control + controller + board) |
-| `ctrl+a T E s` | sync epics (Azure / GitHub) and EPIC.md task lists |
-| `ctrl+a T E C` | the epic's controller |
-| `ctrl+a T E n` | new epic (GitHub repo, local or Azure epic by id) |
-| `ctrl+a T E x` | close an epic (its tasks closed or parked; archives it) |
-| `ctrl+a T E m` | move this task to another epic |
-| `ctrl+a T k` | **this task's cycle: confirm, set the stage, history** |
-| `ctrl+a T k y` | confirm the stage this task's agent proposed (task ready) |
-| `ctrl+a T k s` | set this task's stage (menu) |
-| `ctrl+a T k h` | stage history with the time per stage |
 | `ctrl+a p` | **panes** |
 | `ctrl+a p v` | split right |
 | `ctrl+a p s` | split down |
