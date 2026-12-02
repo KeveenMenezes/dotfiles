@@ -692,7 +692,7 @@ TASK_CYCLE_ROLES=1 TASK_PREFLIGHT=off "$TASK" ready rol check --note "review don
 check "review done, no blocking finding: the tester is born" grep -q 'cycle: test → tester (trol-test) briefed' "$RL"
 check "and the idle reviewer is parked (pane closed, session kept)" bash -c "grep -q 'cycle: reviewer parked' '$RL' && [[ -n \$(awk -F': ' '/^session_reviewer:/{print \$2}' '$RL') ]]"
 check "the tester has its own tab (rol · test)" test -n "$(tabid "rol · test")"
-tk agent wait trol-test --until idle --timeout 120000 >/dev/null 2>&1
+for _ in 1 2; do tk agent wait trol-test --until idle --timeout 120000 >/dev/null 2>&1; sleep 4; done # (the Stop hook wakes it once)
 TASK_CYCLE_ROLES=1 "$TASK" ready rol build --note "repro: x" >/dev/null 2>&1
 eq "a failed test: back to build by itself, round 1" "$("$TASK" stage rol --json 2>/dev/null | jq -r '"\(.stage) \(.rounds)"')" "build 1"
 check "the tester's tab (rol · test) closed with the tester parked" test -z "$(tabid "rol · test")"
@@ -813,6 +813,14 @@ check "account cue: work in the cycle panel" grep -q 'cyc  cycle  work' <<<"$("$
 check "account cue: personal for a personal task" grep -q 'personal' <<<"$("$TASK" cycle tool-b-6-gamma 2>/dev/null | plain | head -1)"
 check "account cue: the board header" grep -q 'work · ' <<<"$(BOARD_COLS=200 BOARD_LINES=30 "$TASK" board 70-test-epic --once 2>/dev/null | head -1 | plain)"
 
+echo "S3: the SessionStart nudge outside task folders"
+wh() { jq -nc --arg c "$1" '{cwd: $c}' | HOME="$2" bash "$DOT/task/hooks/where-am-i.sh" | jq -r '.hookSpecificOutput.additionalContext // empty'; }
+FH="$T/fakehome"; mkdir -p "$FH/Documents/projects/somerepo" "$FH/Documents/projects/dotfiles" "$FH/Documents/projects/tasks/t1/somerepo"
+touch "$FH/Documents/projects/tasks/t1/TASK.md"
+check "a repo outside any task: one line asks which task" grep -q 'ask the user which task' <<<"$(wh "$FH/Documents/projects/somerepo" "$FH")"
+check "inside a task folder: silent" test -z "$(wh "$FH/Documents/projects/tasks/t1/somerepo" "$FH")"
+check "dotfiles itself: silent" test -z "$(wh "$FH/Documents/projects/dotfiles" "$FH")"
+check "elsewhere: silent" test -z "$(wh "$T" "$FH")"
 echo "S2: the short help"
 check "task help: the everyday commands only" bash -c "o=\$('$TASK' help); grep -q 'task approve' <<<\"\$o\" && ! grep -q 'migrate-stage' <<<\"\$o\""
 check "task help --all: everything" grep -q 'migrate-stage' <<<"$("$TASK" help --all)"
@@ -825,6 +833,10 @@ hist=$("$TASK" cycle cyc --history 2>/dev/null)
 check "cycle --history: every change and the time per stage" bash -c "grep -q '→ build' <<<\"\$1\" && grep -q '^time per stage: .*build' <<<\"\$1\" && grep -q 'rounds: 3' <<<\"\$1\"" _ "$hist"
 eq "cycle --history --json: totals per stage" "$("$TASK" cycle cyc --history --json 2>/dev/null | jq -r '.totals | has("build") and has("check")')" "true"
 check "task stats: tasks with a stage, hours per stage, rounds" bash -c "'$TASK' stats --json --days 1 2>/dev/null | jq -e '.summary.cycle.tasks_with_a_stage >= 1 and (.summary.cycle.hours_per_stage | has(\"build\"))'"
+stj=$("$TASK" stats --json --days 1 2>/dev/null)
+check "task stats: per task — lead time, gates, interventions, tokens, findings, rounds, checks skipped" jq -e '.summary.tasks | map(select(.task == "cyc")) | .[0] | has("lead_time_h") and .user_gates >= 2 and has("tokens") and .findings == 1 and .rounds == 3 and has("checks_skipped")' <<<"$stj"
+check "task stats: exits are not hours" jq -e '.summary.cycle.hours_per_stage | (has("done") or has("paused") or has("discarded")) | not' <<<"$stj"
+check "task stats: tooling hours" jq -e '.summary.tooling_hours | type == "number"' <<<"$stj"
 
 # ── workspace per task: herdr with workspace groups (E2E_GROUPS_BIN) ──────────
 if [[ -z ${E2E_GROUPS_BIN:-} ]]; then

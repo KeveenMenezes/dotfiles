@@ -16,7 +16,7 @@ import os
 import re
 import sys
 import time
-from datetime import date
+from datetime import date, datetime
 
 TARGETS = {"avg_ctx": 150_000, "compactions": 3, "in_task_share": 0.8, "controller_avg_ctx": 100_000}
 
@@ -63,9 +63,22 @@ def index_roles(roots):
     return by_session, by_dir
 
 
-def usage_of(path):
+def ts_of(d):
+    t = d.get("timestamp")
+    if not isinstance(t, str):
+        return None
+    try:
+        return datetime.fromisoformat(t.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def usage_of(path, cutoff=0):
+    """Counts only the calls (and compactions) whose own timestamp is inside the window: a long-lived transcript
+    touched today no longer brings its whole history in. active_s = time between calls, gaps over 15 min left out."""
     calls = ctx_sum = peak = compactions = 0
     cwd = None
+    stamps = []
     for line in open(path, encoding="utf-8", errors="ignore"):
         try:
             d = json.loads(line)
@@ -73,6 +86,9 @@ def usage_of(path):
             continue
         if cwd is None and isinstance(d.get("cwd"), str):
             cwd = d["cwd"]
+        t = ts_of(d)
+        if t is not None and t < cutoff:
+            continue
         if d.get("isCompactSummary") or d.get("subtype") == "compact_boundary":
             compactions += 1
         m = d.get("message")
@@ -82,7 +98,11 @@ def usage_of(path):
             calls += 1
             ctx_sum += c
             peak = max(peak, c)
-    return {"calls": calls, "ctx_sum": ctx_sum, "peak": peak, "compactions": compactions, "cwd": cwd}
+            if t is not None:
+                stamps.append(t)
+    stamps.sort()
+    active = sum(min(b - a, 900) for a, b in zip(stamps, stamps[1:]) if b - a <= 900)
+    return {"calls": calls, "ctx_sum": ctx_sum, "peak": peak, "compactions": compactions, "cwd": cwd, "active_s": int(active)}
 
 
 def place(cwd, by_dir):
@@ -115,19 +135,20 @@ def main():
                 continue
             seen.add(real)
             sid = os.path.basename(f)[:-6]
-            u = usage_of(f)
+            u = usage_of(f, cutoff)
             if u["calls"] == 0:
                 continue
             subs = 0
             for sf in glob.glob(os.path.join(f[:-6], "subagents", "*.jsonl")):
-                subs += usage_of(sf)["ctx_sum"]
+                subs += usage_of(sf, cutoff)["ctx_sum"]
             sub_ctx += subs
             kind, ident = place(u["cwd"], by_dir)
             role = by_session.get(sid, (None, None, ""))[2]
             sessions.append({
                 "session": sid, "account": os.path.basename(os.path.expanduser(cd)), "where": kind, "id": ident,
                 "role": role, "calls": u["calls"], "avg_ctx": u["ctx_sum"] // u["calls"], "peak_ctx": u["peak"],
-                "compactions": u["compactions"], "ctx_total": u["ctx_sum"], "subagent_ctx": subs,
+                "compactions": u["compactions"], "ctx_total": u["ctx_sum"], "subagent_ctx": subs, "cwd": u["cwd"] or "",
+                "active_s": u["active_s"],
             })
 
     sessions.sort(key=lambda s: s["ctx_total"], reverse=True)
@@ -143,8 +164,15 @@ def main():
                 txt = open(md, encoding="utf-8").read()
                 m = re.search(r"^## Next step\n(.*?)(?=^## |\Z)", txt, re.S | re.M)
                 tasks_md.append(bool(m and m.group(1).strip()))
-    # the task cycle (spec §8): time per stage and rounds, from each task's .task/state.json
-    cyc_tasks, per_stage, rounds = 0, {}, []
+    # the task cycle: hours per stage (exits left out; older stage names counted as their new stage) and per task:
+    # lead time build → ship, the user's gates and interventions, tokens, findings, rounds, checks skipped
+    norm = {"plan": "build", "dev": "build", "docs": "build", "review": "check", "test": "check", "pr": "ship"}
+    exits = {"done", "discarded", "paused", "descartada", "pausada"}
+    tokens_by_task = {}
+    for x in sessions:
+        if x["where"] == "task":
+            tokens_by_task[x["id"]] = tokens_by_task.get(x["id"], 0) + x["ctx_total"]
+    cyc_tasks, per_stage, rounds, per_task = 0, {}, [], []
     for root in roots:
         for sf in glob.glob(os.path.join(root, "*", ".task", "state.json")):
             try:
@@ -154,24 +182,57 @@ def main():
             log = st.get("stage_log") or []
             if not any(e.get("stage") for e in log):
                 continue
+            tdir = os.path.dirname(os.path.dirname(sf))
+            tid = os.path.basename(tdir)
             cyc_tasks += 1
             rounds.append(st.get("rounds", 0))
+            first_build = first_ship = None
+            user = skipped = 0
             for i, e in enumerate(log):
-                if not e.get("stage") or not e.get("ts"):
+                stg = norm.get(e.get("stage"), e.get("stage"))
+                frm = norm.get(e.get("from"), e.get("from"))
+                if e.get("by", "user") == "user":
+                    user += 1
+                if stg == "build" and first_build is None:
+                    first_build = e.get("ts")
+                if stg == "ship":
+                    first_ship = first_ship or e.get("ts")
+                    skipped += frm != "check"
+                if not stg or stg in exits or not e.get("ts"):
                     continue
                 end = log[i + 1].get("ts") if i + 1 < len(log) else time.time()
-                per_stage[e["stage"]] = per_stage.get(e["stage"], 0) + max((end or e["ts"]) - e["ts"], 0)
+                per_stage[stg] = per_stage.get(stg, 0) + max((end or e["ts"]) - e["ts"], 0)
+            try:
+                approvals = open(os.path.join(tdir, "TASK.md"), encoding="utf-8").read().count("plan approved by the user")
+            except OSError:
+                approvals = 0
+            try:
+                findings = json.load(open(os.path.join(tdir, ".task", "review.json"), encoding="utf-8"))
+            except (OSError, ValueError):
+                findings = []
+            per_task.append({
+                "task": tid, "stage": norm.get(st.get("stage"), st.get("stage")), "rounds": st.get("rounds", 0),
+                "lead_time_h": round((first_ship - first_build) / 3600, 1) if first_build and first_ship else None,
+                "user_gates": approvals + sum(1 for e in log if norm.get(e.get("stage"), e.get("stage")) == "ship" and e.get("by", "user") == "user"),
+                "user_interventions": user + approvals, "tokens": tokens_by_task.get(tid, 0),
+                "findings": len(findings), "findings_blocking": sum(1 for f in findings if f.get("severity") == "blocking"),
+                "checks_skipped": skipped,
+            })
+    tooling = [x for x in sessions if "/dotfiles" in (x.get("cwd") or "") or (x["where"] == "epic" and x["id"].startswith("gh-dotfiles"))
+               or (x["where"] == "task" and x["id"].startswith("dotfiles-"))]
     summary = {
         "date": date.today().isoformat(), "days": a.days, "sessions": len(sessions),
         "avg_ctx_per_call": sum(s["ctx_total"] for s in sessions) // calls,
         "max_compactions": max((s["compactions"] for s in sessions), default=0),
         "sessions_over_3_compactions": sum(1 for s in sessions if s["compactions"] > TARGETS["compactions"]),
-        "in_task_share": round(len(in_task) / len(sessions), 2) if sessions else 0,
+        "in_task_share": round(sum(x["ctx_total"] for x in in_task) / total, 2) if sessions else 0, # by tokens
         "subagent_share": round(sub_ctx / (total + sub_ctx), 3),
         "controller_avg_ctx": (sum(s["ctx_total"] for s in ctl) // max(sum(s["calls"] for s in ctl), 1)) if ctl else None,
         "active_tasks_with_next_step": f"{sum(tasks_md)}/{len(tasks_md)}",
         "cycle": {"tasks_with_a_stage": cyc_tasks, "hours_per_stage": {k: round(v / 3600, 1) for k, v in per_stage.items()},
                   "avg_rounds": round(sum(rounds) / len(rounds), 2) if rounds else 0},
+        "tasks": per_task,
+        "tooling_hours": round(sum(x["active_s"] for x in tooling) / 3600, 1),
         "targets": TARGETS,
     }
 
@@ -197,7 +258,7 @@ def main():
     print(f"sessions: {summary['sessions']} in {a.days:g} days")
     print(f"{ok(summary['avg_ctx_per_call'] < t['avg_ctx'])} average context per call: {summary['avg_ctx_per_call'] / 1e3:.0f}k (target < {t['avg_ctx'] // 1000}k)")
     print(f"{ok(summary['sessions_over_3_compactions'] == 0)} sessions with more than {t['compactions']} compactions: {summary['sessions_over_3_compactions']} (max {summary['max_compactions']})")
-    print(f"{ok(summary['in_task_share'] >= t['in_task_share'])} sessions in a task or epic folder: {summary['in_task_share']:.0%} (target ≥ {t['in_task_share']:.0%})")
+    print(f"{ok(summary['in_task_share'] >= t['in_task_share'])} context tokens in a task or epic folder: {summary['in_task_share']:.0%} (target ≥ {t['in_task_share']:.0%})")
     if summary["controller_avg_ctx"] is not None:
         print(f"{ok(summary['controller_avg_ctx'] < t['controller_avg_ctx'])} controller average context: {summary['controller_avg_ctx'] / 1e3:.0f}k (target < {t['controller_avg_ctx'] // 1000}k)")
     print(f"  subagents' share of context tokens: {summary['subagent_share']:.1%}")
@@ -205,6 +266,13 @@ def main():
     c = summary["cycle"]
     print(f"  task cycle: {c['tasks_with_a_stage']} tasks with a stage · hours per stage: "
           + (" ".join(f"{k} {v}" for k, v in c["hours_per_stage"].items()) or "none") + f" · average rounds {c['avg_rounds']}")
+    print(f"  tooling hours (dotfiles, the Ambiente epic): {summary['tooling_hours']}")
+    if summary["tasks"]:
+        print(f"\n{'task':34} {'stage':6} {'lead h':>6} {'gates':>5} {'user':>4} {'tokens':>7} {'finds':>5} {'rounds':>6} {'skip':>4}")
+        for x in sorted(summary["tasks"], key=lambda x: x["task"]):
+            lt = "-" if x["lead_time_h"] is None else x["lead_time_h"]
+            print(f"{x['task'][:34]:34} {str(x['stage'] or '-'):6} {lt:>6} {x['user_gates']:5} {x['user_interventions']:4} "
+                  f"{x['tokens'] / 1e6:6.1f}M {x['findings']:5} {x['rounds']:6} {x['checks_skipped']:4}")
 
 
 if __name__ == "__main__":
