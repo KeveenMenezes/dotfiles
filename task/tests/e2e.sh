@@ -682,6 +682,11 @@ echo '{}' >"$G/.claude/settings.json"
 check "task hooks: dry run lists a folder with old hooks" grep -q 'gat' <<<"$("$TASK" hooks 2>&1)"
 "$TASK" hooks --apply >/dev/null 2>&1
 check "task hooks --apply writes the Stop hook back" jq -e '.hooks.Stop' "$G/.claude/settings.json"
+echo "old text" >"$G/CLAUDE.md"
+check "task hooks: dry run lists an old CLAUDE.md" grep -q 'claude .*gat/CLAUDE.md' <<<"$("$TASK" hooks 2>&1)"
+"$TASK" hooks --apply >/dev/null 2>&1
+check "task hooks --apply rewrites it with the language rule" grep -q 'talk to the user in the language they write in' "$G/CLAUDE.md"
+check "the Stop hook says: Next step in English, the user in their language" grep -q 'talk to the user in their own language' <<<"$(sh "$G/repo-a")"
 # roles per stage (real agents, Haiku): check → a fresh reviewer in its own tab, then the tester (reviewer parked);
 # a failed test → back to build (both parked), the implementer briefed
 "$TASK" new - rol --repo repo-a --epic 70-test-epic --no-open >/dev/null 2>&1

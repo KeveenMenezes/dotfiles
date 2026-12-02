@@ -162,14 +162,14 @@ cycle_briefing() { # id stage|plan-approved|test -> the message a role gets when
         if [[ $(state_read "$id" | jq -r '.plan_approved // false') == true ]]; then
             what="this round comes back from the check; the plan stays approved. Fix what came back${f:+ — these findings first: $f} (a failed test: its reproduction is in TASK.md's Log), then task ready . check: the check starts by itself."
         else
-            what="write the plan in TASK.md: a \"## Plan\" section and an \"## Acceptance\" section (acceptance criteria and test scenarios, from the QA card when there is one), in English. Then run task ready . build --note \"plan: <one line>\" and wait: the user approves the plan (gate 1). After the approval you code, test and document without asking again."
+            what="write the plan in TASK.md: a \"## Plan\" section and an \"## Acceptance\" section (acceptance criteria and test scenarios, from the QA card when there is one), in the user's language (usually Brazilian Portuguese). Then run task ready . build --note \"plan: <one line>\" and wait: the user approves the plan (gate 1). After the approval you code, test and document without asking again."
         fi ;;
     plan-approved) what="the user approved the plan. Now write the code, the automated tests and the docs, without asking again. When it is done: task ready . check (the check starts by itself: a fresh reviewer, then the tester)." ;;
     check) what="fresh review, read-only. Use the skill agent-skills:code-review-and-quality, and agent-skills:security-and-hardening when the change touches money, auth or personal data. Scope: every repository and branch of the task (production ports too, checked against develop). In a new round first verify every open finding (task review-finding . list), then review the diff since its recorded sha. Record each finding: task review-finding . add <blocking|minor> <file[:line]> \"<summary>\"; mark fixed ones: task review-finding . set <id> fixed. When done: task ready . check --note \"review done\" (an open blocking finding sends the task back to build by itself; otherwise the tester starts)." ;;
     test) what="run the Acceptance scenarios of TASK.md for real. Skills: agent-skills:test-driven-development (a bug = a failing test first), agent-skills:browser-testing-with-devtools (front ends), postman:api-testing (HTTP); in Wiipo also the swap agent, wsql (read-only DB) and the lookup agent. Write no feature code. All pass: task ready . ship --note \"<evidence>\" (the user decides to ship). A failure: task ready . build --note \"repro: <steps>\" (back to build by itself)." ;;
     ship) what="prepare the pull request: task pr-body . gives the description (posting needs the user's approval). Colleague comments come to you as input; a change they ask for: task ready . build --note \"PR round: <summary>\" (back to build by itself)." ;;
     esac
-    printf 'Task %s, %s%s. Your part: %s Keep TASK.md Next step current, in English.' "$id" "$s" "$( ((r > 0)) && echo " (round $r)" || true)" "$what"
+    printf 'Task %s, %s%s. Your part: %s Keep TASK.md Next step current, in English; talk to the user in their own language (usually Brazilian Portuguese).' "$id" "$s" "$( ((r > 0)) && echo " (round $r)" || true)" "$what"
 }
 
 cycle_roles() { # id prev next: the role of the new stage gets its briefing (born if needed; the reviewer fresh), the
@@ -774,28 +774,45 @@ cycle_drafts_key_run() { # a, in the panel's own shell (PANEL_PENDING must survi
 
 cycle_comments_key() { pr_comments "$1" --send 2>&1 | tail -1; } # c: the new PR comments to the implementer
 
-cmd_hooks() { # [--apply]: writes the current hooks (SessionStart, Stop) into every task folder's .claude/settings.json
-    local apply=0 s md d f tmp n=0
+cmd_hooks() { # [--apply]: brings every task, epic and desk folder to the current templates — .claude/settings.json
+    # (SessionStart, Stop hooks) and CLAUDE.md; running agents are not touched (they read them on their next session)
+    local apply=0 s md d e id n=0
     [[ ${1:-} == --apply ]] && apply=1
+    hooks_sync() { # file rendered-tmp label
+        if ! cmp -s "$2" "$1"; then
+            n=$((n + 1))
+            printf '%s  %s\n' "$3" "${1#"$HOME"/}"
+            ((apply)) && { mkdir -p "$(dirname "$1")"; cp "$2" "$1"; }
+        fi
+        rm -f "$2"
+    }
     for s in $(all_spaces); do
         use_space "$s"
         for md in "$TASK_ROOT"/*/TASK.md; do [[ -L ${md%/TASK.md} ]] && continue;
             [[ -f $md ]] || continue
-            d=$(dirname "$md")
-            f="$d/.claude/settings.json"
-            tmp=$(mktemp)
-            render "$TEMPLATES/settings.json" "HOOK=$SESSION_HOOK" "STOP_HOOK=$STOP_HOOK" >"$tmp"
-            if ! cmp -s "$tmp" "$f"; then
-                n=$((n + 1))
-                printf '%s\n' "${d#"$HOME"/}"
-                ((apply)) && { mkdir -p "$d/.claude"; cp "$tmp" "$f"; }
-            fi
-            rm -f "$tmp"
+            d=$(dirname "$md") id=$(basename "$d")
+            local tmp elabel=none
+            tmp=$(mktemp); render "$TEMPLATES/settings.json" "HOOK=$SESSION_HOOK" "STOP_HOOK=$STOP_HOOK" >"$tmp"
+            hooks_sync "$d/.claude/settings.json" "$tmp" hooks
+            e=$(fm_get "$md" epic)
+            [[ -n $e && -f $(epic_dir "$e")/EPIC.md ]] && elabel=$(epic_label "$e")
+            tmp=$(mktemp); render "$TEMPLATES/CLAUDE-task.md" "LABEL=$(task_label "$id")" "EPIC_LABEL=$elabel" >"$tmp"
+            hooks_sync "$d/CLAUDE.md" "$tmp" claude
         done
+        for md in "$TASK_ROOT"/_epics/*/EPIC.md; do
+            [[ -f $md ]] || continue
+            e=$(basename "$(dirname "$md")")
+            tmp=$(mktemp); render "$TEMPLATES/CLAUDE-epic.md" "LABEL=$(epic_label "$e")" >"$tmp"
+            hooks_sync "$(dirname "$md")/CLAUDE.md" "$tmp" claude
+        done
+        if [[ -f $(desk_dir)/DESK.md ]]; then
+            tmp=$(mktemp); render "$TEMPLATES/CLAUDE-desk.md" "LABEL=$(desk_label)" >"$tmp"
+            hooks_sync "$(desk_dir)/CLAUDE.md" "$tmp" claude
+        fi
     done
-    if ((n == 0)); then info "every task folder has the current hooks"
-    elif ((apply)); then info "$n task folders updated (agents pick the hooks up on their next session start)"
-    else info "dry run: $n task folders to update (task hooks --apply)"; fi
+    if ((n == 0)); then info "every task, epic and desk folder is current"
+    elif ((apply)); then info "$n files updated (agents read them on their next session)"
+    else info "dry run: $n files to update (task hooks --apply)"; fi
 }
 
 # The task's control tab: the implementer on the left at full height; on the right the cycle panel on top (about as

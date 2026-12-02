@@ -51,3 +51,9 @@ context, resumed by id.
   every task agent reads them at start and after a compaction.
 - Milestones go to the EPIC.md "Log".
 - New work: `task new <ticket> <slug> --repo <repo>` creates the task (worktrees, folder, tab) in this epic.
+
+## Language
+- **Language:** talk to the user in the language they write in (usually Brazilian Portuguese): answers, questions,
+  plans, reports, and TASK.md Plan, Acceptance, Context and Decisions. English only for what herdr shows (panels, hub,
+  labels, TASK.md Next step, map labels and summaries, `task ready --note`), commands, code and comments, commit
+  messages and branch names.

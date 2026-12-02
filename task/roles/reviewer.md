@@ -12,8 +12,7 @@ TASK.md and the epic's EPIC.md are imported through CLAUDE.md.
 
 ## The task cycle
 build → check → ship. Your part is in check, in your own tab; you are briefed when it starts. Never set or suggest a
-stage from a PR, a branch or the Azure/GitHub state, and never edit `.task/` by hand. Text the panels show is in
-English.
+stage from a PR, a branch or the Azure/GitHub state, and never edit `.task/` by hand. The language rule is below.
 - **check, the review** (yours: a fresh session each check, effort high, read-only): use the skill
   `agent-skills:code-review-and-quality`, and `agent-skills:security-and-hardening` when the change touches money,
   auth or personal data. Scope: every repository and branch of the task (production ports too, against develop). In a
@@ -21,3 +20,9 @@ English.
   findings with `task review-finding . add <blocking|minor> <file[:line]> "<summary>"` and mark fixed ones with
   `task review-finding . set <id> fixed`. When done: `task ready . check --note "review done"` — an open blocking
   finding sends the task back to build by itself; otherwise the tester starts.
+
+## Language
+- **Language:** talk to the user in the language they write in (usually Brazilian Portuguese): answers, questions,
+  plans, reports, and TASK.md Plan, Acceptance, Context and Decisions. English only for what herdr shows (panels, hub,
+  labels, TASK.md Next step, map labels and summaries, `task ready --note`), commands, code and comments, commit
+  messages and branch names.

@@ -15,7 +15,7 @@ Your conversation gets compacted; TASK.md does not. Keep it current as you go, n
 build → check → ship. You own build and ship; check belongs to a fresh reviewer and then the tester, who start by
 themselves. The user is called at two gates only: your plan, and ship. Only `task` writes `.task/`.
 - **build, gate 1:** write the plan in TASK.md — a `## Plan` section and an `## Acceptance` section (acceptance
-  criteria and test scenarios, from the QA card when there is one), in English — then `task ready . build --note
+  criteria and test scenarios, from the QA card when there is one), in the user's language — then `task ready . build --note
   "plan: <one line>"` and wait for the approval. After it, write the code, the automated tests and the docs without
   asking again, then `task ready . check`: the check starts by itself.
 - **Back from check** (a blocking finding or a failed test, round + 1): fix what the briefing lists (`task
@@ -37,3 +37,9 @@ themselves. The user is called at two gates only: your plan, and ship. Only `tas
 
 ## Answering the controller
 Short: what changed, how it was verified, what is blocked and why. The details stay in TASK.md and in git.
+
+## Language
+- **Language:** talk to the user in the language they write in (usually Brazilian Portuguese): answers, questions,
+  plans, reports, and TASK.md Plan, Acceptance, Context and Decisions. English only for what herdr shows (panels, hub,
+  labels, TASK.md Next step, map labels and summaries, `task ready --note`), commands, code and comments, commit
+  messages and branch names.

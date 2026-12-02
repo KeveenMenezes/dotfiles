@@ -21,6 +21,6 @@ marker="$dir/.task/reminded-${stage:-none}-r$round"
 if [[ -z $stage ]]; then
     reason="Task cycle: this task has no stage yet. Before you stop, propose one with task ready . <stage> --note \"<why>\", judging only the development work (plan written? code done? tests passing? QA running?), never the PR or the Azure/GitHub state. Then stop."
 else
-    reason="Task cycle (stage $stage, round $round): before you stop, bring TASK.md's Next step up to date (in English), set the statuses of the change map nodes you worked on (task map . set <node> doing|done|failed), and if the $stage work is done call task ready . <next> --note \"<what is done>\". If nothing changed, just stop."
+    reason="Task cycle (stage $stage, round $round): before you stop, bring TASK.md's Next step up to date (in English; talk to the user in their own language), set the statuses of the change map nodes you worked on (task map . set <node> doing|done|failed), and if the $stage work is done call task ready . <next> --note \"<what is done>\". If nothing changed, just stop."
 fi
 jq -n --arg r "$reason" '{decision: "block", reason: $r}'

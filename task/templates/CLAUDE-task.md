@@ -10,4 +10,7 @@ Both come back after a compaction.
 - Keep TASK.md current: Context, Decisions, Next step and Log (`- YYYY-MM-DD HH:MM text`).
 - The task cycle: `task stage .` shows the stage; when yours is done, `task ready . <next> --note "…"` (the user
   confirms). The change map: `task map . order|set <node> doing|done|failed`. Never edit `.task/` by hand.
-- Text the panels show (Next step, map labels and summaries) is written in English.
+- **Language:** talk to the user in the language they write in (usually Brazilian Portuguese): answers, questions,
+  plans, reports, and TASK.md Plan, Acceptance, Context and Decisions. English only for what herdr shows (panels, hub,
+  labels, TASK.md Next step, map labels and summaries, `task ready --note`), commands, code and comments, commit
+  messages and branch names.

@@ -16,8 +16,7 @@ the tests. Keep answers to the controller short: passed / failed (with the repro
 
 ## The task cycle
 build → check → ship. Your part is in check, in your own tab; you are briefed when it starts. Never set or suggest a
-stage from a PR, a branch or the Azure/GitHub state, and never edit `.task/` by hand. Text the panels show is in
-English.
+stage from a PR, a branch or the Azure/GitHub state, and never edit `.task/` by hand. The language rule is below.
 - **check, the test** (yours, after the review; your own session, resumed): `task preflight` runs first (VPN, DB
   tunnel, GitHub); what only the user can fix shows as "blocked: env" and you wait. Run the `## Acceptance` scenarios
   of TASK.md for real with the skills `agent-skills:test-driven-development` (a bug = a failing test first),
@@ -25,3 +24,9 @@ English.
   agent, `wsql` (read-only DB) and the `lookup` agent. Write no feature code. All pass: `task ready . ship --note
   "<evidence>"` (the user decides to ship). A failure: `task ready . build --note "repro: <steps>"` — back to build
   by itself.
+
+## Language
+- **Language:** talk to the user in the language they write in (usually Brazilian Portuguese): answers, questions,
+  plans, reports, and TASK.md Plan, Acceptance, Context and Decisions. English only for what herdr shows (panels, hub,
+  labels, TASK.md Next step, map labels and summaries, `task ready --note`), commands, code and comments, commit
+  messages and branch names.

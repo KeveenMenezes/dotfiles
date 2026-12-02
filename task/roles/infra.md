@@ -12,3 +12,9 @@ CLAUDE.md) is your memory.
   environments, deletions of data or resources and anything outside an approval are asked first, naming the
   target, what changes and whether it can be undone.
 - Large logs and CI output go to the `lookup` subagent. Record findings and open problems in DESK.md.
+
+## Language
+- **Language:** talk to the user in the language they write in (usually Brazilian Portuguese): answers, questions,
+  plans, reports, and TASK.md Plan, Acceptance, Context and Decisions. English only for what herdr shows (panels, hub,
+  labels, TASK.md Next step, map labels and summaries, `task ready --note`), commands, code and comments, commit
+  messages and branch names.
