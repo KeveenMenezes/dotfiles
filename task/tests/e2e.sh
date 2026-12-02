@@ -614,6 +614,7 @@ check "done only from pr: plan → done warns" bash -c "'$TASK' stage w2 plan >/
 check "done offers task close" bash -c "'$TASK' stage w2 pr >/dev/null 2>&1; '$TASK' stage w2 done 2>&1 </dev/null | grep -q 'task close w2'"
 echo "task panels: a live task gets them without closing anything"
 "$TASK" open w2 --no-agent --no-focus >/dev/null 2>&1
+"$TASK" map w2 add-node a service "a piece" >/dev/null 2>&1 # (the map is optional: w2 has one, so it gets its pane)
 "$TASK" panels w2 >/dev/null 2>&1
 eq "task panels: implementer + cycle + map in the same tab" "$(tk pane list --workspace "$WS" | jq -r --arg t "$(tabid w2)" '[.result.panes[] | select(.tab_id == $t) | .label] | sort | join(",")')" "cycle,implementer,map"
 check "a second call adds nothing" grep -q 'already has its panels' <<<"$("$TASK" panels w2 2>&1)"
@@ -713,6 +714,9 @@ for a in trol-impl trol-rev trol-test; do tk agent wait "$a" --until idle --time
 po=$("$TASK" panels rol 2>&1)
 rp=$(tabpane rol cycle)
 check "task panels on the roles task" test -n "$rp" || printf '    %s\n' "$po"
+check "no map (it is optional): no map pane" test -z "$(tabpane rol map)"
+"$TASK" map rol add-node a service "a piece" >/dev/null 2>&1
+check "the first map node brings the map pane under the cycle panel" test -n "$(tabpane rol map)"
 TASK_PREFLIGHT=off "$TASK" ready rol check --note "review done" >/dev/null 2>&1
 "$TASK" ready rol ship --note "all pass" >/dev/null 2>&1
 for _ in $(seq 30); do grep -q 'ship?' <<<"$(tk pane read "$rp" --source visible 2>/dev/null)" && break; sleep 1; done
@@ -809,6 +813,9 @@ check "account cue: work in the cycle panel" grep -q 'cyc  cycle  work' <<<"$("$
 check "account cue: personal for a personal task" grep -q 'personal' <<<"$("$TASK" cycle tool-b-6-gamma 2>/dev/null | plain | head -1)"
 check "account cue: the board header" grep -q 'work · ' <<<"$(BOARD_COLS=200 BOARD_LINES=30 "$TASK" board 70-test-epic --once 2>/dev/null | head -1 | plain)"
 
+echo "S2: the short help"
+check "task help: the everyday commands only" bash -c "o=\$('$TASK' help); grep -q 'task approve' <<<\"\$o\" && ! grep -q 'migrate-stage' <<<\"\$o\""
+check "task help --all: everything" grep -q 'migrate-stage' <<<"$("$TASK" help --all)"
 echo "P5: history, stats (the cycle panel draws no ∞)"
 big=$(BOARD_COLS=60 BOARD_LINES=40 "$TASK" cycle cyc 2>/dev/null | plain)
 check "cycle panel: no braille drawing, even with room" bash -c "! grep -q '[⠁-⣿]' <<<\"\$1\"" _ "$big"

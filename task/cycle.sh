@@ -434,9 +434,9 @@ lang_en() { # [--apply]: rewrite Portuguese stages/exits (state.json) and map st
             fi
         done
     done
-    if ((total == 0)); then info "nothing in Portuguese left"
-    elif ((apply)); then info "$total files rewritten in English"
-    else info "dry run: $total files to rewrite (task migrate-stage --lang-en --apply)"; fi
+    if ((total == 0)); then info "nothing left to rewrite"
+    elif ((apply)); then info "$total files rewritten (build / check / ship, English)"
+    else info "dry run: $total files to rewrite (task migrate-stage --to-3 --apply)"; fi
 }
 
 unset_inferred() { # [--apply]: stages the old migrate-stage inferred from upstream (log only by: migrate) are unset
@@ -505,6 +505,7 @@ cmd_map() { # <id|.> add-node|add-edge|set|render [--watch]|mermaid|order|show â
     add-node | add-edge | set)
         with_lock "$f" python3 -I "$DOT/task/map.py" "$f" "$sub" "$@"
         [[ $sub == set ]] && task_log "$id" "map: $1 â†’ $2"
+        [[ $sub == add-node ]] && { cycle_map_pane_if_needed "$id" 2>/dev/null || true; }
         return 0 ;;
     render)
         if [[ " $* " == *" --watch "* ]]; then
@@ -794,8 +795,19 @@ cycle_panels_up() { # id implementer-pane [force]: the cycle and map panels in t
     [[ -n $cp && $cp != null ]] || { warn "could not open the cycle panel"; return 0; }
     pane_label "$cp" cycle
     hj pane run "$cp" "$(task_cmd cycle "$id" --watch)" >/dev/null || warn "could not start the cycle panel"
-    cycle_map_under "$id" "$cp"
+    cycle_has_map "$id" && cycle_map_under "$id" "$cp" # the map is optional: a pane only when the task has one
     hj pane focus "$pane" >/dev/null 2>&1 || true
+}
+
+cycle_has_map() { [[ -s $(map_file "$1") ]] && [[ $(jq '.nodes | length' "$(map_file "$1")" 2>/dev/null || echo 0) -gt 0 ]]; }
+
+cycle_map_pane_if_needed() { # id: the task's first map node on a tab with panels: the map pane appears under the cycle
+    local id=$1 ws tab cp
+    read -r ws tab < <(task_live "$id") || true
+    [[ -n $tab ]] || return 0
+    cp=$(tab_pane_labeled "$tab" cycle)
+    [[ -n $cp && -z $(tab_pane_labeled "$tab" map) ]] || return 0
+    cycle_map_under "$id" "$cp"
 }
 
 cycle_map_under() { # id cycle-pane: a map panel split from the bottom of the cycle panel
@@ -819,6 +831,7 @@ cmd_panels() { # <id|.> [--rearrange]: adds the cycle and map panels beside a li
         cp=$(tab_pane_labeled "$tab" cycle) mp=$(tab_pane_labeled "$tab" map)
         [[ -n $cp ]] || die "$(task_label "$id") has no cycle panel (task panels $id adds both)"
         [[ -z $mp ]] || hj pane close "$mp" >/dev/null 2>&1 || die "could not close the map panel $mp"
+        cycle_has_map "$id" || { info "$(task_label "$id"): no map (it is optional): the cycle panel takes the column"; return 0; }
         cycle_map_under "$id" "$cp"
         info "$(task_label "$id"): the map is now under the cycle panel"
         return 0

@@ -747,6 +747,23 @@ pick) shift; cmd_pick "$@" ;;
 new-wizard) shift; cmd_new_wizard "$@" ;;
 capture) shift; cmd_capture "$@" ;;
 __pick-preview) shift; pick_preview "$@" ;;
-help | -h | --help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$SELF" ;;
+help | -h | --help)
+    if [[ ${2:-} == --all ]]; then awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$SELF"
+    else
+        cat <<'HELP'
+task — work by epic and task; the everyday commands (task help --all: everything)
+
+  task new <ticket|-> <slug> --repo R      a task: folder, worktrees, TASK.md (task new-wizard asks)
+  task open <id>                           brings the task up with its implementer
+  task pick                                the task picker (ctrl+a ctrl+t)
+  task ready . <stage> [--note T]          (agents) build: plan for approval · check: starts the check · ship: proposed
+  task stage <id> [stage]                  shows / sets the stage: build check ship · done discarded paused
+  task approve <id>                        approves the plan (gate 1); ship is gate 2 (y in the cycle panel)
+  task park <id>                           off screen, sessions kept (task open brings it back)
+  task close <id>                          checks, removes the worktrees, closes it on screen
+  task status [epic] [--pr]                per epic: tasks, stages, roles, Next step (and PRs)
+  task capture "text"                      a note for later (into the task or the inbox)
+HELP
+    fi ;;
 *) die "unknown command: $1 (task help)" ;;
 esac
