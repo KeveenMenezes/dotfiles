@@ -376,11 +376,6 @@ cycle_frame() { # id cols lines -> the cycle panel: stage strip, round, time in 
     i=$(cycle_index "$s")
     cycle_title "$id" "cycle"
     printf '\n\n'
-    # the ∞ (spec §8) when the pane has room: the current stage's arc in its color, the round under it
-    if ((cols >= 30 && ${3:-40} >= 24)) && [[ -n $s ]]; then
-        python3 -I "$DOT/task/loop.py" draw "$s" "$(jq -r '.rounds // 0' <<<"$st")" --cols "$cols" 2>/dev/null || true
-        printf '\n'
-    fi
     # strip: done stages ✓ in their color, the current one bold and marked, the rest grey
     line=""
     for k in "${!CYCLE_STAGES[@]}"; do

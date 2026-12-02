@@ -1,47 +1,9 @@
 #!/usr/bin/env python3
-"""The task cycle drawn as an ∞ in braille, and the stage history with totals (spec §8).
+"""The task cycle's stage history with totals (spec §8; `task cycle <id> --history`).
 
-usage: loop.py draw STAGE ROUNDS [--cols N]    the ∞ with the current stage's arc in its color, the rest dim
-       loop.py history STATE.json [--json]     every stage change, and the time spent per stage
+usage: loop.py history STATE.json [--json]     every stage change, and the time spent per stage
 """
-import json, math, sys, time
-
-STAGES = ["plan", "dev", "review", "test", "docs", "pr"]
-COLOR = ["\033[38;2;198;120;221m", "\033[38;2;41;184;219m", "\033[38;2;255;192;102m",
-         "\033[38;2;152;195;121m", "\033[38;2;86;182;194m", "\033[38;2;229;192;123m"]
-DIM, BOLD, R = "\033[38;2;80;80;80m", "\033[1m", "\033[0m"
-BITS = {(0, 0): 0x1, (0, 1): 0x2, (0, 2): 0x4, (1, 0): 0x8, (1, 1): 0x10, (1, 2): 0x20, (0, 3): 0x40, (1, 3): 0x80}
-
-
-def draw(stage, rounds, cols):
-    w = max(16, min(cols - 2, 44))  # characters
-    h = max(4, w // 5)              # rows (braille: 2×4 dots per character)
-    W, H = w * 2, h * 4
-    cells = {}  # (cx, cy) -> [bits, stage index or None]
-    cur = STAGES.index(stage) if stage in STAGES else -1
-    n = 1400
-    for i in range(n):
-        t = 2 * math.pi * i / n
-        # the ∞ (lemniscate of Gerono, lying down): left lobe plan → dev → review, right lobe test → docs → pr
-        x = (math.cos(t + math.pi / 2) * -1 + 1) / 2 * (W - 1)
-        y = (math.sin(2 * (t + math.pi / 2)) / 2 + 0.5) * (H - 1)
-        k = int(i * 6 / n)  # which stage this sixth of the curve belongs to
-        cx, cy = int(x) // 2, int(y) // 4
-        c = cells.setdefault((cx, cy), [0, None])
-        c[0] |= BITS[(int(x) % 2, int(y) % 4)]
-        if k == cur:
-            c[1] = k
-    lines = []
-    for cy in range(h):
-        line = ""
-        for cx in range(w):
-            bits, k = cells.get((cx, cy), [0, None])
-            ch = chr(0x2800 + bits) if bits else " "
-            line += (BOLD + COLOR[k] + ch + R) if k is not None else (DIM + ch + R if bits else ch)
-        lines.append(line.rstrip())
-    if rounds:
-        lines.append(" " * (w // 2 - 2) + f"{DIM}round {rounds}{R}")
-    return lines
+import json, sys, time
 
 
 def history(state):
@@ -70,11 +32,7 @@ def human(s):
 def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
-    if sys.argv[1] == "draw":
-        stage, rounds = sys.argv[2], int(sys.argv[3] or 0)
-        cols = int(sys.argv[sys.argv.index("--cols") + 1]) if "--cols" in sys.argv else 40
-        print("\n".join(draw(stage, rounds, cols)))
-    elif sys.argv[1] == "history":
+    if sys.argv[1] == "history":
         state = json.load(open(sys.argv[2])) if len(sys.argv) > 2 else {}
         rows, totals = history(state)
         if "--json" in sys.argv:

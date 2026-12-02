@@ -735,11 +735,11 @@ check "account cue: work in the cycle panel" grep -q 'cyc  cycle  work' <<<"$("$
 check "account cue: personal for a personal task" grep -q 'personal' <<<"$("$TASK" cycle tool-b-6-gamma 2>/dev/null | plain | head -1)"
 check "account cue: the board header" grep -q 'work · ' <<<"$(BOARD_COLS=200 BOARD_LINES=30 "$TASK" board 70-test-epic --once 2>/dev/null | head -1 | plain)"
 
-echo "P5: the ∞, history, stats"
+echo "P5: history, stats (the cycle panel draws no ∞)"
 big=$(BOARD_COLS=60 BOARD_LINES=40 "$TASK" cycle cyc 2>/dev/null | plain)
-check "cycle panel: the ∞ in braille when there is room" grep -q '[⠁-⣿]' <<<"$big"
-check "with the round under it" grep -q 'round 2' <<<"$big"
-check "a small pane: the strip only" bash -c "o=\$(BOARD_COLS=60 BOARD_LINES=12 '$TASK' cycle cyc 2>/dev/null); ! grep -q '[⠁-⣿]' <<<\"\$o\" && grep -q 'plan' <<<\"\$o\""
+check "cycle panel: no braille drawing, even with room" bash -c "! grep -q '[⠁-⣿]' <<<\"\$1\"" _ "$big"
+check "the strip right under the title (no gap)" bash -c "sed -n 3p <<<\"\$1\" | grep -q 'plan ─'" _ "$big"
+check "the round in the stage line" grep -q 'since .* · round 2' <<<"$big"
 hist=$("$TASK" cycle cyc --history 2>/dev/null)
 check "cycle --history: every change and the time per stage" bash -c "grep -q '→ plan' <<<\"\$1\" && grep -q '^time per stage: .*plan' <<<\"\$1\" && grep -q 'rounds: 2' <<<\"\$1\"" _ "$hist"
 eq "cycle --history --json: totals per stage" "$("$TASK" cycle cyc --history --json 2>/dev/null | jq -r '.totals | has("plan") and has("dev")')" "true"
