@@ -157,7 +157,7 @@ task_busy() { # id [agents] -> reasons not to close it, one per line: "agent: �
 # ── bringing a task up ───────────────────────────────────────────────────────
 epic_open_tasks() { # epic -> ids of its tasks that are on screen (current space)
     local md id
-    for md in "$TASK_ROOT"/*/TASK.md; do
+    for md in "$TASK_ROOT"/*/TASK.md; do [[ -L ${md%/TASK.md} ]] && continue;
         [[ -f $md && $(fm_get "$md" epic) == "$1" ]] || continue
         case $(fm_get "$md" status) in active | ativa | done) ;; *) continue ;; esac
         id=$(basename "$(dirname "$md")")
@@ -308,7 +308,7 @@ cmd_park() { # id [--force] [--reason TEXT]
 
 autopark_epic() { # epic dry(0|1): parks its open tasks that are done upstream or idle >= TASK_PARK_HOURS
     local e=$1 dry=$2 md id st reason idle busy n=0
-    for md in "$TASK_ROOT"/*/TASK.md; do
+    for md in "$TASK_ROOT"/*/TASK.md; do [[ -L ${md%/TASK.md} ]] && continue;
         [[ -f $md && $(fm_get "$md" epic) == "$e" ]] || continue
         st=$(fm_get "$md" status)
         case $st in active | ativa | done) ;; *) continue ;; esac
@@ -432,7 +432,7 @@ relayout_plan() { # epic -> TSV: action id detail
     mode=$(layout_mode)
     ws=$(ws_find "$(epic_label "$e")")
     printf 'control\t-\t%s\n' "${ws:-(no workspace yet: created on epic open)}$([[ $mode == workspaces ]] && echo " · group \"$(epic_label "$e")\"") · controller + board"
-    for md in "$TASK_ROOT"/*/TASK.md; do
+    for md in "$TASK_ROOT"/*/TASK.md; do [[ -L ${md%/TASK.md} ]] && continue;
         [[ -f $md && $(fm_get "$md" epic) == "$e" ]] || continue
         st=$(fm_get "$md" status)
         case $st in active | ativa | done) ;; *) continue ;; esac

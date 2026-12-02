@@ -421,7 +421,7 @@ lang_en() { # [--apply]: rewrite Portuguese stages/exits (state.json) and map st
     local apply=$1 s md id f n total=0
     for s in $(all_spaces); do
         use_space "$s"
-        for md in "$TASK_ROOT"/*/TASK.md; do
+        for md in "$TASK_ROOT"/*/TASK.md; do [[ -L ${md%/TASK.md} ]] && continue;
             id=$(basename "$(dirname "$md")")
             f=$(state_file "$id")
             if [[ -s $f ]] && ! cmp -s <(jq -S . "$f") <(jq -S "$CYCLE_EN_JQ" "$f"); then
@@ -449,7 +449,7 @@ unset_inferred() { # [--apply]: stages the old migrate-stage inferred from upstr
     local apply=$1 s md id f st total=0
     for s in $(all_spaces); do
         use_space "$s"
-        for md in "$TASK_ROOT"/*/TASK.md; do
+        for md in "$TASK_ROOT"/*/TASK.md; do [[ -L ${md%/TASK.md} ]] && continue;
             id=$(basename "$(dirname "$md")")
             f=$(state_file "$id")
             [[ -s $f ]] || continue
@@ -482,7 +482,7 @@ cmd_migrate_stage() { # [epic] [--apply] | --unset-inferred [--apply] | --lang-e
     for s in $(all_spaces); do
         [[ -n $want && $s != "$TASK_SPACE" ]] && continue
         use_space "$s"
-        for md in "$TASK_ROOT"/*/TASK.md; do
+        for md in "$TASK_ROOT"/*/TASK.md; do [[ -L ${md%/TASK.md} ]] && continue;
             [[ -f $md ]] || continue
             id=$(basename "$(dirname "$md")")
             [[ $(fm_get "$md" status) =~ ^(active|ativa)$ ]] || continue
@@ -768,7 +768,7 @@ cmd_hooks() { # [--apply]: writes the current hooks (SessionStart, Stop) into ev
     [[ ${1:-} == --apply ]] && apply=1
     for s in $(all_spaces); do
         use_space "$s"
-        for md in "$TASK_ROOT"/*/TASK.md; do
+        for md in "$TASK_ROOT"/*/TASK.md; do [[ -L ${md%/TASK.md} ]] && continue;
             [[ -f $md ]] || continue
             d=$(dirname "$md")
             f="$d/.claude/settings.json"

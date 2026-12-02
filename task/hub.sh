@@ -11,7 +11,7 @@
 #   task hub --act <key> <kind> <id>            one action, as the hub runs it (tests, scripts)
 #   task hub --preview <kind> <id>              the preview
 
-HUB_ALL_KEYS="y,s,h,p,x,e,R,m,S,C,X,n,N,A,q,?"
+HUB_ALL_KEYS="y,s,h,p,x,e,R,m,L,S,C,X,n,N,A,q,?"
 
 hub_opt() { # name default -> a hub setting: the hub's state dir (HUB) when there is one, else HUB_<NAME> from the env
     local n=$1 d=$2 v=""
@@ -101,7 +101,7 @@ hub_preview() { # kind key
 hub_help() {
     cat <<'HELP'
 task rows    enter open · y approve the gate / proposal · s set the stage · h stage history · p park · x close
-             e edit TASK.md · R a role agent · m move to another epic
+             e edit TASK.md · R a role agent · m move to another epic · L link to a ticket (relink --rename)
 epic rows    enter open · S sync · C controller · X close
 anywhere     n new task · N new epic · A auto-park
              ctrl-a show done tasks · ctrl-r refresh the PRs · / search (esc: back to the keys) · ? this · q quit
@@ -137,6 +137,10 @@ hub_act() { # key kind id: one hub action (the destructive ones confirm)
     m:task)
         e=$(epic_list --json | jq -r '.[] | "\(.id)\t\(.label)"' | fzf --layout=reverse --height 60% --delimiter=$'\t' --with-nth=2 --prompt "move $id to › " | cut -f1) || return 0
         [[ -n $e ]] && cmd_move "$id" "$e" ;;
+    L:task)
+        read -r -p "ticket for $id (Azure number or owner/repo#n): " r || return 0
+        [[ -n $r ]] || return 0
+        cmd_relink "$id" "$r" --rename && hub_confirm "apply it?" && cmd_relink "$id" "$r" --rename --yes ;;
     S:epic) # epic_sync takes task ids: the epic's own tasks
         require_epic "$id"
         local ids=()
@@ -181,12 +185,12 @@ cmd_hub() { # the hub; --lines / --act / --preview / --help for scripts and test
     trap 'rm -rf "$HUB"' EXIT
     local act="$SELF hub --act" k binds=()
     local wait='; printf "\n\033[38;2;107;107;107menter to go back\033[0m "; read -r _'
-    for k in y s h p x e m S X A; do binds+=(--bind "$k:execute($act $k {1} {2}$wait)+reload($SELF hub --lines)"); done
+    for k in y s h p x e m L S X A; do binds+=(--bind "$k:execute($act $k {1} {2}$wait)+reload($SELF hub --lines)"); done
     for k in R C n N; do binds+=(--bind "$k:become($act $k {1} {2})"); done
     # (--with-shell: fzf runs its bindings with $SHELL, which may be nushell; they are bash)
     hub_lines | fzf --with-shell "$BASH -c" --ansi --delimiter=$'\t' --with-nth=3 --layout=reverse --no-sort --cycle \
         --prompt '  ' --pointer '▌' --gutter ' ' \
-        --header 'enter open · y approve · s stage · p park · x close · R role · n new task · / search · ? keys · q quit' \
+        --header 'enter open · y approve · s stage · p park · x close · R role · L link ticket · n new task · / search · ? keys · q quit' \
         --color 'bg+:#1d1d1d,hl:#29b8db,hl+:#29b8db,pointer:#29b8db,prompt:#29b8db,header:#6b6b6b,border:#333333' \
         --preview "$SELF hub --preview {1} {2}" --preview-window 'right,55%,border-left' \
         --bind "start:reload($SELF hub --lines --pr)" \
@@ -217,7 +221,7 @@ hub_pane() { # epic: the hub pane of the epic's control tab — the epic's tasks
     rpid=$!
     act="$SELF hub --act"
     local wait='; printf "\n\033[38;2;107;107;107menter to go back\033[0m "; read -r _'
-    for k in y s h p x e m S X A R C n N; do binds+=(--bind "$k:execute($act $k {1} {2}$wait)+reload($SELF hub --lines)"); done
+    for k in y s h p x e m L S X A R C n N; do binds+=(--bind "$k:execute($act $k {1} {2}$wait)+reload($SELF hub --lines)"); done
     while :; do
         rc=0
         hub_lines | fzf --with-shell "$BASH -c" --listen-unsafe="$sock" --ansi --delimiter=$'\t' --with-nth=3 --layout=reverse \

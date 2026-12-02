@@ -167,7 +167,7 @@ loose_epic() { # the epic of tasks with no epic upstream
 
 epic_tasks() { # epic id -> active task ids in it (current space)
     local md
-    for md in "$TASK_ROOT"/*/TASK.md; do
+    for md in "$TASK_ROOT"/*/TASK.md; do [[ -L ${md%/TASK.md} ]] && continue;
         [[ -f $md ]] || continue
         [[ $(fm_get "$md" epic) == "$1" ]] || continue
         case $(fm_get "$md" status) in active | ativa) basename "$(dirname "$md")" ;; esac
@@ -181,7 +181,7 @@ refresh_epic_block() { # epic id: rewrites the "Tasks" block of EPIC.md from the
     md="$(epic_dir "$e")/EPIC.md"
     [[ -f $md ]] || return 0
     list=$(mktemp)
-    for t in "$TASK_ROOT"/*/TASK.md; do
+    for t in "$TASK_ROOT"/*/TASK.md; do [[ -L ${t%/TASK.md} ]] && continue;
         [[ -f $t ]] || continue
         [[ $(fm_get "$t" epic) == "$e" ]] || continue
         id=$(basename "$(dirname "$t")")
@@ -298,7 +298,7 @@ gh_sync_epic() { # epic id: copies the sub-issues' state into the tasks (upstrea
         gh_personal api "repos/$repo/issues/$n/sub_issues" --paginate \
             --jq '.[] | [(.repository_url | split("/") | .[-2:] | join("/")) + "#" + (.number | tostring), .state,
                 ([.labels[]?.name] | join(","))] | @tsv' 2>/dev/null)
-    for t in "$TASK_ROOT"/*/TASK.md; do
+    for t in "$TASK_ROOT"/*/TASK.md; do [[ -L ${t%/TASK.md} ]] && continue;
         [[ -f $t && $(fm_get "$t" epic) == "$e" ]] || continue
         ticket=$(fm_get "$t" ticket)
         if [[ -n ${states[$ticket]:-} ]]; then
@@ -549,7 +549,7 @@ epic_sync() { # [--all | task-id...]: links tasks to their epics and refreshes t
     if [[ ${1:-} == --all || $# -eq 0 ]]; then
         for s in $(all_spaces); do
             use_space "$s"
-            for md in "$TASK_ROOT"/*/TASK.md; do [[ -f $md ]] && ids+=("$s:$(basename "$(dirname "$md")")"); done
+            for md in "$TASK_ROOT"/*/TASK.md; do [[ -L ${md%/TASK.md} ]] && continue; [[ -f $md ]] && ids+=("$s:$(basename "$(dirname "$md")")"); done
         done
     else
         for id in "$@"; do ids+=("$(space_of_id "$id"):$id"); done
@@ -769,7 +769,7 @@ cmd_status() { # [epic] [--pr] [--json] [--all]  (--all: done and parked tasks t
     for s in $(all_spaces); do
         [[ -n $want && $s != "$TASK_SPACE" ]] && continue
         use_space "$s"
-        for md in "$TASK_ROOT"/*/TASK.md; do
+        for md in "$TASK_ROOT"/*/TASK.md; do [[ -L ${md%/TASK.md} ]] && continue;
             [[ -f $md ]] || continue
             st=$(fm_get "$md" status)
             case $st in active | ativa) st=active ;; done) ((all)) || continue ;; *) continue ;; esac
@@ -875,7 +875,7 @@ epic_close() { # <epic> [--close-issue] [--yes]: every task closed, done or park
     require_epic "$want"
     e=$EPIC
     d=$(epic_dir "$e")
-    for md in "$TASK_ROOT"/*/TASK.md; do
+    for md in "$TASK_ROOT"/*/TASK.md; do [[ -L ${md%/TASK.md} ]] && continue;
         [[ -f $md && $(fm_get "$md" epic) == "$e" ]] || continue
         st=$(fm_get "$md" status)
         [[ $st =~ ^(closed|encerrada|done)$ || -n $(fm_get "$md" parked) ]] && continue

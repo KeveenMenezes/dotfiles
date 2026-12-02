@@ -21,6 +21,9 @@
 #   task epic new [--github owner/repo "title" | --local "title" | --azure <id>]   (no arguments: a wizard)
 #   task epic close <epic> [--close-issue] [--yes]   archives an epic whose tasks are closed or parked
 #   task move <task> <epic> [--relink] [--yes]       moves a task to another epic (upstream only with --relink)
+#   task relink <id> <ticket> [--rename] [--slug S] [--yes]   links a task to an Azure work item / GitHub issue;
+#                                            --rename: the standard <ticket>-<slug> folder (worktrees, transcripts,
+#                                            label; branches unchanged); dry run without --yes
 #   task epic relayout <epic> [--apply]      moves an epic to the current layout (dry run by default)
 #   task new <ticket|-> <slug> [--repo R…] [--epic E] [--personal] [--base B] [--variant V] [--title T] [--no-open]
 #   task add-repo <id> <repo> [--base B] [--variant V] [--branch EXISTING]
@@ -88,6 +91,8 @@ source "$DOT/task/board.sh"
 source "$DOT/task/cycle.sh"
 # shellcheck source=../task/hub.sh
 source "$DOT/task/hub.sh"
+# shellcheck source=../task/relink.sh
+source "$DOT/task/relink.sh"
 use_space "$(space_of_path "$PWD")"
 
 # ── TASK.md ──────────────────────────────────────────────────────────────────
@@ -205,7 +210,7 @@ cmd_list() {
     wss=$(hj workspace list || echo '{}')
     for sp in $(all_spaces); do
         use_space "$sp"
-        for md in "$TASK_ROOT"/*/TASK.md; do
+        for md in "$TASK_ROOT"/*/TASK.md; do [[ -L ${md%/TASK.md} ]] && continue;
             [[ -f $md ]] || continue
             d=$(dirname "$md")
             id=$(basename "$d")
@@ -511,7 +516,7 @@ cmd_path() { require_task "${1:?usage: task path <id>}"; task_dir "$1"; }
 # ── PR / issue → task ────────────────────────────────────────────────────────
 find_task_by_branch() { # branch -> id of the task that already has a worktree on that branch
     local md d e
-    for md in "$TASK_ROOT"/*/TASK.md; do
+    for md in "$TASK_ROOT"/*/TASK.md; do [[ -L ${md%/TASK.md} ]] && continue;
         [[ -f $md ]] || continue
         d=$(dirname "$md")
         for e in "$d"/*; do
@@ -685,6 +690,17 @@ cmd_capture() { # [text…] — without text, prompts (herdr popup: prefix+ctrl+
     info "noted in ${file/#$HOME/\~}"
 }
 
+# an old task name left by `task relink --rename` (a symlink to the new folder) means the new task
+args=()
+for a in "$@"; do
+    if [[ $a =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+        for r in "$WORK_ROOT" "${TASK_PERSONAL_ROOT:-}"; do
+            [[ -n $r && -L $r/$a && -f $r/$a/TASK.md ]] && { a=$(basename "$(readlink "$r/$a")"); break; }
+        done
+    fi
+    args+=("$a")
+done
+set -- "${args[@]}"
 case ${1:-help} in
 list | ls) shift; cmd_list "$@" ;;
 open) shift; cmd_open "$@" ;;
@@ -705,6 +721,7 @@ review-finding) shift; cmd_review_finding "$@" ;;
 preflight) shift; cmd_preflight "$@" ;;
 pr-body) shift; cmd_pr_body "$@" ;;
 move) shift; cmd_move "$@" ;;
+relink) shift; cmd_relink "$@" ;;
 map) shift; cmd_map "$@" ;;
 bg) shift; cmd_bg "$@" ;;
 desk) shift; cmd_desk "$@" ;;

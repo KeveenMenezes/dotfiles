@@ -96,7 +96,7 @@ item() { jq -n --arg t "$1" --arg ti "$2" --arg p "$3" '{fields: {"System.WorkIt
   relations: (if $p == "" then [] else [{rel: "System.LinkTypes.Hierarchy-Reverse", url: ("https://x/_apis/wit/workItems/" + $p)}] end)}'; }
 case $id in
 100) item Task "[DEV] Alpha work" 90 ;; 101) item Task "[DEV] Old work" 90 | jq '.fields["System.State"] = "Closed"' ;; 90) item "User Story" "[RC9] S-01: Alpha" 80 ;;
-80) item Feature "[RC9] Feature" 70 ;; 70) item Epic "[RC9] Test epic" "" ;; 60) item Epic "[RC8] Other epic" "" ;; *) exit 1 ;;
+80) item Feature "[RC9] Feature" 70 ;; 70) item Epic "[RC9] Test epic" "" ;; 60) item Epic "[RC8] Other epic" "" ;; 110) item Task "[DEV] Relinked work" 90 ;; *) exit 1 ;;
 esac
 EOF
 # GitHub: records every call; issue numbers 5, 6…
@@ -870,6 +870,36 @@ for _ in $(seq 30); do grep -q 'hubnew' <<<"$(tk pane read "$HP" --source visibl
 check "the hub pane refreshes by itself (a new task appears)" grep -q 'hubnew' <<<"$(tk pane read "$HP" --source visible 2>/dev/null)"
 tk pane send-keys "$hp" q >/dev/null 2>&1
 kill "$hclient" 2>/dev/null; pkill -f "script -q /dev/null bash -c stty cols 200 rows 50" 2>/dev/null || true
+echo "relink: an existing task linked to a ticket, the standard name"
+"$TASK" new - rlk --repo repo-a --epic 70-test-epic --no-open >/dev/null 2>&1
+"$TASK" add-repo rlk repo-a --variant two >/dev/null 2>&1
+RK="$W/rlk"
+mapfile -t rwt < <(for d in "$RK"/*/; do [[ -e $d/.git ]] && basename "$d"; done)
+eq "a task with two worktrees" "${#rwt[@]}" "2"
+rb="$(git -C "$RK/${rwt[0]}" branch --show-current) $(git -C "$RK/${rwt[1]}" branch --show-current)"
+CL1="$T/cl1" CL2="$T/cl2"
+renc() { printf '%s' "$1" | sed 's#[/.]#-#g'; }
+mkdir -p "$CL1/projects/$(renc "$RK")" "$CL2/projects/$(renc "$RK")-$(renc "${rwt[0]}")"
+echo '{}' >"$CL1/projects/$(renc "$RK")/s1.jsonl"; echo '{}' >"$CL2/projects/$(renc "$RK")-$(renc "${rwt[0]}")/s2.jsonl"
+rl() { TASK_CLAUDE_DIRS="$CL1 $CL2" "$TASK" relink "$@"; }
+"$TASK" open rlk --no-agent --no-focus >/dev/null 2>&1
+tk pane report-agent "$(tabpane rlk implementer)" --source e2e --agent claude --state working >/dev/null 2>&1
+check "relink refuses while an agent works, changing nothing" bash -c "! TASK_CLAUDE_DIRS='$CL1 $CL2' '$TASK' relink rlk 110 --rename --yes >/dev/null 2>&1 && test -d '$RK' -a ! -L '$RK' && [[ \$(awk -F': ' '/^ticket:/{print \$2}' '$RK/TASK.md') != 110 ]]"
+tk pane report-agent "$(tabpane rlk implementer)" --source e2e --agent claude --state idle >/dev/null 2>&1
+rdry=$(rl rlk 110 --rename 2>&1)
+check "dry run: every step listed, nothing changed" bash -c "grep -q 'git worktree move' <<<\"\$1\" && grep -q 'transcripts:' <<<\"\$1\" && grep -q 'branches\|unchanged' <<<\"\$1\" && test ! -e '$W/110-rlk'" _ "$rdry"
+rl rlk 110 --rename --yes >/dev/null 2>&1
+NK="$W/110-rlk"
+check "the folder is renamed to <ticket>-<slug>" test -f "$NK/TASK.md"
+check "the old name is a symlink to it" bash -c "test -L '$RK' && [[ \$(readlink '$RK') == 110-rlk ]]"
+eq "git knows both moved worktrees" "$(git -C "$T/work/projects/repo-a" worktree list | grep -c '/110-rlk/')" "2"
+eq "branches unchanged" "$(git -C "$NK/${rwt[0]}" branch --show-current) $(git -C "$NK/${rwt[1]}" branch --show-current)" "$rb"
+eq "front matter: ticket and title from Azure" "$(fm "$NK/TASK.md" ticket) $(fm "$NK/TASK.md" title)" "110 [DEV] Relinked work"
+check "transcripts of both accounts moved (the old names link to them)" bash -c "test -f '$CL1/projects/$(renc "$NK")/s1.jsonl' -a -L '$CL1/projects/$(renc "$RK")' -a -f '$CL2/projects/$(renc "$NK")-$(renc "${rwt[0]}")/s2.jsonl'"
+"$TASK" open rlk --no-agent --no-focus >/dev/null 2>&1
+check "task open <old name> opens the renamed task" test -n "$(tabid "110 · rlk")"
+eq "listed once, under the new name" "$("$TASK" status --all --json 2>/dev/null | jq -r '[.[] | select(.id | test("rlk"))] | map(.id) | join(",")')" "110-rlk"
+check "EPIC.md lists the new name" grep -q '110-rlk' "$T/work/tasks/_epics/70-test-epic/EPIC.md"
 echo "S2: the short help"
 check "task help: the everyday commands only" bash -c "o=\$('$TASK' help); grep -q 'task approve' <<<\"\$o\" && ! grep -q 'migrate-stage' <<<\"\$o\""
 check "task help --all: everything" grep -q 'migrate-stage' <<<"$("$TASK" help --all)"

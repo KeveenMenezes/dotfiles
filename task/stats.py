@@ -45,6 +45,8 @@ def index_roles(roots):
     for root in roots:
         for md in glob.glob(os.path.join(root, "*", "TASK.md")):
             d = os.path.dirname(md)
+            if os.path.islink(d):  # an old name left by task relink --rename
+                continue
             tid = os.path.basename(d)
             by_dir[d] = ("task", tid)
             for k, v in front_matter(md).items():
@@ -175,6 +177,8 @@ def main():
     cyc_tasks, per_stage, rounds, per_task = 0, {}, [], []
     for root in roots:
         for sf in glob.glob(os.path.join(root, "*", ".task", "state.json")):
+            if os.path.islink(os.path.dirname(os.path.dirname(sf))):
+                continue
             try:
                 st = json.load(open(sf, encoding="utf-8"))
             except (OSError, ValueError):
