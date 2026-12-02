@@ -86,7 +86,9 @@ if [ -L "$HOME/.local/bin/tema" ] && [[ "$(readlink "$HOME/.local/bin/tema")" ==
     echo -e "${YELLOW}🔗 Removing old symlink: $HOME/.local/bin/tema${NC}"
     rm "$HOME/.local/bin/tema"
 fi
-remove_symlink "$HOME/.local/bin/lazysql-kc" "lazysql-kc command"
+for cmd in lazysql-kc wsql wsql-write resterm-pick; do
+    remove_symlink "$HOME/.local/bin/$cmd" "$cmd command"
+done
 remove_symlink "$HOME/.local/bin/task" "task command"
 remove_symlink "$HOME/.local/bin/pr-view" "pr-view command"
 remove_symlink "$HOME/.local/bin/keymap-view" "keymap-view command"

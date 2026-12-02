@@ -164,7 +164,11 @@ create_symlink "$DOTFILES_DIR/colima/default.yaml" "$HOME/.colima/_templates/def
 
 # lazysql: the real config stays outside the repo (lazysql writes connections into it); passwords in the Keychain via lazysql-kc
 echo -e "\n${GREEN}🗄️  Setting up lazysql...${NC}"
-create_symlink "$DOTFILES_DIR/bin/lazysql-kc" "$HOME/.local/bin/lazysql-kc"
+# database and API helpers: lazysql-kc (lazysql with Keychain secrets), wsql / wsql-write (the DEV SQL Server for
+# agents: reads, and writes that ask the user), resterm-pick (which resterm collection); each only when present
+for cmd in lazysql-kc wsql wsql-write resterm-pick; do
+    [ -e "$DOTFILES_DIR/bin/$cmd" ] && create_symlink "$DOTFILES_DIR/bin/$cmd" "$HOME/.local/bin/$cmd"
+done
 LAZYSQL_CFG="$HOME/Library/Application Support/lazysql/config.toml"
 if [ ! -e "$LAZYSQL_CFG" ]; then
     mkdir -p "$(dirname "$LAZYSQL_CFG")"
