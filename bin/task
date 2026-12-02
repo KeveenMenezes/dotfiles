@@ -9,6 +9,7 @@
 #   task list [--all] [--json]               tasks (active ones by default), with their epic
 #   task open <id> [--no-agent] [--no-focus] brings the task up (tab or workspace) + the implementer; unparks it
 #   task agent <id> [implementer|tester|reviewer] [--focus]   starts or finds a role agent, prints its name
+#                                            (reviewer / tester: always their own tab, review / test)
 #   task agent <epic> controller             the epic's controller
 #   task park <id> [--force] [--reason T]    closes its tab/workspace, keeps worktrees, TASK.md and sessions
 #   task autopark [epic…] [--dry-run]        parks open tasks done upstream or idle >= 8h (with a Next step)
@@ -35,7 +36,8 @@
 #   task pr <id|.> sync|comments [--send]|drafts [--post --yes]   PR rounds: comments as input, drafts posted by the user
 #   task pr-body <id|.> [--post]             PR description: summary + change map (Mermaid); posts only when confirmed
 #   task hooks [--apply]                     writes the current hooks (SessionStart, Stop) into task folders
-#   task panels <id|.>                       adds the cycle + map panels to a live task (idle implementer only)
+#   task panels <id|.> [--rearrange]         adds the cycle + map panels to a live task (idle implementer only);
+#                                            --rearrange moves an older tab's map under the cycle panel
 #   task map <id|.> add-node ID KIND LABEL [--summary S] [--link L] | add-edge FROM TO | set NODE STATUS
 #                   | render [--watch] | order | mermaid | show   change map (.task/map.json): FROM depends on TO
 #   task status [epic] [--pr] [--json]      the board: per epic, active tasks with upstream state, live roles,

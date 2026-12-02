@@ -194,7 +194,10 @@ eq "asking again reuses the agent" "$(tk pane list --workspace "$WS" | jq --arg 
 eq "tester" "$("$TASK" agent 100-alpha tester 2>/dev/null)" "t100-test"
 test_sid=$(fm "$A/TASK.md" session_tester)
 check "tester runs with its model and effort" bash -c "ps -axo command | grep -v grep | grep -- '--session-id $test_sid' | grep -q -- '--effort low'"
-eq "tester shares the task tab" "$(tk pane list --workspace "$WS" | jq --arg t "$TAB" '[.result.panes[] | select(.tab_id == $t)] | length')" 2
+TTAB=$(tk tab list --workspace "$WS" | jq -r '.result.tabs[] | select(.label == "100 · alpha · test") | .tab_id')
+check "the tester has its own tab (100 · alpha · test), not a split" test -n "$TTAB"
+eq "holding only the tester's pane" "$(tk pane list --workspace "$WS" | jq -r --arg t "$TTAB" '[.result.panes[] | select(.tab_id == $t) | .label] | join(",")')" "tester"
+eq "the task tab keeps only the implementer" "$(tk pane list --workspace "$WS" | jq --arg t "$TAB" '[.result.panes[] | select(.tab_id == $t)] | length')" 1
 
 echo "resume: same session after the pane is gone"
 tk agent wait t100-impl --until idle --timeout 30000 >/dev/null 2>&1
@@ -242,7 +245,8 @@ check "herdr sees a new session after /clear" test -n "$new_sid" -a "$new_sid" !
 "$TASK" agent 100-alpha >/dev/null 2>&1
 eq "TASK.md adopts it" "$(fm "$A/TASK.md" session_implementer)" "$new_sid"
 eq "and keeps the earlier one" "$(fm "$A/TASK.md" previous_implementer)" "$impl_sid"
-eq "no extra pane for it" "$(tk pane list --workspace "$WS" | jq --arg t "$TAB" '[.result.panes[] | select(.tab_id == $t)] | length')" 2
+TAB=$(tk tab list --workspace "$WS" | jq -r '.result.tabs[] | select(.label == "100 · alpha") | .tab_id') # (the tab came back with the implementer)
+eq "no extra pane for it" "$(tk pane list --workspace "$WS" | jq --arg t "$TAB" '[.result.panes[] | select(.tab_id == $t)] | length')" 1
 [[ ${E2E_STOP:-} == resume ]] && exit 0
 echo "personal space: GitHub epic + sub-issue"
 cd "$T/personal/projects" || exit 1
@@ -323,7 +327,8 @@ printf 'building\n' >"$T/bg.log"
 impl_pane=$(tk agent get t100-impl | jq -r .result.agent.pane_id)
 out=$(cd "$A/repo-a" && PATH="$T/shim:$PATH" HERDR_PANE_ID="$impl_pane" bash "$DOT/claude/skills/background-panes/bg-pool.sh" add "$T/bgstate" 'e2e build' "$T/bg.log" 2>&1)
 eq "background-panes inside a task: the pane opens in its bg tab" "$(tk pane get "${out#pane }" 2>/dev/null | jq -r .result.pane.tab_id)" "$BGTAB"
-eq "and not next to the agent" "$(tk pane list --workspace "$WS" | jq --arg t "$TAB" '[.result.panes[] | select(.tab_id == $t)] | length')" 2
+TAB=$(tk tab list --workspace "$WS" | jq -r '.result.tabs[] | select(.label == "100 · alpha") | .tab_id')
+eq "and not next to the agent" "$(tk pane list --workspace "$WS" | jq --arg t "$TAB" '[.result.panes[] | select(.tab_id == $t)] | length')" 1
 (cd "$A/repo-a" && PATH="$T/shim:$PATH" HERDR_PANE_ID="$impl_pane" bash "$DOT/claude/skills/background-panes/bg-pool.sh" close "$T/bgstate" >/dev/null 2>&1)
 
 echo "WIP limit"
@@ -589,6 +594,33 @@ echo "task panels: a live task gets them without closing anything"
 "$TASK" panels w2 >/dev/null 2>&1
 eq "task panels: implementer + cycle + map in the same tab" "$(tk pane list --workspace "$WS" | jq -r --arg t "$(tabid w2)" '[.result.panes[] | select(.tab_id == $t) | .label] | sort | join(",")')" "cycle,implementer,map"
 check "a second call adds nothing" grep -q 'already has its panels' <<<"$("$TASK" panels w2 2>&1)"
+# the layout: the implementer at full height on the left, the cycle panel over the map on the right (rows only:
+# herdr reports a pane's height, so "stacked" = implementer ≈ cycle + map, and both shorter than the implementer)
+prows() { tk pane get "$1" 2>/dev/null | jq -r '.result.pane.scroll.viewport_rows // 0'; }
+stacked() {
+    local i c m
+    i=$(prows "$(tabpane "$1" implementer)") c=$(prows "$(tabpane "$1" cycle)") m=$(prows "$(tabpane "$1" map)")
+    ((c > 0 && m > 0 && c < i && m < i && i - c - m <= 2 && i - c - m >= -2)) && ((c <= m))
+}
+# (herdr sizes a pane's terminal only while a client shows it: focus w2's tab and attach one)
+tk tab focus "$(tabid w2)" >/dev/null 2>&1
+(sleep 40) | env -u HERDR_ENV -u HERDR_SOCKET_PATH -u HERDR_PANE_ID script -q /dev/null bash -c "stty cols 180 rows 45; exec $H --session $SESSION" >/dev/null 2>&1 &
+lclient=$!
+sleep 4
+geo() { printf 'implementer %s, cycle %s, map %s rows' "$(prows "$(tabpane w2 implementer)")" "$(prows "$(tabpane w2 cycle)")" "$(prows "$(tabpane w2 map)")"; }
+if stacked w2; then ok "the map under the cycle panel, the implementer at full height ($(geo))"; else bad "the map under the cycle panel, the implementer at full height" "$(geo)"; fi
+# an older tab (the map full width under the implementer) is rearranged without touching the implementer or the cycle panel
+cp0=$(tabpane w2 cycle) ip0=$(tabpane w2 implementer)
+tk pane close "$(tabpane w2 map)" >/dev/null 2>&1
+op=$(tk pane split --pane "$ip0" --direction down --no-focus 2>/dev/null | jq -r '.result.pane.pane_id')
+tk pane rename "$op" map >/dev/null 2>&1
+if stacked w2; then bad "(an old-layout tab is not stacked)"; else ok "(an old-layout tab is not stacked)"; fi
+sleep 2
+"$TASK" panels w2 --rearrange >/dev/null 2>&1
+sleep 3
+if stacked w2; then ok "panels --rearrange: the map under the cycle panel ($(geo))"; else bad "panels --rearrange: the map under the cycle panel" "$(geo)"; fi
+check "and the cycle panel and the implementer are the same panes" test "$(tabpane w2 cycle)" == "$cp0" -a "$(tabpane w2 implementer)" == "$ip0"
+kill "$lclient" 2>/dev/null; pkill -f "script -q /dev/null bash -c stty cols 180 rows 45" 2>/dev/null || true
 tk pane report-agent "$(tabpane w5 implementer)" --source e2e --agent claude --state working >/dev/null 2>&1
 check "task panels refuses a working implementer" bash -c "! '$TASK' panels w5 2>/dev/null"
 check "and touches nothing there" test -z "$(tabpane w5 cycle)"
@@ -627,6 +659,11 @@ rev1=$(fm "$RL" session_reviewer)
 for _ in $(seq 30); do grep -qs 'Stage review' $(find "$HOME"/.claude*/projects -name "$rev1.jsonl" 2>/dev/null) && break; sleep 1; done
 check "the reviewer's briefing names its stage" bash -c "grep -qs 'Stage review' \$(find \"\$HOME\"/.claude*/projects -name '$rev1.jsonl' 2>/dev/null)"
 check "the implementer's pane stays (it anchors the tab)" test -n "$(tabpane rol implementer)"
+rtab=$(tabid "rol · review")
+check "the reviewer has its own tab (rol · review), not a split" test -n "$rtab"
+eq "holding only the reviewer's pane" "$(tk pane list --workspace "$WS" | jq -r --arg t "$rtab" '[.result.panes[] | select(.tab_id == $t) | .label] | join(",")')" "reviewer"
+check "the task tab has no reviewer pane" test -z "$(tabpane rol reviewer)"
+check "a user-confirmed stage brings the reviewer's tab to the front" bash -c "tk() { '$H' --session '$SESSION' \"\$@\"; }; tk tab get '$rtab' | jq -e '.result.tab.focused' >/dev/null"
 tk agent wait trol-rev --until idle --timeout 120000 >/dev/null 2>&1
 TASK_CYCLE_ROLES=1 "$TASK" stage rol test >/dev/null 2>&1
 check "stage test: the tester is born" grep -q 'cycle: test → tester (trol-test) briefed' "$RL"
@@ -634,6 +671,18 @@ check "and the idle reviewer is parked (pane closed, session kept)" bash -c "gre
 tk agent wait trol-test --until idle --timeout 120000 >/dev/null 2>&1
 TASK_CYCLE_ROLES=1 "$TASK" stage rol review --yes >/dev/null 2>&1
 check "a new review gets a fresh reviewer (old session kept as previous)" bash -c "[[ '$rev1' != \"\$(awk -F': ' '/^session_reviewer:/{print \$2}' '$RL')\" ]] && grep -q '^previous_reviewer: $rev1' '$RL'"
+check "the tester's tab (rol · test) closed with the tester parked" test -z "$(tabid "rol · test")"
+# a second round while the review tab is still there: the same tab, a fresh session inside it, still one pane
+tk agent wait trol-rev --until idle --timeout 120000 >/dev/null 2>&1
+rtab2=$(tabid "rol · review") rev2=$(fm "$RL" session_reviewer)
+TASK_CYCLE_ROLES=1 "$TASK" stage rol dev --yes >/dev/null 2>&1
+"$TASK" agent rol reviewer >/dev/null 2>&1 # the review tab back (its last session), as `task agent` does
+rtab3=$(tabid "rol · review")
+tk agent wait trol-rev --until idle --timeout 120000 >/dev/null 2>&1
+TASK_CYCLE_ROLES=1 "$TASK" stage rol review >/dev/null 2>&1
+eq "round 2: the review tab is reused" "$(tabid "rol · review")" "$rtab3"
+check "with a fresh reviewer session inside it" bash -c "[[ \"\$(awk -F': ' '/^session_reviewer:/{print \$2}' '$RL')\" != '$rev2' ]]"
+eq "and still only the reviewer's pane" "$(tk pane list --workspace "$WS" | jq -r --arg t "$rtab3" '[.result.panes[] | select(.tab_id == $t) | .label] | join(",")')" "reviewer"
 # panel keys: y confirms the proposed stage; ? shows the keys (the panel runs with TASK_CYCLE_ROLES=0 from the server)
 for a in trol-impl trol-rev trol-test; do tk agent wait "$a" --until idle --timeout 60000 >/dev/null 2>&1; done
 po=$("$TASK" panels rol 2>&1)

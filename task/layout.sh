@@ -103,7 +103,7 @@ task_places() { # id -> "workspace <ws>" / "tab <tab>" lines: everything on scre
     [[ -n $e ]] || return 0
     ws=$(ws_find "$(epic_label "$e")")
     [[ -n $ws ]] || return 0
-    for t in "$label" "$label · bg"; do
+    for t in "$label" "$label · bg" "$label · review" "$label · test"; do
         t=$(tab_find "$ws" "$t")
         [[ -n $t ]] && echo "tab $t"
     done
@@ -214,18 +214,20 @@ task_up() { # id -> "ws tab": the task's main tab, created when missing (unparks
     echo "$ws $tab"
 }
 
-task_role_tab() { # id role -> "ws tab" where the role lives (the reviewer gets the review tab of a task workspace)
-    local id=$1 role=$2 ws tab rt pane
+task_role_tab() { # id role -> "ws tab" where the role lives: the implementer in the task's tab; the reviewer and the
+    # tester ALWAYS in their own stage tab ("review" / "test" in a task workspace, "<task> · review|test" in the tab
+    # layout), holding only that agent's pane — never a split in the control tab or the bg tab. An existing stage tab
+    # is reused.
+    local id=$1 role=$2 ws tab rt pane name
     read -r ws tab < <(task_up "$id") || true
-    if [[ $role == reviewer ]] && is_task_ws "$ws" "$id"; then
-        rt=$(tab_find "$ws" review)
-        if [[ -z $rt ]]; then
-            read -r rt pane < <(tab_create "$ws" "$(task_dir "$id")" review) || true
-            pane_label "$pane" reviewer
-        fi
-        tab=$rt
+    case $role in reviewer) name=review ;; tester) name=test ;; *) echo "$ws $tab"; return 0 ;; esac
+    is_task_ws "$ws" "$id" || name="$(task_label "$id") · $name"
+    rt=$(tab_find "$ws" "$name")
+    if [[ -z $rt ]]; then
+        read -r rt pane < <(tab_create "$ws" "$(task_dir "$id")" "$name") || true
+        [[ -n $pane && $pane != null ]] && pane_label "$pane" "$role"
     fi
-    echo "$ws $tab"
+    echo "$ws $rt"
 }
 
 task_bg() { # id -> root pane of the task's bg tab (created when missing; only while the task is open)

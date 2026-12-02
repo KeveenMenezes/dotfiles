@@ -177,19 +177,40 @@ cycle_roles() { # id prev next: the role of the new stage gets its briefing (bor
     md="$(task_dir "$id")/TASK.md"
     if [[ -n $pr && $pr != "$nr" && $pr != implementer ]]; then cycle_park_role "$id" "$pr"; fi
     [[ -n $nr ]] || return 0
-    if [[ $nr == reviewer && $prev != review ]]; then # a fresh reviewer for each review
+    if [[ $nr == reviewer && $prev != review ]]; then # a fresh reviewer for each review, in the same review tab
         old=$(fm_get "$md" session_reviewer)
         if [[ -n $old ]]; then
-            cycle_park_role "$id" reviewer
+            cycle_fresh_reviewer "$id" "$old" || return 0
             prevs=$(fm_get "$md" previous_reviewer)
             fm_set "$md" previous_reviewer "$old${prevs:+,$prevs}"
             fm_del "$md" session_reviewer
         fi
     fi
-    name=$( ("$SELF" agent "$id" "$nr") 2>/dev/null | tail -1) || true
+    # the reviewer's / tester's tab comes to the front when the user made the change
+    local fo=""
+    [[ ${TASK_STAGE_BY:-user} == user && ($nr == reviewer || $nr == tester) ]] && fo=--focus
+    name=$( ("$SELF" agent "$id" "$nr" $fo) 2>/dev/null | tail -1) || true
     [[ -n $name ]] || { warn "could not start the $nr of $id"; return 0; }
     hj agent prompt "$name" "$(cycle_briefing "$id" "$s")" >/dev/null 2>&1 || warn "could not brief $name"
     task_log "$id" "cycle: $s → $nr ($name) briefed"
+}
+
+cycle_fresh_reviewer() { # id old-session: the old reviewer's pane makes way for a fresh one in the same review tab (a
+    # new pane is opened there, then the old one closes); a working or blocked reviewer is left alone (returns 1)
+    local id=$1 old=$2 ws rt opane _ st np
+    read -r opane _ < <(agent_of_session "$old") || true
+    [[ -n $opane ]] || return 0
+    st=$(hj pane get "$opane" | jq -r '.result.pane.agent_status // ""')
+    if [[ $st == working || $st == blocked ]]; then warn "the reviewer of $id is $st: the fresh review waits"; return 1; fi
+    read -r ws rt < <(task_role_tab "$id" reviewer) || true
+    if [[ $(hj pane get "$opane" | jq -r '.result.pane.tab_id // ""') == "$rt" ]]; then
+        np=$(pane_split "$opane" down "$(task_dir "$id")")
+        hj pane close "$opane" >/dev/null 2>&1 || true
+        [[ -n $np && $np != null ]] && pane_label "$np" reviewer
+    else
+        hj pane close "$opane" >/dev/null 2>&1 || true # an older split elsewhere: the review tab takes over
+    fi
+    return 0
 }
 
 cycle_park_role() { # id role: closes the role's pane when its agent is idle (the session stays, resumable)
@@ -582,29 +603,49 @@ cmd_hooks() { # [--apply]: writes the current hooks (SessionStart, Stop) into ev
     else info "dry run: $n task folders to update (task hooks --apply)"; fi
 }
 
-cycle_panels_up() { # id implementer-pane [force]: implementer top-left, cycle panel top-right, the map full width at the
-    # bottom (spec §4: the chart needs the width) — with TASK_CYCLE=1, or forced by `task panels`
+# The task's control tab: the implementer on the left at full height; on the right the cycle panel on top (about as
+# tall as it needs) and the map panel under it (the rest). herdr's --ratio is the share the original pane keeps.
+CYCLE_SPLIT_RIGHT=0.45 # the implementer keeps 45% of the width: the map's chart needs ~86 columns
+CYCLE_SPLIT_DOWN=0.38  # the cycle panel keeps 38% of the right column, the map gets the rest
+
+cycle_panels_up() { # id implementer-pane [force]: the cycle and map panels in the right column — with TASK_CYCLE=1,
+    # or forced by `task panels`
     [[ ${TASK_CYCLE:-0} == 1 || -n ${3:-} ]] || return 0
-    local id=$1 pane=$2 dir cp mp
+    local id=$1 pane=$2 dir cp
     dir=$(task_dir "$id")
-    mp=$(pane_split "$pane" down "$dir" 0.5) # herdr's ratio is the share the original pane keeps
-    [[ -n $mp && $mp != null ]] || { warn "could not open the map panel"; return 0; }
-    pane_label "$mp" map
-    hj pane run "$mp" "$(task_cmd map "$id" render --watch)" >/dev/null || warn "could not start the map panel"
-    cp=$(pane_split "$pane" right "$dir" 0.55)
+    cp=$(pane_split "$pane" right "$dir" "$CYCLE_SPLIT_RIGHT")
     [[ -n $cp && $cp != null ]] || { warn "could not open the cycle panel"; return 0; }
     pane_label "$cp" cycle
     hj pane run "$cp" "$(task_cmd cycle "$id" --watch)" >/dev/null || warn "could not start the cycle panel"
+    cycle_map_under "$id" "$cp"
     hj pane focus "$pane" >/dev/null 2>&1 || true
 }
 
-cmd_panels() { # <id|.>: adds the cycle and map panels beside a live task's implementer without closing anything
-    # (spec §9); only when the implementer is idle (never touches a working or blocked agent)
-    local id=${1:-} ws tab pane st p
+cycle_map_under() { # id cycle-pane: a map panel split from the bottom of the cycle panel
+    local id=$1 cp=$2 mp
+    mp=$(pane_split "$cp" down "$(task_dir "$id")" "$CYCLE_SPLIT_DOWN")
+    [[ -n $mp && $mp != null ]] || { warn "could not open the map panel"; return 0; }
+    pane_label "$mp" map
+    hj pane run "$mp" "$(task_cmd map "$id" render --watch)" >/dev/null || warn "could not start the map panel"
+}
+
+cmd_panels() { # <id|.> [--rearrange]: adds the cycle and map panels beside a live task's implementer without closing
+    # anything (spec §9; only when the implementer is idle: never touches a working or blocked agent).
+    # --rearrange: an older tab (map full width at the bottom) gets the map under the cycle panel: only the map pane
+    # is closed and opened again; the cycle pane keeps running and no agent pane is closed or recreated.
+    local id=${1:-} ws tab pane st p cp mp
     cycle_id "$id"
     id=$CYCLE_ID
     read -r ws tab < <(task_live "$id") || true
     [[ -n $tab ]] || die "$(task_label "$id") is not on screen (task open $id brings it up, with the panels)"
+    if [[ ${2:-} == --rearrange ]]; then
+        cp=$(tab_pane_labeled "$tab" cycle) mp=$(tab_pane_labeled "$tab" map)
+        [[ -n $cp ]] || die "$(task_label "$id") has no cycle panel (task panels $id adds both)"
+        [[ -z $mp ]] || hj pane close "$mp" >/dev/null 2>&1 || die "could not close the map panel $mp"
+        cycle_map_under "$id" "$cp"
+        info "$(task_label "$id"): the map is now under the cycle panel"
+        return 0
+    fi
     for p in cycle map; do
         [[ -n $(tab_pane_labeled "$tab" "$p") ]] && { info "$(task_label "$id") already has its panels"; return 0; }
     done

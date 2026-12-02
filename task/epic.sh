@@ -378,14 +378,7 @@ role_pane() { # tab role -> pane for the role (existing, labeled, or a new split
             hj pane swap --source-pane "$p" --target-pane "$(tab_root_pane "$tab")" >/dev/null || true
         fi
         ;;
-    tester)
-        base=$(tab_pane_labeled "$tab" implementer)
-        p=$(pane_split "${base:-$(tab_root_pane "$tab")}" right "$PANE_CWD" 0.45)
-        ;;
-    reviewer)
-        base=$(tab_pane_labeled "$tab" tester)
-        if [[ -n $base ]]; then p=$(pane_split "$base" down "$PANE_CWD"); else p=$(pane_split "$(tab_root_pane "$tab")" right "$PANE_CWD" 0.45); fi
-        ;;
+    tester | reviewer) p=$(tab_root_pane "$tab") ;; # their own stage tab (task_role_tab): its only pane, never a split
     docs) p=$(pane_split "$(tab_root_pane "$tab")" right "$PANE_CWD" 0.5) ;;
     infra)
         base=$(tab_pane_labeled "$tab" docs)
