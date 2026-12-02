@@ -138,14 +138,13 @@ board_running() { # pane -> 0 while a `task board` runs in it
         (.cmdline // ((.argv // []) | join(" ")))] | any(test("task.* board"))' >/dev/null
 }
 
-board_restart() { # epic: quits the board in the control tab (q: it restores the terminal) and starts the
-    # current code there; nothing else in the tab is touched; the new board's first auto-park waits a full period
-    local e=$1 ws tab p
+board_restart() { # epic: quits a board pane of the epic's workspace (q: it restores the terminal) and starts the
+    # current code there; nothing else is touched; the new board's first auto-park waits a full period
+    local e=$1 ws p
     ws=$(ws_find "$(epic_label "$e")")
     [[ -n $ws ]] || { info "$(epic_label "$e"): not open, nothing to restart"; return 0; }
-    tab=$(tab_find "$ws" control)
-    p=$([[ -n $tab ]] && tab_pane_labeled "$tab" board)
-    if [[ -z $p ]]; then info "$(epic_label "$e"): no board pane (task epic open adds one)"; return 0; fi
+    p=$(hj pane list --workspace "$ws" | jq -r '.result.panes[] | select(.label == "board") | .pane_id' | head -1)
+    if [[ -z $p ]]; then info "$(epic_label "$e"): no board pane (the hub pane replaced it)"; return 0; fi
     if board_running "$p"; then
         hj pane send-keys "$p" q >/dev/null
         for _ in $(seq 40); do board_running "$p" || break; sleep 0.25; done

@@ -525,7 +525,7 @@ epic_list() { # [--json]
     fi
 }
 
-epic_open() { # epic [--no-agent] [--no-focus] [--no-board]: the control tab only; task tabs come on demand
+epic_open() { # epic [--no-agent] [--no-focus] [--no-board]: the control tab (controller + hub pane); task tabs on demand
     local e ws name agent=1 focus=1 board=1 a
     require_epic "${1:?usage: task epic open <epic> [--no-agent] [--no-focus] [--no-board]}"
     e=$EPIC
@@ -539,7 +539,7 @@ epic_open() { # epic [--no-agent] [--no-focus] [--no-board]: the control tab onl
     if ((agent)); then
         name=$(role_up epic "$e" controller) && info "controller: $name"
     fi
-    : "$board" # (the board pane is gone: the board is a mode of the hub, ctrl+a T t then ctrl-g)
+    ((board)) && hub_pane_up "$e" # the hub pane next to the controller: the epic by Azure/GitHub column
     autopark_epic "$e" 0
 }
 

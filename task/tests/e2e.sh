@@ -133,6 +133,8 @@ chmod +x "$T"/bin/*
 
 export TASK_CONFIG="$T/config.sh" TASK_AZ="$T/bin/az" TASK_GH="$T/bin/gh" TASK_DIRENV=0
 export TASK_BRIEF_SUFFIX=" (e2e test: do not act on this briefing; reply only OK and run no command)"
+export TASK_STOP_HOOK=off # the e2e's real agents get no Stop reminder (they would act on it); checked directly below
+export TASK_HUB_REFRESH=3 # the hub pane reloads every 3 s here (30 by default)
 export TASK_CYCLE_ROLES=0 # stage changes do not start role agents, except in the "roles per stage" checks
 # the layout is explicit: tabs here (the installed herdr may already have workspace groups); the groups section
 # at the end runs auto against E2E_GROUPS_BIN. The PR cache of the board stays in the test folder.
@@ -177,7 +179,10 @@ check "workspace per epic" test -n "$WS"
 eq "epic open: only the control tab (task tabs come on demand)" \
     "$(tk tab list --workspace "$WS" | jq -r '[.result.tabs[].label] | join(",")')" "control"
 CTL_TAB=$(tk tab list --workspace "$WS" | jq -r '.result.tabs[] | select(.label == "control") | .tab_id')
-eq "control tab: the controller only (the board is a hub mode now)" "$(tk pane list --workspace "$WS" | jq -r --arg t "$CTL_TAB" '[.result.panes[] | select(.tab_id == $t) | .label] | sort | join(",")')" "controller"
+eq "control tab: the controller and the hub pane" "$(tk pane list --workspace "$WS" | jq -r --arg t "$CTL_TAB" '[.result.panes[] | select(.tab_id == $t) | .label] | sort | join(",")')" "controller,hub"
+HP=$(tk pane list --workspace "$WS" | jq -r --arg t "$CTL_TAB" '.result.panes[] | select(.tab_id == $t and .label == "hub") | .pane_id')
+for _ in $(seq 40); do grep -q '▸ planned' <<<"$(tk pane read "$HP" --source visible 2>/dev/null)" && break; sleep 0.5; done
+check "the hub pane: the epic by Azure/GitHub column" grep -q '▸ planned' <<<"$(tk pane read "$HP" --source visible 2>/dev/null)"
 ctl_sid=$(fm "$E/EPIC.md" session_controller)
 eq "controller runs its own session" "$(sid_of e70-ctl)" "$ctl_sid"
 eq "controller in the epic folder" "$(tk agent get e70-ctl | jq -r '.result.agent.cwd')" "$E"
@@ -308,7 +313,8 @@ old() { touch -t "$(date -v-"$2"H +%Y%m%d%H%M)" "$1"; } # file hours: backdates 
 next_step() { perl -0pi -e "s/## Next step\n\n/## Next step\n$2\n\n/" "$1"; }
 
 echo "a board pane (by hand: task board <epic> still runs in any terminal)"
-BP=$(tk pane split --pane "$(tk pane list --workspace "$WS" | jq -r --arg t "$CTL_TAB" '.result.panes[] | select(.tab_id == $t and .label == "controller") | .pane_id')" --direction right --no-focus 2>/dev/null | jq -r '.result.pane.pane_id')
+BP=$(tk tab create --workspace "$WS" --label board --cwd "$T" 2>/dev/null | jq -r '.result.root_pane.pane_id // .result.pane.pane_id // empty')
+[[ -n $BP ]] || BP=$(tk pane list --workspace "$WS" | jq -r --arg t "$(tabid board)" '.result.panes[] | select(.tab_id == $t) | .pane_id' | head -1)
 tk pane rename "$BP" board >/dev/null 2>&1
 tk pane run "$BP" "/usr/bin/env TASK_LAYOUT=tabs '$TASK' board 70-test-epic" >/dev/null 2>&1
 for _ in $(seq 40); do tk pane read "$BP" --source visible 2>/dev/null | grep -q 'WIP' && break; sleep 0.5; done
@@ -447,10 +453,11 @@ check "live board: cursor and main screen restored on quit" bash -c "tail -c 20 
 check "live board: restored on ctrl-c too" bash -c "tail -c 20 '$T/board-int.tty' | grep -q $'\x1b\[?25h\x1b\[?1049l'"
 # resize: the board in the control tab redraws at the new width
 # (herdr resizes a pane's terminal only while a client shows it: attach one, sized, to the control tab)
-tk workspace focus "$WS" >/dev/null 2>&1; tk tab focus "$CTL_TAB" >/dev/null 2>&1
+tk workspace focus "$WS" >/dev/null 2>&1; tk tab focus "$(tabid board)" >/dev/null 2>&1
 (sleep 30) | env -u HERDR_ENV -u HERDR_SOCKET_PATH -u HERDR_PANE_ID script -q /dev/null bash -c "stty cols 180 rows 45; exec $H --session $SESSION" >/dev/null 2>&1 &
 client=$!
 sepw() { tk pane read "$BP" --source visible 2>/dev/null | grep -o '─' | wc -l | tr -d ' '; }
+tk pane split --pane "$BP" --direction right --no-focus >/dev/null 2>&1 # (a neighbour: a pane alone in its tab cannot be resized)
 sleep 3
 w0=$(sepw)
 tk pane resize --pane "$BP" --direction left --amount 0.15 >/dev/null 2>&1
@@ -513,9 +520,10 @@ eq "after it, ready . check starts the check by itself (by: agent)" "$(jq -r '"\
 "$TASK" review-finding cyc add blocking a.go:3 "nil deref" >/dev/null 2>&1
 eq "review-finding add: recorded open, with file and line" "$("$TASK" review-finding cyc list --json 2>/dev/null | jq -r '.[0] | "\(.id) \(.severity) \(.status) \(.file) \(.line)"')" "f1 blocking open a.go 3"
 r=$("$TASK" ready cyc check --note "review done" --json 2>/dev/null)
-eq "an open blocking finding: back to build by itself, round 1, the plan to approve again" "$(jq -r '"\(.stage) \(.rounds) \(.plan_approved)"' <<<"$r")" "build 1 false"
+eq "an open blocking finding: back to build by itself, round 1, the plan still approved" "$(jq -r '"\(.stage) \(.rounds) \(.plan_approved)"' <<<"$r")" "build 1 true"
 check "stage changes go to the TASK.md Log" grep -q 'stage: check → build' "$C/TASK.md"
-"$TASK" approve cyc >/dev/null 2>&1; "$TASK" review-finding cyc set f1 fixed >/dev/null 2>&1; "$TASK" ready cyc check >/dev/null 2>&1
+"$TASK" review-finding cyc set f1 fixed >/dev/null 2>&1
+eq "the fixed round: ready . check starts the check by itself (no new approval)" "$("$TASK" ready cyc check --json 2>/dev/null | jq -r '"\(.stage) \(.check_phase)"')" "check review"
 TASK_PREFLIGHT_FAIL="VPN off (FortiClient)" "$TASK" ready cyc check --note "review done" >/dev/null 2>&1
 eq "no blocking finding: the tester's turn, after the preflight (blocked: env)" "$("$TASK" stage cyc --json 2>/dev/null | jq -r '"\(.check_phase) \(.env_blocked | join(","))"')" "test VPN off (FortiClient)"
 check "the panel shows blocked: env" grep -q 'blocked: env VPN off' <<<"$(BOARD_COLS=120 "$TASK" cycle cyc 2>/dev/null | pl)"
@@ -527,7 +535,7 @@ check "the panel asks: ship?" grep -q 'ship? check all clear: all pass' <<<"$(BO
 "$TASK" cycle cyc --key y >/dev/null 2>&1
 eq "y ships" "$("$TASK" stage cyc --json 2>/dev/null | jq -r .stage)" "ship"
 r=$("$TASK" ready cyc build --note "PR round: rename" --json 2>/dev/null)
-eq "a colleague's PR round: back to build by itself, round 2" "$(jq -r '"\(.stage) \(.rounds)"' <<<"$r")" "build 2"
+eq "a colleague's PR round: back to build by itself, round 2, the plan to approve again" "$(jq -r '"\(.stage) \(.rounds) \(.plan_approved)"' <<<"$r")" "build 2 false"
 check "an unknown stage is refused" bash -c "! '$TASK' stage cyc shipping 2>/dev/null"
 check "an unusual step (build → ship) warns but is not refused" bash -c "'$TASK' stage cyc ship 2>&1 </dev/null | grep -q 'not a usual step'"
 eq "and it moved" "$("$TASK" stage cyc --json 2>/dev/null | jq -r .stage)" "ship"
@@ -659,7 +667,7 @@ check "the map is optional: leaving build without one does not warn" bash -c "! 
 "$TASK" stage gat build --yes >/dev/null 2>&1
 G="$W/gat"
 check "new task folders get the Stop hook" jq -e '.hooks.Stop[0].hooks[0].command | test("stop-reminder.sh")' "$G/.claude/settings.json"
-sh() { jq -nc --arg c "$1" --argjson a "${2:-false}" '{cwd: $c, stop_hook_active: $a}' | bash "$DOT/task/hooks/stop-reminder.sh"; }
+sh() { jq -nc --arg c "$1" --argjson a "${2:-false}" '{cwd: $c, stop_hook_active: $a}' | env -u TASK_STOP_HOOK bash "$DOT/task/hooks/stop-reminder.sh"; }
 eq "Stop hook: the first stop in a stage gets the reminder" "$(sh "$G/repo-a" | jq -r .decision)" "block"
 check "Stop hook: once per stage (no second reminder)" test -z "$(sh "$G/repo-a")"
 "$TASK" stage gat check >/dev/null 2>&1
@@ -835,6 +843,7 @@ check "done tasks are hidden until ctrl-a (--closed)" bash -c "! grep -q \$'^tas
 hc=$("$TASK" hub --lines --mode column 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
 check "ctrl-g: grouped by the Azure/GitHub columns" bash -c "grep -q \$'^col\tplanned\t' <<<\"\$1\" && grep -q \$'^col\treview\t' <<<\"\$1\" && ! grep -q \$'^epic\t' <<<\"\$1\"" _ "$hc"
 check "the preview: cycle, PRs, worktrees" bash -c "o=\$('$TASK' hub --preview task w2 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g'); grep -q 'approve plan' <<<\"\$o\" && grep -q '^PRs' <<<\"\$o\" && grep -q '^worktrees' <<<\"\$o\""
+check "S on an epic row syncs that epic's tasks" bash -c "o=\$('$TASK' hub --act S epic 70-test-epic 2>&1); ! grep -qi 'not found' <<<\"\$o\""
 echo n | "$TASK" hub --act p task w2 >/dev/null 2>&1
 check "p asks first: n keeps the task on screen" test -n "$(tabid w2)"
 echo n | "$TASK" hub --act x task w2 >/dev/null 2>&1
@@ -853,9 +862,12 @@ tk pane send-keys "$hp" down >/dev/null 2>&1; sleep 0.5
 tk pane send-keys "$hp" y >/dev/null 2>&1; sleep 2
 tk pane send-keys "$hp" enter >/dev/null 2>&1; sleep 2
 eq "y in the hub approves the plan" "$("$TASK" stage w2 --json 2>/dev/null | jq -r .plan_approved)" "true"
-tk pane send-keys "$hp" ctrl+g >/dev/null 2>&1
-for _ in $(seq 30); do grep -q '▸ planned' <<<"$(tk pane read "$hp" --source visible 2>/dev/null)" && break; sleep 0.5; done
-check "ctrl-g in the hub: the columns" grep -q '▸ planned' <<<"$(tk pane read "$hp" --source visible 2>/dev/null)"
+tk pane send-keys "$hp" ctrl+g >/dev/null 2>&1; sleep 2
+check "the popup stays grouped by epic (no ctrl-g)" bash -c "! grep -q '▸ planned' <<<\"\$1\"" _ "$(tk pane read "$hp" --source visible 2>/dev/null)"
+# the hub pane refreshes by itself (TASK_HUB_REFRESH=3 here): a new task of the epic shows up
+"$TASK" new - hubnew --repo repo-a --epic 70-test-epic --no-open >/dev/null 2>&1
+for _ in $(seq 30); do grep -q 'hubnew' <<<"$(tk pane read "$HP" --source visible 2>/dev/null)" && break; sleep 0.5; done
+check "the hub pane refreshes by itself (a new task appears)" grep -q 'hubnew' <<<"$(tk pane read "$HP" --source visible 2>/dev/null)"
 tk pane send-keys "$hp" q >/dev/null 2>&1
 kill "$hclient" 2>/dev/null; pkill -f "script -q /dev/null bash -c stty cols 200 rows 50" 2>/dev/null || true
 echo "S2: the short help"

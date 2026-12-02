@@ -5,6 +5,7 @@
 # folders, without a cycle state, on an exit (done / discarded / paused), or when this stage was already reminded.
 set -euo pipefail
 input=$(cat || true)
+[[ ${TASK_STOP_HOOK:-on} == off ]] && exit 0 # (tests: real agents must not act on a reminder)
 [[ $(jq -r '.stop_hook_active // false' <<<"$input" 2>/dev/null) == true ]] && exit 0
 dir=$(jq -r '.cwd // empty' <<<"$input" 2>/dev/null || true)
 dir=${dir:-$PWD}

@@ -3,7 +3,10 @@
 # Azure/GitHub column), "needs you" first; a preview with the cycle, PRs, map and worktrees; keys for every action.
 # The list opens from local data and the PR cache (never the network); upstream badges refresh in the background.
 #
-#   task pick                                   the hub (fzf)
+#   task pick                                   the hub (fzf), grouped by epic
+#   task hub --pane <epic>                      the hub pane of an epic's control tab: its tasks by Azure/GitHub column,
+#                                               always open, refreshing by itself (TASK_HUB_REFRESH s, 30) and running
+#                                               the epic's auto-park every TASK_AUTOPARK_EVERY s (900)
 #   task hub --lines [--mode epic|column] [--closed] [--pr]    the rows (tests, scripts)
 #   task hub --act <key> <kind> <id>            one action, as the hub runs it (tests, scripts)
 #   task hub --preview <kind> <id>              the preview
@@ -18,16 +21,16 @@ hub_opt() { # name default -> a hub setting: the hub's state dir (HUB) when ther
 }
 
 hub_lines() { # [--pr]: the rows (kind TAB key TAB display)
-    local pr="" rows mode closed
+    local pr="" rows mode closed epic
     [[ ${1:-} == --pr ]] && pr=1
-    mode=$(hub_opt mode epic) closed=$(hub_opt closed 0)
+    mode=$(hub_opt mode epic) closed=$(hub_opt closed 0) epic=$(hub_opt epic "")
     if [[ -n $pr ]]; then rows=$(TASK_PR_CACHE_TTL=${TASK_PR_CACHE_TTL:-300} cmd_status --all --json --pr 2>/dev/null)
     else rows=$(TASK_PR_CACHE_ONLY=1 cmd_status --all --json --pr 2>/dev/null); fi # the cache as it is: instant
     [[ -n $rows ]] || rows='[]'
     local C=$'\033[38;2;41;184;219m' D=$'\033[38;2;107;107;107m' Y=$'\033[1;38;2;255;192;102m' G=$'\033[1;38;2;152;195;121m'
     local RB=$'\033[1;38;2;244;71;71m' R=$'\033[0m'
     jq -r --arg C "$C" --arg D "$D" --arg Y "$Y" --arg G "$G" --arg RB "$RB" --arg R "$R" --arg mode "$mode" \
-        --argjson closed "$closed" --argjson ep "$(epic_list --json 2>/dev/null || echo '[]')" \
+        --argjson closed "$closed" --arg only "$epic" --argjson ep "$(epic_list --json 2>/dev/null || echo '[]')" \
         --argjson cols "$(printf '%s\n' "${BOARD_COLUMNS[@]}" | jq -R . | jq -s .)" '
         def needs: ([.needs // "" | select(. != "")] + (if any(.roles[]?; . == "blocked") then ["blocked agent"] else [] end)) | join(", ");
         def rank: if needs != "" then 0 elif any(.roles[]?; . == "working") then 1 elif .open then 2 elif .parked != "" then 4
@@ -44,7 +47,7 @@ hub_lines() { # [--pr]: the rows (kind TAB key TAB display)
             ([.roles | to_entries[] | " " + role(.key; .value)] | join("")) +
             (if badge != "" then "  " + $D + "[" + badge + "]" + $R else "" end) +
             "  " + $D + ((.next // "") | .[0:90]) + $R] | @tsv;
-        [.[] | select($closed == 1 or .status != "done")] |
+        [.[] | select($closed == 1 or .status != "done") | select($only == "" or .epic == $only)] |
         if $mode == "column" then
             . as $all | $cols[] as $c | ($all | map(select(.column == $c)) | sort_by(rank, .id)) as $g |
             (["col", $c, $C + "▸ " + $c + $R + $D + "  (" + ($g | length | tostring) + ")" + $R] | @tsv), ($g[] | row)
@@ -56,7 +59,7 @@ hub_lines() { # [--pr]: the rows (kind TAB key TAB display)
               (length | tostring) + " tasks" + (if $nn > 0 then ", " + ($nn | tostring) + " need you" else "" end) + ")" + $R] | @tsv),
             (sort_by(rank, .id)[] | row)
         end' <<<"$rows"
-    [[ $mode == column ]] && return 0
+    [[ $mode == column || -n $epic ]] && return 0
     pick_lines_dirs
 }
 
@@ -100,7 +103,7 @@ hub_help() {
 task rows    enter open · y approve the gate / proposal · s set the stage · h stage history · p park · x close
              e edit TASK.md · R a role agent · m move to another epic
 epic rows    enter open · S sync · C controller · X close
-anywhere     n new task · N new epic · A auto-park · ctrl-g by epic ↔ by Azure/GitHub column
+anywhere     n new task · N new epic · A auto-park
              ctrl-a show done tasks · ctrl-r refresh the PRs · / search (esc: back to the keys) · ? this · q quit
 HELP
 }
@@ -134,7 +137,11 @@ hub_act() { # key kind id: one hub action (the destructive ones confirm)
     m:task)
         e=$(epic_list --json | jq -r '.[] | "\(.id)\t\(.label)"' | fzf --layout=reverse --height 60% --delimiter=$'\t' --with-nth=2 --prompt "move $id to › " | cut -f1) || return 0
         [[ -n $e ]] && cmd_move "$id" "$e" ;;
-    S:epic) epic_sync "$id" ;;
+    S:epic) # epic_sync takes task ids: the epic's own tasks
+        require_epic "$id"
+        local ids=()
+        mapfile -t ids < <(epic_tasks "$EPIC")
+        ((${#ids[@]})) && epic_sync "${ids[@]}" || echo "$(epic_label "$EPIC"): no active task to sync" ;;
     C:epic) cmd_agent "$id" controller --focus ;;
     X:epic) hub_confirm "close the epic $id (archives it)?" && epic_close "$id" ;;
     *) echo "nothing for $k on a $kind row" ;;
@@ -162,6 +169,7 @@ cmd_hub() { # the hub; --lines / --act / --preview / --help for scripts and test
     --act) shift; hub_act "$@"; return ;;
     --preview) shift; hub_preview "$@"; return ;;
     --help-keys) hub_help; return ;;
+    --pane) shift; hub_pane "$@"; return ;;
     --toggle) # mode | closed
         case $2 in mode) [[ $(hub_opt mode epic) == epic ]] && echo column >"$HUB/mode" || echo epic >"$HUB/mode" ;;
         closed) [[ $(hub_opt closed 0) == 0 ]] && echo 1 >"$HUB/closed" || echo 0 >"$HUB/closed" ;; esac
@@ -178,17 +186,83 @@ cmd_hub() { # the hub; --lines / --act / --preview / --help for scripts and test
     # (--with-shell: fzf runs its bindings with $SHELL, which may be nushell; they are bash)
     hub_lines | fzf --with-shell "$BASH -c" --ansi --delimiter=$'\t' --with-nth=3 --layout=reverse --no-sort --cycle \
         --prompt '  ' --pointer '▌' --gutter ' ' \
-        --header 'enter open · y approve · s stage · p park · x close · R role · n new task · ctrl-g columns · / search · ? keys · q quit' \
+        --header 'enter open · y approve · s stage · p park · x close · R role · n new task · / search · ? keys · q quit' \
         --color 'bg+:#1d1d1d,hl:#29b8db,hl+:#29b8db,pointer:#29b8db,prompt:#29b8db,header:#6b6b6b,border:#333333' \
         --preview "$SELF hub --preview {1} {2}" --preview-window 'right,55%,border-left' \
         --bind "start:reload($SELF hub --lines --pr)" \
         --bind "enter:become($act enter {1} {2})" \
         "${binds[@]}" \
         --bind "q:abort" --bind "?:preview($SELF hub --help-keys)" \
-        --bind "ctrl-g:execute-silent($SELF hub --toggle mode)+reload($SELF hub --lines)" \
         --bind "ctrl-a:execute-silent($SELF hub --toggle closed)+reload($SELF hub --lines)" \
         --bind "ctrl-r:reload(TASK_PR_CACHE_TTL=0 $SELF hub --lines --pr)" \
         --bind "/:unbind($HUB_ALL_KEYS)+change-prompt(/ )" \
         --bind "esc:transform:[[ \$FZF_PROMPT == '/ ' ]] && echo 'rebind($HUB_ALL_KEYS)+clear-query+change-prompt(  )' || echo abort" \
         || true
 }
+
+hub_pane() { # epic: the hub pane of the epic's control tab — the epic's tasks by Azure/GitHub column (upstream only),
+    # always open: q or a key that would leave reopens it at once (ctrl-c ends it); a refresher reloads it every
+    # TASK_HUB_REFRESH seconds through fzf's socket and runs the epic's auto-park every TASK_AUTOPARK_EVERY seconds
+    local e=${1:?usage: task hub --pane <epic>} rc sock rpid act k binds=()
+    require_epic "$e"
+    e=$EPIC
+    HUB=$(mktemp -d "${TMPDIR:-/tmp}/task-hub.XXXXXX")
+    export HUB
+    chmod 700 "$HUB"
+    echo column >"$HUB/mode"
+    echo "$e" >"$HUB/epic"
+    sock="$HUB/fzf.sock"
+    trap 'kill "${rpid:-0}" 2>/dev/null; rm -rf "$HUB"' EXIT
+    hub_refresher "$sock" "$e" &
+    rpid=$!
+    act="$SELF hub --act"
+    local wait='; printf "\n\033[38;2;107;107;107menter to go back\033[0m "; read -r _'
+    for k in y s h p x e m S X A R C n N; do binds+=(--bind "$k:execute($act $k {1} {2}$wait)+reload($SELF hub --lines)"); done
+    while :; do
+        rc=0
+        hub_lines | fzf --with-shell "$BASH -c" --listen-unsafe="$sock" --ansi --delimiter=$'\t' --with-nth=3 --layout=reverse \
+            --no-sort --cycle --prompt '  ' --pointer '▌' --gutter ' ' \
+            --header "$(epic_label "$e") · Azure/GitHub columns · enter open · y approve · p park · ? keys" \
+            --color 'bg+:#1d1d1d,hl:#29b8db,hl+:#29b8db,pointer:#29b8db,prompt:#29b8db,header:#6b6b6b,border:#333333' \
+            --preview "$SELF hub --preview {1} {2}" --preview-window 'right,50%,border-left,hidden' \
+            --bind "start:reload($SELF hub --lines --pr)" \
+            --bind "enter:execute($act enter {1} {2})+reload($SELF hub --lines)" \
+            "${binds[@]}" \
+            --bind "?:show-preview+preview($SELF hub --help-keys)" --bind "ctrl-p:toggle-preview" \
+            --bind "/:unbind($HUB_ALL_KEYS)+change-prompt(/ )" \
+            --bind "esc:transform:[[ \$FZF_PROMPT == '/ ' ]] && echo 'rebind($HUB_ALL_KEYS)+clear-query+change-prompt(  )' || echo abort" \
+            >/dev/null || rc=$?
+        [[ -n ${HUB_PANE_ONCE:-} ]] && break # (tests)
+        sleep 1 # q, esc, anything that ends fzf: the hub comes back; closing the pane ends it
+    done
+    : "$rc"
+}
+
+hub_refresher() { # socket epic: reloads the hub pane every TASK_HUB_REFRESH s; the epic's auto-park every
+    # TASK_AUTOPARK_EVERY s (the timer the board pane used to be)
+    local sock=$1 e=$2 last_auto
+    last_auto=$(date +%s)
+    while sleep "${TASK_HUB_REFRESH:-30}"; do
+        [[ -S $sock ]] && curl -s --max-time 5 --unix-socket "$sock" -X POST http://hub -d "reload($SELF hub --lines --pr)" >/dev/null 2>&1
+        if (($(date +%s) - last_auto >= ${TASK_AUTOPARK_EVERY:-900})); then
+            "$SELF" autopark "$e" >/dev/null 2>&1 || true
+            last_auto=$(date +%s)
+        fi
+    done
+}
+
+hub_pane_up() { # epic: the hub pane next to the controller in the control tab (created when missing)
+    local e=$1 ws tab p base
+    ws=$(epic_workspace "$e")
+    tab=$(tab_find "$ws" control)
+    [[ -n $tab ]] || return 0
+    p=$(tab_pane_labeled "$tab" hub)
+    [[ -n $p ]] && return 0
+    base=$(tab_pane_labeled "$tab" controller)
+    [[ -n $base ]] || base=$(tab_root_pane "$tab")
+    p=$(pane_split "$base" right "$(epic_dir "$e")" 0.55) # the controller keeps 55%
+    [[ -n $p && $p != null ]] || { warn "could not open the hub pane"; return 0; }
+    pane_label "$p" hub
+    hj pane run "$p" "$(task_cmd hub --pane "$e")" >/dev/null || warn "could not start the hub in $p"
+}
+

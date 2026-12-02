@@ -518,6 +518,7 @@ epic_relayout() { # epic [--apply]
         [[ $(hj workspace get "$ws" | jq -r '.result.workspace.group // empty') == "$(epic_label "$e")" ]] ||
             hj workspace set-group "$ws" "$(epic_label "$e")" >/dev/null || warn "could not set the group of the control workspace"
     fi
+    hub_pane_up "$e" # the control tab: controller + the hub pane
     while IFS=$'\t' read -r action id detail; do
         case $action in
         park) park_task "$id" "relayout, $detail" 0 || true ;;
