@@ -86,6 +86,8 @@ source "$DOT/task/layout.sh"
 source "$DOT/task/board.sh"
 # shellcheck source=../task/cycle.sh
 source "$DOT/task/cycle.sh"
+# shellcheck source=../task/hub.sh
+source "$DOT/task/hub.sh"
 use_space "$(space_of_path "$PWD")"
 
 # ── TASK.md ──────────────────────────────────────────────────────────────────
@@ -604,18 +606,8 @@ open_dir_workspace() { # dir: focuses the workspace named after the folder or cr
     hj workspace focus "$ws" >/dev/null
 }
 
-pick_lines() {
-    local C=$'\033[38;2;41;184;219m' D=$'\033[38;2;107;107;107m' Y=$'\033[38;2;255;192;102m' R=$'\033[0m' seen="" p
-    local epics
-    epics=$(epic_list --json)
-    # tasks grouped under their epic; an epic line opens the epic workspace (controller + task tabs)
-    cmd_list --json | jq -r --arg C "$C" --arg D "$D" --arg Y "$Y" --arg R "$R" --argjson ep "$epics" '
-        def role($k; $v): (if $v == "blocked" then $Y elif $v == "working" then $C else $D end) + $k + $R;
-        group_by(.epic)[] | .[0].epic as $e | (($ep | map(select(.id == $e)) | first) // {label: $e, workspace: null}) as $x |
-        (["epic", $e, (if $x.workspace then $C + "▣" else $D + "□" end) + $R + " " + $C + $x.label + $R] | @tsv),
-        (.[] | ["task", .id, "   " + (if .open then $C + "●" elif .parked != "" then $D + "◌" else $D + "○" end) + $R + " " + .label +
-          ([.roles | to_entries[] | select(.value) | role(.key[0:4]; .value)] | if length > 0 then " " + join(" ") else "" end) +
-          "  " + $D + .title + $R] | @tsv)'
+pick_lines_dirs() { # the hub's last rows: a new task, then project and zoxide folders
+    local C=$'\033[38;2;41;184;219m' D=$'\033[38;2;107;107;107m' R=$'\033[0m' seen="" p
     printf 'new\t-\t%s+ new task%s\n' "$C" "$R"
     local roots=("$WORK_REPOS" "${TASK_PERSONAL_REPOS_DIR:-}" "${TASK_PROJECT_DIRS[@]}") root
     for root in "${roots[@]}"; do for p in "$root"/*/; do
@@ -664,24 +656,7 @@ pick_preview() { # kind key
     esac
 }
 
-cmd_pick() {
-    local sel kind key
-    sel=$(pick_lines | fzf --ansi --delimiter=$'\t' --with-nth=3 --layout=reverse --no-sort --cycle \
-        --prompt '  ' --pointer '▌' --gutter ' ' --header 'enter open (epic: control + controller) · ctrl-n new task · ctrl-x close task · ctrl-p park task' \
-        --color 'bg+:#1d1d1d,hl:#29b8db,hl+:#29b8db,pointer:#29b8db,prompt:#29b8db,header:#6b6b6b,border:#333333' \
-        --preview "$SELF __pick-preview {1} {2}" --preview-window 'right,55%,border-left' \
-        --expect ctrl-n,ctrl-x,ctrl-p) || exit 0
-    key=$(sed -n 1p <<<"$sel")
-    IFS=$'\t' read -r kind sel _ <<<"$(sed -n 2p <<<"$sel")"
-    case "$key:$kind" in
-    ctrl-n:* | *:new) cmd_new_wizard ;;
-    ctrl-x:task) cmd_close "$sel"; read -rp "enter to close" _ ;;
-    ctrl-p:task) (cmd_park "$sel") || read -rp "enter to close" _ ;;
-    *:task) cmd_open "$sel" ;;
-    *:epic) epic_open "$sel" ;;
-    *:dir) open_dir_workspace "$sel" ;;
-    esac
-}
+cmd_pick() { cmd_hub "$@"; } # ctrl+a T t: the hub (task/hub.sh)
 
 # ── quick capture ────────────────────────────────────────────────────────────
 cmd_capture() { # [text…] — without text, prompts (herdr popup: prefix+ctrl+n)
@@ -743,7 +718,7 @@ migrate) shift; cmd_migrate "$@" ;;
 path) shift; cmd_path "$@" ;;
 review) shift; cmd_review "$@" ;;
 new-from-issue) shift; cmd_new_from_issue "$@" ;;
-pick) shift; cmd_pick "$@" ;;
+pick | hub) shift; cmd_hub "$@" ;;
 new-wizard) shift; cmd_new_wizard "$@" ;;
 capture) shift; cmd_capture "$@" ;;
 __pick-preview) shift; pick_preview "$@" ;;

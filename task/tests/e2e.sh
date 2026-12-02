@@ -821,6 +821,41 @@ check "a repo outside any task: one line asks which task" grep -q 'ask the user 
 check "inside a task folder: silent" test -z "$(wh "$FH/Documents/projects/tasks/t1/somerepo" "$FH")"
 check "dotfiles itself: silent" test -z "$(wh "$FH/Documents/projects/dotfiles" "$FH")"
 check "elsewhere: silent" test -z "$(wh "$T" "$FH")"
+echo "hub (task pick): one screen"
+"$TASK" stage w2 build >/dev/null 2>&1
+"$TASK" ready w2 build --note "plan: hub" >/dev/null 2>&1
+hl=$("$TASK" hub --lines 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+eq "the task that needs the user comes first" "$(awk -F'\t' '$1 == "task" {print $2; exit}' <<<"$hl")" "w2"
+check "with its stage and the needs-you tag" grep -q 'w2  build  ⚑ approve plan' <<<"$hl"
+check "its epic says how many need the user" grep -Eq '^epic.*need you' <<<"$hl"
+check "no PR cache yet: a ? badge, the list still opens" grep -q '?]' <<<"$(XDG_CACHE_HOME="$T/empty-cache" "$TASK" hub --lines 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')"
+check "done tasks are hidden until ctrl-a (--closed)" bash -c "! grep -q \$'^task\tw4\t' <<<\"\$1\" && '$TASK' hub --lines --closed 2>/dev/null | grep -q \$'^task\tw4\t'" _ "$hl"
+hc=$("$TASK" hub --lines --mode column 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+check "ctrl-g: grouped by the Azure/GitHub columns" bash -c "grep -q \$'^col\tplanned\t' <<<\"\$1\" && grep -q \$'^col\treview\t' <<<\"\$1\" && ! grep -q \$'^epic\t' <<<\"\$1\"" _ "$hc"
+check "the preview: cycle, PRs, worktrees" bash -c "o=\$('$TASK' hub --preview task w2 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g'); grep -q 'approve plan' <<<\"\$o\" && grep -q '^PRs' <<<\"\$o\" && grep -q '^worktrees' <<<\"\$o\""
+echo n | "$TASK" hub --act p task w2 >/dev/null 2>&1
+check "p asks first: n keeps the task on screen" test -n "$(tabid w2)"
+echo n | "$TASK" hub --act x task w2 >/dev/null 2>&1
+eq "x asks first: n closes nothing" "$(fm "$W/w2/TASK.md" status)" "active"
+# the real hub (fzf) in a pane: the gated task first, y approves it, ctrl-g shows the columns
+hp=$(tk tab create --workspace "$WS" --label hub --cwd "$T" 2>/dev/null | jq -r '.result.root_pane.pane_id // .result.pane.pane_id // empty')
+[[ -n $hp ]] || hp=$(tk pane list --workspace "$WS" | jq -r --arg t "$(tabid hub)" '.result.panes[] | select(.tab_id == $t) | .pane_id' | head -1)
+tk workspace focus "$WS" >/dev/null 2>&1; tk tab focus "$(tabid hub)" >/dev/null 2>&1
+(sleep 60) | env -u HERDR_ENV -u HERDR_SOCKET_PATH -u HERDR_PANE_ID script -q /dev/null bash -c "stty cols 200 rows 50; exec $H --session $SESSION" >/dev/null 2>&1 &
+hclient=$!
+sleep 3
+tk pane run "$hp" "/usr/bin/env '$TASK' pick" >/dev/null 2>&1 # (/usr/bin/env: the pane's shell may be nushell)
+for _ in $(seq 20); do grep -q 'approve plan' <<<"$(tk pane read "$hp" --source visible 2>/dev/null)" && break; sleep 0.5; done
+check "the hub opens with the gated task listed" grep -q 'w2  build  ⚑ approve plan' <<<"$(tk pane read "$hp" --source visible 2>/dev/null)"
+tk pane send-keys "$hp" down >/dev/null 2>&1; sleep 0.5
+tk pane send-keys "$hp" y >/dev/null 2>&1; sleep 2
+tk pane send-keys "$hp" enter >/dev/null 2>&1; sleep 2
+eq "y in the hub approves the plan" "$("$TASK" stage w2 --json 2>/dev/null | jq -r .plan_approved)" "true"
+tk pane send-keys "$hp" ctrl+g >/dev/null 2>&1
+for _ in $(seq 30); do grep -q '▸ planned' <<<"$(tk pane read "$hp" --source visible 2>/dev/null)" && break; sleep 0.5; done
+check "ctrl-g in the hub: the columns" grep -q '▸ planned' <<<"$(tk pane read "$hp" --source visible 2>/dev/null)"
+tk pane send-keys "$hp" q >/dev/null 2>&1
+kill "$hclient" 2>/dev/null; pkill -f "script -q /dev/null bash -c stty cols 200 rows 50" 2>/dev/null || true
 echo "S2: the short help"
 check "task help: the everyday commands only" bash -c "o=\$('$TASK' help); grep -q 'task approve' <<<\"\$o\" && ! grep -q 'migrate-stage' <<<\"\$o\""
 check "task help --all: everything" grep -q 'migrate-stage' <<<"$("$TASK" help --all)"

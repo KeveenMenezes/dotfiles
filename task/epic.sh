@@ -673,6 +673,11 @@ gh_in() { # dir gh-args… : gh with the account direnv picks for that folder
 pr_line() { # worktree -> "repo #n state [draft] checks review" (empty when the branch has no PR). With
     # TASK_PR_CACHE_TTL (seconds; the board sets it) the answer is reused that long: gh is not called per refresh.
     local wt=$1 f
+    if [[ -n ${TASK_PR_CACHE_ONLY:-} ]]; then # the hub's preview: the cache as it is, never a network call
+        f="${XDG_CACHE_HOME:-$HOME/.cache}/task/pr/$(printf '%s' "$wt" | tr '/ ' '__')"
+        if [[ -f $f ]]; then cat "$f"; else printf '%s: ? (no PR data cached yet)\n' "$(basename "$wt")"; fi
+        return 0
+    fi
     if [[ -n ${TASK_PR_CACHE_TTL:-} ]]; then
         f="${XDG_CACHE_HOME:-$HOME/.cache}/task/pr/$(printf '%s' "$wt" | tr '/ ' '__')"
         if [[ -f $f ]] && (($(date +%s) - $(mtime "$f") < TASK_PR_CACHE_TTL)); then cat "$f"; return 0; fi
@@ -793,6 +798,9 @@ cmd_status() { # [epic] [--pr] [--json] [--all]  (--all: done and parked tasks t
                  open: ((($ws.result.workspaces // []) | any(.label | labeled($label))) or (($tb.result.tabs // []) | any(.label == $label))),
                  roles: ({implementer: st($si), tester: st($st), reviewer: st($sr)} | with_entries(select(.value))),
                  source: $source, labels: $labels, stage: ($cyc.stage // null), rounds: ($cyc.rounds // 0),
+                 needs: ([(if ($cyc.ready.kind // "") == "plan" then "approve plan" elif ($cyc.ready.next // "") == "ship" then "ship?"
+                           elif $cyc.ready != null then "confirm \($cyc.ready.next)" else empty end),
+                          (if (($cyc.env_blocked // []) | length) > 0 then "blocked env" else empty end)] | join(", ")),
                  prs: ($prs | split("\n") | map(select(. != "")))} | prflags |
                  .column = column | if $wts == "" then . else .wts = ($wts | split("\n") | map(select(. != ""))) end')")
         done
