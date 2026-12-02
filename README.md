@@ -39,6 +39,8 @@ This repository contains configuration files and scripts for customizing your de
 
 - **nvim/** — LazyVim config (linked to `~/.config/nvim`). The dashboard images are third-party art and stay out of the repo (`nvim/.gitignore`).
 
+- **bin/resterm-pick** — asks which resterm collection to open (fzf), then runs `resterm -R` in its folder; `resterm-pick swap` skips the menu. Collections live in `~/.config/resterm/collections.tsv` (local, `name<TAB>folder<TAB>description`; template `resterm/collections.tsv.example`). In herdr: `prefix+ctrl+u` or `ctrl+a o r`.
+- **bin/wsql, bin/wsql-write** — the DEV SQL Server for agents and scripts: `wsql` reads (read-only twice over), `wsql-write` writes and asks the user every time (a separate name for a permission rule). Connection from the lazysql config, password from the Keychain only through sqlcmd's environment; details in `sql/README.md`.
 - **bin/lazysql-kc** — opens lazysql with the `${env:NAME}` placeholders of its config filled from the macOS Keychain (service `lazysql`). `lazysql-kc set NAME` stores a secret, `lazysql-kc list` shows which are present.
 
 - **lazysql/** — `config.toml.example`: template for `~/Library/Application Support/lazysql/config.toml`. The real file is not linked: lazysql writes saved connections into it.
@@ -344,14 +346,15 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   `~/Documents/projects`, GitHub, `feat/`). The folders' `.envrc` pick the gh and Claude accounts, so agents
   only need the right working folder.
 - **herdr: only work in progress is on screen.** `task epic open` opens the epic's `control` tab: the
-  **controller** agent (plans, hands out, follows up; doesn't edit code) and the **board** next to it. A task
+  **controller** agent (plans, hands out, follows up; doesn't edit code) and the **hub pane** next to it. A task
   comes on screen when `task open` / `task agent` needs it (the controller creates it with `--no-focus`), with
-  its **role agents**: implementer, tester (on demand), reviewer (on demand, read-only, fresh session).
+  its **role agents**: the implementer in the task's tab, and the reviewer and the tester always in their own tab
+  (`review` / `test`), never as a split.
   - **With herdr workspace groups** (`workspace create --group`, the local fork): the epic is a sidebar group
     named after its control workspace `<SHORT> · <title>`; each open task is its own workspace in that group with
-    the tabs `dev` (implementer | tester), `review` (reviewer) and `bg` (background-task panes).
+    the tabs `dev` (the implementer and the panels), `review`, `test` and `bg` (background-task panes).
   - **Without them** (feature-detected; `TASK_LAYOUT=tabs` forces it): one workspace per epic with the
-    `control` tab, a tab per open task and its `<label> · bg` tab.
+    `control` tab, a tab per open task, and its `<label> · review|test|bg` tabs.
 - **Park:** `task park <id>` closes what the task has on screen and keeps the worktrees, TASK.md (`parked:` in
   the front matter + a Log line) and the role sessions; the next `task open` / `task agent` brings it back with
   the same conversations (resumed by id). It refuses while an agent is working or blocked, and while a pane runs
@@ -362,23 +365,23 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   blocked agent is never parked.
 - **WIP limit:** opening a 4th task in an epic (`TASK_WIP_LIMIT`, 3) warns and suggests the idlest task to park;
   it never refuses.
-- **Board:** `task board [epic]` — columns planned / in progress / review / test / done, from Azure / GitHub only
-  (`task status --all --json --pr`, no tokens; PR state cached 5 minutes). Azure (`System.State`): New → planned,
-  Active → in progress, Review or an open non-draft PR awaiting review → review, Test / QA / validat* → test,
-  Closed / Done / Removed → done. GitHub (issue): open → planned, open draft PR → in progress, PR awaiting review
-  → review, label `qa`/`test` → test, closed or PR merged → done. Live agents, screen state, parking and the cycle
-  stage never move a card: `parked` is a dim tag, and `c` toggles a dim `cycle <stage>` tag. When `gh` fails (no
-  VPN) the board keeps the last PR answer marked `stale <age>` and says so in its header. Role tokens are colored
-  by state, on the board and in `task status`: working green, blocked red (needs you), done cyan, idle grey; narrow
-  panes show `i● t· r!`. Keys: `h/l j/k` move, `enter` brings the task up, `u` brings it up without focus, `p`
-  parks it, `c` cycle tags, `a` auto-park now, `?` help, `q` quit. It redraws without flicker
-  (frame built off screen, written in one go and only when it changed). A running board keeps the code it
-  started with: `task board <epic> --restart` restarts only the board pane (no auto-park on that restart).
+- **The hub (`ctrl+a T t`, `task pick`):** one screen for every task and epic, grouped by epic. Each row: on
+  screen / parked, the cycle stage, a **⚑ needs you** tag (approve plan, ship?, a proposal, blocked env, blocked
+  agent), the live roles (working green, blocked red), an upstream badge (PR, checks, Azure state, from the PR cache:
+  `?` until known, never a network wait; refreshed in the background, `ctrl-r`) and the Next step; the tasks that
+  need you come first. The preview shows the cycle, the PRs, the map's work order and the worktrees. Keys: `enter`
+  open · `y` approve · `s` stage · `h` history · `p` park · `x` close · `e` edit TASK.md · `R` a role · `m` move ·
+  epics `S` sync · `C` controller · `X` close · `n` new task · `N` new epic · `A` auto-park · `ctrl-a` done tasks ·
+  `/` search · `?` keys (park and close ask first).
+- **The hub pane:** in every epic's control tab, next to the controller: the epic's tasks by Azure/GitHub column
+  (planned / in progress / review / test / done, from upstream only: Azure `System.State`, the GitHub issue, its
+  labels and PRs; agents, screen state and the cycle stage never move a row). It stays open, reloads itself every
+  30 seconds (`TASK_HUB_REFRESH`) and runs the epic's auto-park every 15 minutes. `task board` still prints the
+  columns for scripts (`--json`, `--once`).
 - **Background panes:** the `background-panes` skill, inside a task, puts its monitors in the task's `bg` tab
   (`task bg` prints its first pane) instead of next to the agent.
-- **Desks:** `task desk [personal|<TASK_WORK_NAME>]` opens one workspace per account (`Desk · <name>`, in a
-  `Desk` group when herdr has groups) with standing **triage**, **docs** and **infra** agents (Sonnet unless
-  `TASK_MODEL_<role>` says otherwise), whose memory is `$TASK_ROOT/_desk/DESK.md`.
+- **Desks:** `task desk [personal|<TASK_WORK_NAME>]` opens the account's desk (triage, docs, infra agents with
+  DESK.md as their memory) on demand; nothing keeps them running.
 - **Moving an existing epic:** `task epic relayout <epic>` prints the plan (park / move / keep / stay) and
   `--apply` runs it: idle and done tasks are parked, open ones move into their own workspace with
   `herdr pane move` (the agents keep running), and a task with a working or blocked agent is left as it is.
@@ -403,24 +406,24 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
 - **EPIC.md in every task agent:** a CLAUDE.md import from outside the folder makes Claude ask about external
   imports in every new folder, so the SessionStart hook adds EPIC.md instead (on start, resume and clear), and
   after a compaction it adds the current TASK.md too.
-- **Task cycle:** plan → dev → review → test → docs → pr (a PR round with colleagues returns to plan), exits
-  done / discarded / paused. The state is `.task/state.json` (stage, stage log with times, `ready`, rounds),
-  written only by `task` under an exclusive lock (flock(2); perl takes it on macOS, which has no flock(1)).
-  The agent says a stage is done with `task ready . <next>`; the user confirms with `task stage <id> <next>`.
-  Usual steps: forward one, back to dev or plan, pr → plan (a new round), any → paused / discarded, done only from
-  pr; anything else warns and asks (never refuses). Exits: done and discarded offer `task close` (the branches
-  stay), paused parks the task (its name says `paused` when it comes back). `task status` shows the stage.
-  Leaving plan with an empty change map warns and asks.
-- **Roles per stage:** when the user confirms a stage, its role gets a short briefing (and is started if needed):
-  the implementer for plan / dev / docs / pr (one session, resumed), a fresh read-only reviewer for each review,
-  the tester for test (its own session). The previous role's pane is closed (its session kept) unless it is working
-  or blocked; the implementer's pane stays. `TASK_CYCLE_ROLES=0` turns this off. A Stop hook in each task folder
-  (`task/hooks/stop-reminder.sh`; `task hooks [--apply]` writes it into existing folders) reminds the agent once
-  per stage to update Next step and the map and to call `task ready`; it never loops.
-- **Panel keys:** cycle panel `y` confirm the proposed stage · `]` / `[` next / previous · `p` pause · `s` ask the
-  implementer to propose a stage · `c` PR comments · `a` approve drafts · `?` help · `r` redraw · `q` quit
-  (an unusual step or leaving plan with an empty map needs the key twice); map panel `?` · `r` · `q`.
-- **PR rounds:** in pr, the cycle panel refreshes the task's PR every 5 minutes (`task pr <id> sync`: reviews,
+- **Task cycle:** build → check → ship; exits done / discarded / paused. The user is called at two gates: the
+  **plan** (the implementer writes `## Plan` and `## Acceptance` in TASK.md and asks with `task ready . build`; `y` in
+  the hub or the cycle panel, or `task approve <id>`) and **ship**. After the approval the implementer codes, tests
+  and documents, then `task ready . check` starts the **check** by itself: a fresh reviewer (effort high, the
+  review skills) records findings with `task review-finding` (`.task/review.json`); an open blocking finding sends the
+  task back to build (round + 1, the plan stays approved); otherwise `task preflight` (VPN, DB tunnel, GitHub; else
+  "blocked: env") and the tester runs the Acceptance scenarios; a failure goes back to build by itself, all clear
+  proposes ship. In ship, a colleague's PR round goes back to build and the plan is approved again. The state is
+  `.task/state.json`, written only by `task` under a lock; the stage is never derived from Azure/GitHub; older
+  6-stage values still read (`task migrate-stage --to-3` rewrites them).
+- **Roles per stage:** build and ship belong to the implementer (one session, resumed); check to a fresh reviewer
+  and then the tester (its own session), each briefed when its part starts and in its own tab. The previous role's
+  pane is closed (its session kept) unless it is working or blocked. A Stop hook in each task folder reminds the agent
+  once per stage to update Next step and to call `task ready`; it never loops (`task hooks --apply` writes it).
+- **Cycle panel keys:** `y` approve the plan / confirm ship or a proposal · `g` then `b`/`c`/`s`/`d`/`x`/`p` jump
+  to a stage · `p` pause · `s` ask the implementer to propose a stage · `c` PR comments · `a` approve drafts · `?`
+  help (an unusual step needs the key twice).
+- **PR rounds:** in ship, the cycle panel refreshes the task's PR every 5 minutes (`task pr <id> sync`: reviews,
   comments and inline comments, with each folder's gh account; when gh fails the last data stays, marked stale) and
   shows "N new comments" as input; `c` sends them to the implementer, which triages them (a question → a reply draft
   in `.task/drafts/reply-<id>.md`; a change → `task ready . plan`, a new round; a disagreement → for the user). `a`
@@ -435,45 +438,41 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   lists and its workspace's herdr group (the GitHub sub-issue moves only with `--relink` and a confirmation; Azure
   parents are left to Azure). The cycle panel and the board header show the account: the work name (amber) or
   `personal` (cyan).
-- **The ∞ and the numbers:** the cycle panel draws the cycle as an ∞ in braille (left lobe plan → dev → review,
-  right lobe test → docs → pr; the current stage's arc in its color, the round under it), and the linear strip when
-  the pane is small. `task cycle <id> --history [--json]` lists every stage change with the time spent per stage;
-  `task stats` adds the tasks with a stage, hours per stage and the average number of rounds.
-  The stage is the development phase, never a mirror of Azure DevOps or GitHub: it changes only through `task stage`
-  (the user) or `task ready` + the user's confirmation; upstream data may only show as a badge. A task without a
-  stage shows "stage not set" (panel and workspace name). `task migrate-stage` only gives tasks an empty state;
-  `--unset-inferred` unsets the stages an older version inferred from upstream.
-  Panels are English: Portuguese values written before (descartada, pausada, planejado…) still read and are
-  rewritten on the next write, or all at once with `task migrate-stage --lang-en --apply`.
-- **Change map:** `.task/map.json`, built by the implementer in plan: nodes (external / service / data / flag /
-  test / api, a one-line summary, status planned / doing / done / failed) and edges `A B` = A depends on B.
-  `task map <id> render` draws it left to right with graph-easy (Graph::Easy in `~/.local/perl5`; south or the
-  work order alone when the pane is narrow), colored by status, with everything depending on a failed node
-  shown as blocked; `order` prints the work order, `mermaid` a flowchart for the PR description.
-- **Task control tab (`TASK_CYCLE=1`):** the implementer on the left; on the right the cycle panel
-  (`task cycle <id> --watch`: stage strip, round, time in stage, what waits on you, Next step) over the map
-  panel (`task map <id> render --watch`): implementer top-left, cycle top-right, the map full width at the
-  bottom (the chart needs ~86 columns; top-down or the work order alone when the pane is smaller). Both redraw only
-  when their files change. `task panels <id>` adds them to a task already on screen without closing anything (only
-  while its implementer is idle). Graph::Easy comes from `task/deps.sh` (CPAN into `~/.local/perl5`). In the workspaces layout
-  the task's workspace is named with its stage (`6424 · inatividade · dev`, `… · pr r2`); lookups still match.
+- **The numbers:** `task cycle <id> --history [--json]` lists every stage change with the time spent per stage;
+  `task stats` counts each call in its time window, the in-task share by tokens, hours per stage (exits left out),
+  and per task the lead time build → ship, the user's gates and interventions, tokens, findings, rounds and checks
+  skipped, plus the tooling hours.
+- **Start inside a task:** a SessionStart hook (both accounts) adds one line when Claude starts in a repository
+  outside any task folder: ask which task the work belongs to (`task pick` / `task new`). A notice, never a block.
+- **Short help:** `task help` lists the everyday commands; `task help --all` everything.
+- **Change map (optional):** `.task/map.json`, only when the change touches three or more systems: nodes
+  (external / service / data / flag / test / api, a one-line summary, status planned / doing / done / failed) and
+  edges `A B` = A depends on B. `task map <id> render` draws it with graph-easy (`task/deps.sh` installs Graph::Easy
+  into `~/.local/perl5`), everything depending on a failed node shown as blocked; `order` is the work order,
+  `mermaid` a flowchart for the PR description (`task pr-body`).
+- **Task control tab (`TASK_CYCLE=1`):** the implementer on the left at full height; on the right the cycle panel
+  (`task cycle <id> --watch`: stage strip, round, what waits on you, Next step) over the map panel when the task has
+  a map. Both redraw only when their files change. `task panels <id>` adds them to a task already on screen (idle
+  implementer only); `--rearrange` moves an older tab's map under the cycle panel. A task workspace is named with its
+  stage (`6424 · inatividade · build`).
 
 | Command | What it does |
 | --- | --- |
 | `task new <ticket\|-> "<title>" --repo R [--repo R2] [--epic E\|gh:owner/repo#n] [--personal] [--base B] [--variant V]` | Folder, worktrees + branches, `.env*` copied, `TASK.md`; links the epic (Azure parents, or a new sub-issue) and opens the task tab |
 | `task open <id> [--no-agent] [--no-focus]` / `task list [--all] [--json]` | Brings the task up (tab or workspace) + implementer, unparking it / tasks with epic, on screen (●), parked (◌) and live role states |
 | `task park <id> [--force]` / `task autopark [epic…] [--dry-run]` | Parks a task (off screen, sessions kept) / parks those done upstream or idle >= 8h with a Next step |
-| `task board [epic] [--json\|--once]` / `task board <epic> --restart` | Live board of the epic (runs in the control tab) / restart it with the current code |
-| `task stage <id\|.> [stage] [--json]` / `task ready <id\|.> <next> [--note T]` | Shows or sets (confirms) the cycle stage / the agent proposes the next stage |
+| `task pick` / `task hub --pane <epic>` | The hub (ctrl+a T t) / the hub pane of an epic's control tab; `task board [epic] [--json\|--once]` prints the Azure/GitHub columns |
+| `task stage <id\|.> [stage]` / `task ready <id\|.> <next> [--note T]` / `task approve <id>` | Shows or sets the stage (build check ship · done discarded paused) / the agent's signal (plan for approval, the check, ship) / approves the plan |
+| `task review-finding <id> add\|set\|list` / `task preflight <id>` | The check's findings (`.task/review.json`) / VPN, DB tunnel, GitHub before the tester |
 | `task epic new` / `task epic close <epic>` / `task move <task> <epic>` | New epic (wizard or flags), archive an epic, move a task between epics |
 | `task panels <id\|.>` | Adds the cycle + map panels to a task already on screen (idle implementer only) |
-| `task migrate-stage [epic] [--apply]` / `--unset-inferred [--apply]` / `--lang-en [--apply]` | Empty state (stage not set) for tasks without one / unsets stages inferred from upstream / rewrites Portuguese values (all dry run by default) |
+| `task migrate-stage [epic] [--apply]` / `--unset-inferred` / `--to-3 [--apply]` | Empty state for tasks without one / unsets stages inferred from upstream / rewrites older values (all dry run by default) |
 | `task cycle <id\|.> [--watch\|--json]` / `task map <id\|.> add-node\|add-edge\|set\|render [--watch]\|order\|mermaid\|show` | Cycle panel / change map |
 | `task bg [id]` | First pane of the task's `bg` tab (created on demand) |
-| `task desk [personal\|<work name>] [--no-agent]` | The account desk with its triage / docs / infra agents |
+| `task desk [personal\|<work name>] [--no-agent]` | The account desk (triage / docs / infra agents), on demand |
 | `task epic relayout <epic> [--apply]` | Moves an existing epic to the current layout; dry run by default |
 | `task agent <id> [implementer\|tester\|reviewer] [--focus]` / `task agent <epic> controller` | Starts or finds a role agent (same session every time) and prints its herdr name |
-| `task epic list\|open <epic> [--no-board]\|pick` | Epics / the epic's control: controller + board (task tabs come on demand) |
+| `task epic list\|open <epic>\|pick` | Epics / the epic's control tab: controller + hub pane (task tabs come on demand) |
 | `task epic sync [--all\|ids]` | Links tasks to their epics (Azure / GitHub), refreshes upstream state and the EPIC.md task lists |
 | `task epic new --github owner/repo "title" [--short S]` | Personal epic: issue labeled `epic` (issues must be enabled on the repository) |
 | `task add-repo <id> <repo> [--variant V \| --branch B]` | One more worktree |
