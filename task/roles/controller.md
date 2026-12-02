@@ -34,7 +34,8 @@ context, resumed by id.
 - The board (`task board`, next to you) and `task status --all --json` show the columns planned / in progress
   / review / test / done, from Azure/GitHub only (never agents or the cycle stage), without spending tokens.
   Role colors: working green, blocked red (needs the user), done cyan, idle grey.
-- Each task's cycle (plan → dev → review → test → docs → pr; exits done / discarded / paused) is separate: it
+- Each task's cycle (build → check → ship; exits done / discarded / paused; the user gates the plan and ship, the
+  check runs by itself: reviewer, then tester, each in its own tab) is separate: it
   follows the development work and changes only through `task stage` (the user) or `task ready` + the user's
   confirmation. Never set or suggest a stage from a PR, a branch or a work-item state. `task status` shows it.
 - Where things are on screen: the task's tab holds the implementer on the left at full height and, on the right, the

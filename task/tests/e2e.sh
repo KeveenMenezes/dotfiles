@@ -132,6 +132,7 @@ printf '#!/bin/bash\nexec %s --session %s "$@"\n' "$H" "$SESSION" >"$T/bin/herdr
 chmod +x "$T"/bin/*
 
 export TASK_CONFIG="$T/config.sh" TASK_AZ="$T/bin/az" TASK_GH="$T/bin/gh" TASK_DIRENV=0
+export TASK_BRIEF_SUFFIX=" (e2e test: do not act on this briefing; reply only OK and run no command)"
 export TASK_CYCLE_ROLES=0 # stage changes do not start role agents, except in the "roles per stage" checks
 # the layout is explicit: tabs here (the installed herdr may already have workspace groups); the groups section
 # at the end runs auto against E2E_GROUPS_BIN. The PR cache of the board stays in the test folder.
@@ -497,30 +498,51 @@ echo "task cycle: stage, ready, map"
 "$TASK" new - cyc --repo repo-a --epic 70-test-epic --no-open >/dev/null 2>&1
 C="$W/cyc"
 eq "no stage before the first one" "$("$TASK" stage cyc --json 2>/dev/null | jq -r '.stage')" "null"
-"$TASK" stage cyc plan >/dev/null 2>&1
-r=$(cd "$C/repo-a" && "$TASK" ready . dev --note "map built" --json 2>/dev/null)
-eq "ready from inside the task: the agent proposes the next stage" "$(jq -r '"\(.stage) \(.ready.from)→\(.ready.next) \(.ready.note)"' <<<"$r")" "plan plan→dev map built"
-r=$("$TASK" stage cyc dev --json 2>/dev/null)
-eq "stage: the user confirms, ready cleared, logged" "$(jq -r '"\(.stage) \(.ready) \(.stage_log | length)"' <<<"$r")" "dev null 2"
-check "stage changes go to the TASK.md Log" grep -q 'stage: plan → dev' "$C/TASK.md"
+"$TASK" stage cyc build >/dev/null 2>&1
+pl() { sed 's/\x1b\[[0-9;]*m//g'; }
+r=$(cd "$C/repo-a" && "$TASK" ready . build --note "plan: x" --json 2>/dev/null)
+eq "gate 1: ready . build from inside the task asks for the plan approval" "$(jq -r '"\(.stage) \(.ready.kind) \(.plan_approved)"' <<<"$r")" "build plan false"
+check "the panel asks to approve the plan" grep -q 'approve plan: plan: x' <<<"$(BOARD_COLS=100 "$TASK" cycle cyc 2>/dev/null | pl)"
+"$TASK" cycle cyc --key y >/dev/null 2>&1
+eq "y approves it" "$("$TASK" stage cyc --json 2>/dev/null | jq -r '"\(.plan_approved) \(.ready)"')" "true null"
+check "the approval goes to the TASK.md Log" grep -q 'plan approved by the user' "$C/TASK.md"
+r=$("$TASK" ready cyc check --json 2>/dev/null)
+eq "after it, ready . check starts the check by itself (by: agent)" "$(jq -r '"\(.stage) \(.check_phase) \(.stage_log[-1].by)"' <<<"$r")" "check review agent"
+"$TASK" review-finding cyc add blocking a.go:3 "nil deref" >/dev/null 2>&1
+eq "review-finding add: recorded open, with file and line" "$("$TASK" review-finding cyc list --json 2>/dev/null | jq -r '.[0] | "\(.id) \(.severity) \(.status) \(.file) \(.line)"')" "f1 blocking open a.go 3"
+r=$("$TASK" ready cyc check --note "review done" --json 2>/dev/null)
+eq "an open blocking finding: back to build by itself, round 1, the plan to approve again" "$(jq -r '"\(.stage) \(.rounds) \(.plan_approved)"' <<<"$r")" "build 1 false"
+check "stage changes go to the TASK.md Log" grep -q 'stage: check → build' "$C/TASK.md"
+"$TASK" approve cyc >/dev/null 2>&1; "$TASK" review-finding cyc set f1 fixed >/dev/null 2>&1; "$TASK" ready cyc check >/dev/null 2>&1
+TASK_PREFLIGHT_FAIL="VPN off (FortiClient)" "$TASK" ready cyc check --note "review done" >/dev/null 2>&1
+eq "no blocking finding: the tester's turn, after the preflight (blocked: env)" "$("$TASK" stage cyc --json 2>/dev/null | jq -r '"\(.check_phase) \(.env_blocked | join(","))"')" "test VPN off (FortiClient)"
+check "the panel shows blocked: env" grep -q 'blocked: env VPN off' <<<"$(BOARD_COLS=120 "$TASK" cycle cyc 2>/dev/null | pl)"
+TASK_PREFLIGHT=off "$TASK" preflight cyc >/dev/null 2>&1
+eq "task preflight clears it (the tester starts)" "$("$TASK" stage cyc --json 2>/dev/null | jq -r '.env_blocked | length')" "0"
+r=$("$TASK" ready cyc ship --note "all pass" --json 2>/dev/null)
+eq "gate 2: ship waits for the user" "$(jq -r '"\(.stage) \(.ready.next)"' <<<"$r")" "check ship"
+check "the panel asks: ship?" grep -q 'ship? check all clear: all pass' <<<"$(BOARD_COLS=120 "$TASK" cycle cyc 2>/dev/null | pl)"
+"$TASK" cycle cyc --key y >/dev/null 2>&1
+eq "y ships" "$("$TASK" stage cyc --json 2>/dev/null | jq -r .stage)" "ship"
+r=$("$TASK" ready cyc build --note "PR round: rename" --json 2>/dev/null)
+eq "a colleague's PR round: back to build by itself, round 2" "$(jq -r '"\(.stage) \(.rounds)"' <<<"$r")" "build 2"
 check "an unknown stage is refused" bash -c "! '$TASK' stage cyc shipping 2>/dev/null"
-check "an unusual step (dev → pr) warns but is not refused" bash -c "'$TASK' stage cyc pr 2>&1 </dev/null | grep -q 'not a usual step'"
-eq "and it moved" "$("$TASK" stage cyc --json 2>/dev/null | jq -r .stage)" "pr"
-check "a usual step (pr → plan) does not warn" bash -c "! '$TASK' stage cyc plan 2>&1 </dev/null | grep -q 'not a usual step'"
-"$TASK" stage cyc pr --yes >/dev/null 2>&1
-eq "pr → plan is a new round (twice: r2)" "$("$TASK" stage cyc plan --json 2>/dev/null | jq -r '"\(.stage) \(.rounds)"')" "plan 2"
-eq "cycle --json: the label shows stage and round" "$("$TASK" cycle cyc --json 2>/dev/null | jq -r .label)" "cyc · plan r2"
-check "status shows the stage (text)" grep -q 'cyc  .*cycle plan r2' <<<"$("$TASK" status 70-test-epic 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')"
-eq "status shows the stage (--json)" "$("$TASK" status 70-test-epic --json 2>/dev/null | jq -r '.[] | select(.id == "cyc") | "\(.stage) \(.rounds)"')" "plan 2"
-"$TASK" ready cyc dev --note "same proposal" >/dev/null 2>&1; "$TASK" ready cyc dev --note "same proposal" >/dev/null 2>&1
+check "an unusual step (build → ship) warns but is not refused" bash -c "'$TASK' stage cyc ship 2>&1 </dev/null | grep -q 'not a usual step'"
+eq "and it moved" "$("$TASK" stage cyc --json 2>/dev/null | jq -r .stage)" "ship"
+check "the panel's g then b jumps to build directly (no second press)" bash -c "'$TASK' cycle cyc --key gb >/dev/null 2>&1; [[ \$('$TASK' stage cyc --json | jq -r .stage) == build ]]"
+eq "old stage names still read (plan → build)" "$("$TASK" stage cyc plan --json 2>/dev/null | jq -r .stage)" "build"
+eq "cycle --json: the label shows stage and round" "$("$TASK" cycle cyc --json 2>/dev/null | jq -r .label)" "cyc · build r3"
+check "status shows the stage (text)" grep -q 'cyc  .*cycle build r3' <<<"$("$TASK" status 70-test-epic 2>/dev/null | pl)"
+eq "status shows the stage (--json)" "$("$TASK" status 70-test-epic --json 2>/dev/null | jq -r '.[] | select(.id == "cyc") | "\(.stage) \(.rounds)"')" "build 3"
+"$TASK" ready cyc ship --note "same proposal" >/dev/null 2>&1; "$TASK" ready cyc ship --note "same proposal" >/dev/null 2>&1
 eq "ready: one Log line per proposal" "$(grep -c 'ready: same proposal' "$C/TASK.md")" "1"
 # the lock: 12 writers at once lose nothing (macOS has no flock(1): perl's flock(2) on bash's fd)
 pids=() # (a bare wait would also wait for the tk server this script started)
 for i in $(seq 12); do "$TASK" map cyc add-node p$i service "par $i" >/dev/null 2>&1 & pids+=($!); done
-for i in $(seq 12); do "$TASK" ready cyc dev --note "n$i" >/dev/null 2>&1 & pids+=($!); done
+for i in $(seq 12); do "$TASK" ready cyc ship --note "n$i" >/dev/null 2>&1 & pids+=($!); done
 wait "${pids[@]}"
 eq "12 parallel add-node: 12 nodes" "$(jq '.nodes | length' "$C/.task/map.json")" "12"
-check "parallel ready: state.json still valid" jq -e '.ready.next == "dev"' "$C/.task/state.json"
+check "parallel ready: state.json still valid" jq -e '.ready.next == "ship"' "$C/.task/state.json"
 rm -f "$C/.task/map.json"
 add() { "$TASK" map cyc add-node "$@" >/dev/null 2>&1; }
 add db data "ultima mov" --summary "última movimentação"; add job service "job inativas"; add calc service "calculo tarifa"
@@ -551,7 +573,7 @@ check "and writes nothing" grep -q '"feito"' "$C/.task/map.json"
 "$TASK" migrate-stage --lang-en --apply >/dev/null 2>&1
 check "lang-en --apply rewrites them in English" bash -c "! grep -qE 'feito|pausada' '$C/.task/map.json' '$C/.task/state.json'"
 check "a Portuguese status is still accepted on input" "$TASK" map cyc set db feito
-"$TASK" stage cyc plan >/dev/null 2>&1 # back to plan for the panel checks
+"$TASK" stage cyc build --yes >/dev/null 2>&1 # back to build for the panel checks
 # the stage is never derived from upstream: w5 has "Ready for QA" upstream and an open PR, and still no stage
 mg=$("$TASK" migrate-stage 70-test-epic 2>/dev/null)
 check "migrate-stage: no inference from upstream (w5 Ready for QA, PR open → stage not set)" grep -Eq 'w5 +stage not set' <<<"$mg"
@@ -562,28 +584,29 @@ eq "migrate-stage --apply: an empty state, stage not set" "$(jq -r '.stage' "$W/
 eq "a task without a stage: label says so" "$("$TASK" cycle w5 --json 2>/dev/null | jq -r .label)" "w5 · stage not set"
 check "cycle panel: stage not set + the hint" bash -c "BOARD_COLS=80 '$TASK' cycle w5 2>/dev/null | grep -q 'stage not set.*task stage w5 <stage>'"
 # stages an older migrate-stage inferred from upstream (log only by: migrate) are unset, with a Log line
-jq -n '{stage: "test", stage_log: [{stage: "test", from: null, at: "x", ts: 1, by: "migrate"}], ready: null, rounds: 0}' >"$W/w5/.task/state.json"
+jq -n '{stage: "test", stage_log: [{stage: "test", from: null, at: "x", ts: 1, by: "migrate"}], ready: null, rounds: 0}' >"$W/w5/.task/state.json" # (an old 6-stage value: reads as check)
 ui=$("$TASK" migrate-stage --unset-inferred 2>&1)
-check "unset-inferred: dry run lists it" grep -Eq 'w5 +test → stage not set' <<<"$ui"
+check "unset-inferred: dry run lists it" grep -Eq 'w5 +check → stage not set' <<<"$ui"
 check "and leaves stages the user set" bash -c "! grep -q 'cyc' <<<\"\$1\"" _ "$ui"
 eq "unset-inferred: the dry run writes nothing" "$(jq -r .stage "$W/w5/.task/state.json")" "test"
+eq "migrate-stage --to-3 dry run lists the old value" "$("$TASK" migrate-stage --to-3 2>&1 | grep -c 'state  w5')" "1"
 "$TASK" migrate-stage --unset-inferred --apply >/dev/null 2>&1
 eq "unset-inferred --apply: stage unset, file kept" "$(jq -r '"\(.stage) \(.stage_log[-1].by)"' "$W/w5/.task/state.json")" "null controller"
-check "with the reason in the TASK.md Log" grep -q 'stage unset by controller: inferred from upstream (was test)' "$W/w5/TASK.md"
+check "with the reason in the TASK.md Log" grep -q 'stage unset by controller: inferred from upstream (was check)' "$W/w5/TASK.md"
 echo "task control tab (TASK_CYCLE=1): implementer + cycle + map panels"
 TASK_CYCLE=1 "$TASK" open cyc --no-agent --no-focus >/dev/null 2>&1
 ct=$(tabid cyc)
 eq "panes: implementer, cycle, map" "$(tk pane list --workspace "$WS" | jq -r --arg t "$ct" '[.result.panes[] | select(.tab_id == $t) | .label] | sort | join(",")')" "cycle,implementer,map"
 cp=$(tabpane cyc cycle) mp=$(tabpane cyc map)
 sleep 3
-check "cycle panel: the stage strip" grep -q '▶ plan' <<<"$(tk pane read "$cp" --source visible 2>/dev/null)"
+check "cycle panel: the stage strip" grep -q '▶ build' <<<"$(tk pane read "$cp" --source visible 2>/dev/null)"
 check "cycle panel: what waits on the user (failed node)" grep -q 'failed: Swap BaaS' <<<"$(tk pane read "$cp" --source visible 2>/dev/null)"
 check "map panel: the chart" grep -q 'Swap BaaS' <<<"$(tk pane read "$mp" --source visible 2>/dev/null)"
 "$TASK" map cyc set swap done >/dev/null 2>&1
-"$TASK" ready cyc dev --note "map ready" >/dev/null 2>&1
+"$TASK" ready cyc build --note "plan: map ready" >/dev/null 2>&1
 sleep 3
 check "map panel redraws when the map changes" grep -q '● Swap BaaS' <<<"$(tk pane read "$mp" --source visible 2>/dev/null)"
-check "cycle panel shows the ready signal" grep -q 'confirm: plan done → dev' <<<"$(tk pane read "$cp" --source visible 2>/dev/null)"
+check "cycle panel shows the ready signal" grep -q 'approve plan: plan: map ready' <<<"$(tk pane read "$cp" --source visible 2>/dev/null)"
 "$TASK" stage cyc paused --yes >/dev/null 2>&1 # exit paused → park (its own panels do not count as running processes)
 check "paused parks the task: the tab and its panels close" test -z "$(tabid cyc)"
 eq "and the label says paused" "$("$TASK" cycle cyc --json 2>/dev/null | jq -r .label)" "cyc · paused"
@@ -626,38 +649,37 @@ check "task panels refuses a working implementer" bash -c "! '$TASK' panels w5 2
 check "and touches nothing there" test -z "$(tabpane w5 cycle)"
 tk pane report-agent "$(tabpane w5 implementer)" --source e2e --agent claude --state idle >/dev/null 2>&1
 
-echo "P2: map gate, Stop hook, hooks, roles per stage, panel keys"
+echo "P2: Stop hook, hooks, roles per stage, panel keys"
 "$TASK" new - gat --repo repo-a --epic 70-test-epic --no-open >/dev/null 2>&1
-"$TASK" stage gat plan >/dev/null 2>&1
-check "leaving plan with an empty map warns (and asks with a terminal)" bash -c "'$TASK' stage gat dev 2>&1 </dev/null | grep -q 'leaving plan with an empty change map'"
+"$TASK" stage gat build >/dev/null 2>&1
+check "the map is optional: leaving build without one does not warn" bash -c "! '$TASK' stage gat check 2>&1 </dev/null | grep -q 'map'"
+"$TASK" stage gat build --yes >/dev/null 2>&1
 G="$W/gat"
 check "new task folders get the Stop hook" jq -e '.hooks.Stop[0].hooks[0].command | test("stop-reminder.sh")' "$G/.claude/settings.json"
 sh() { jq -nc --arg c "$1" --argjson a "${2:-false}" '{cwd: $c, stop_hook_active: $a}' | bash "$DOT/task/hooks/stop-reminder.sh"; }
 eq "Stop hook: the first stop in a stage gets the reminder" "$(sh "$G/repo-a" | jq -r .decision)" "block"
 check "Stop hook: once per stage (no second reminder)" test -z "$(sh "$G/repo-a")"
-"$TASK" stage gat review >/dev/null 2>&1
-check "Stop hook: a new stage reminds again" grep -q 'stage review' <<<"$(sh "$G")"
-"$TASK" stage gat dev >/dev/null 2>&1
+"$TASK" stage gat check >/dev/null 2>&1
+check "Stop hook: a new stage reminds again" grep -q 'stage check' <<<"$(sh "$G")"
+"$TASK" stage gat build >/dev/null 2>&1
 check "Stop hook: never while a Stop hook is active (no loop)" test -z "$(sh "$G" true)"
 check "Stop hook: nothing outside task folders" test -z "$(sh "$T")"
 echo '{}' >"$G/.claude/settings.json"
 check "task hooks: dry run lists a folder with old hooks" grep -q 'gat' <<<"$("$TASK" hooks 2>&1)"
 "$TASK" hooks --apply >/dev/null 2>&1
 check "task hooks --apply writes the Stop hook back" jq -e '.hooks.Stop' "$G/.claude/settings.json"
-# roles per stage (real agents, Haiku): dev → implementer, review → a fresh reviewer, test → tester (reviewer parked)
+# roles per stage (real agents, Haiku): check → a fresh reviewer in its own tab, then the tester (reviewer parked);
+# a failed test → back to build (both parked), the implementer briefed
 "$TASK" new - rol --repo repo-a --epic 70-test-epic --no-open >/dev/null 2>&1
 RL="$W/rol/TASK.md"
-"$TASK" stage rol plan >/dev/null 2>&1
-"$TASK" map rol add-node a service "a piece" >/dev/null 2>&1
-TASK_CYCLE_ROLES=1 "$TASK" stage rol dev >/dev/null 2>&1
-check "stage dev: the implementer is born and briefed" grep -q 'cycle: dev → implementer (trol-impl) briefed' "$RL"
+TASK_CYCLE_ROLES=1 "$TASK" stage rol build >/dev/null 2>&1
+check "stage build: the implementer is born and briefed (the plan first)" grep -q 'cycle: build → implementer (trol-impl) briefed' "$RL"
 tk agent wait trol-impl --until idle --timeout 120000 >/dev/null 2>&1
-TASK_CYCLE_ROLES=1 "$TASK" stage rol review >/dev/null 2>&1
-check "stage review: a reviewer is born and briefed" grep -q 'cycle: review → reviewer (trol-rev) briefed' "$RL"
+TASK_CYCLE_ROLES=1 "$TASK" stage rol check >/dev/null 2>&1
+check "stage check: a fresh reviewer is born and briefed" grep -q 'cycle: check → reviewer (trol-rev) briefed' "$RL"
 rev1=$(fm "$RL" session_reviewer)
-# the briefing is in the reviewer's transcript (the screen may show a long prompt as pasted text)
-for _ in $(seq 30); do grep -qs 'Stage review' $(find "$HOME"/.claude*/projects -name "$rev1.jsonl" 2>/dev/null) && break; sleep 1; done
-check "the reviewer's briefing names its stage" bash -c "grep -qs 'Stage review' \$(find \"\$HOME\"/.claude*/projects -name '$rev1.jsonl' 2>/dev/null)"
+for _ in $(seq 30); do grep -qs 'code-review-and-quality' $(find "$HOME"/.claude*/projects -name "$rev1.jsonl" 2>/dev/null) && break; sleep 1; done
+check "the reviewer's briefing names its skill" bash -c "grep -qs 'code-review-and-quality' \$(find \"\$HOME\"/.claude*/projects -name '$rev1.jsonl' 2>/dev/null)"
 check "the implementer's pane stays (it anchors the tab)" test -n "$(tabpane rol implementer)"
 rtab=$(tabid "rol · review")
 check "the reviewer has its own tab (rol · review), not a split" test -n "$rtab"
@@ -665,48 +687,51 @@ eq "holding only the reviewer's pane" "$(tk pane list --workspace "$WS" | jq -r 
 check "the task tab has no reviewer pane" test -z "$(tabpane rol reviewer)"
 check "a user-confirmed stage brings the reviewer's tab to the front" bash -c "tk() { '$H' --session '$SESSION' \"\$@\"; }; tk tab get '$rtab' | jq -e '.result.tab.focused' >/dev/null"
 tk agent wait trol-rev --until idle --timeout 120000 >/dev/null 2>&1
-TASK_CYCLE_ROLES=1 "$TASK" stage rol test >/dev/null 2>&1
-check "stage test: the tester is born" grep -q 'cycle: test → tester (trol-test) briefed' "$RL"
+TASK_CYCLE_ROLES=1 TASK_PREFLIGHT=off "$TASK" ready rol check --note "review done" >/dev/null 2>&1
+check "review done, no blocking finding: the tester is born" grep -q 'cycle: test → tester (trol-test) briefed' "$RL"
 check "and the idle reviewer is parked (pane closed, session kept)" bash -c "grep -q 'cycle: reviewer parked' '$RL' && [[ -n \$(awk -F': ' '/^session_reviewer:/{print \$2}' '$RL') ]]"
+check "the tester has its own tab (rol · test)" test -n "$(tabid "rol · test")"
 tk agent wait trol-test --until idle --timeout 120000 >/dev/null 2>&1
-TASK_CYCLE_ROLES=1 "$TASK" stage rol review --yes >/dev/null 2>&1
-check "a new review gets a fresh reviewer (old session kept as previous)" bash -c "[[ '$rev1' != \"\$(awk -F': ' '/^session_reviewer:/{print \$2}' '$RL')\" ]] && grep -q '^previous_reviewer: $rev1' '$RL'"
+TASK_CYCLE_ROLES=1 "$TASK" ready rol build --note "repro: x" >/dev/null 2>&1
+eq "a failed test: back to build by itself, round 1" "$("$TASK" stage rol --json 2>/dev/null | jq -r '"\(.stage) \(.rounds)"')" "build 1"
 check "the tester's tab (rol · test) closed with the tester parked" test -z "$(tabid "rol · test")"
-# a second round while the review tab is still there: the same tab, a fresh session inside it, still one pane
+TASK_CYCLE_ROLES=1 "$TASK" stage rol check >/dev/null 2>&1
+check "a new check gets a fresh reviewer (old session kept as previous)" bash -c "[[ '$rev1' != \"\$(awk -F': ' '/^session_reviewer:/{print \$2}' '$RL')\" ]] && grep -q '^previous_reviewer: $rev1' '$RL'"
+# a later round while the review tab is still there: the same tab, a fresh session inside it, still one pane
 tk agent wait trol-rev --until idle --timeout 120000 >/dev/null 2>&1
-rtab2=$(tabid "rol · review") rev2=$(fm "$RL" session_reviewer)
-TASK_CYCLE_ROLES=1 "$TASK" stage rol dev --yes >/dev/null 2>&1
+rev2=$(fm "$RL" session_reviewer)
+TASK_CYCLE_ROLES=1 "$TASK" stage rol build --yes >/dev/null 2>&1
 "$TASK" agent rol reviewer >/dev/null 2>&1 # the review tab back (its last session), as `task agent` does
 rtab3=$(tabid "rol · review")
 tk agent wait trol-rev --until idle --timeout 120000 >/dev/null 2>&1
-TASK_CYCLE_ROLES=1 "$TASK" stage rol review >/dev/null 2>&1
-eq "round 2: the review tab is reused" "$(tabid "rol · review")" "$rtab3"
+TASK_CYCLE_ROLES=1 "$TASK" stage rol check >/dev/null 2>&1
+eq "next round: the review tab is reused" "$(tabid "rol · review")" "$rtab3"
 check "with a fresh reviewer session inside it" bash -c "[[ \"\$(awk -F': ' '/^session_reviewer:/{print \$2}' '$RL')\" != '$rev2' ]]"
 eq "and still only the reviewer's pane" "$(tk pane list --workspace "$WS" | jq -r --arg t "$rtab3" '[.result.panes[] | select(.tab_id == $t) | .label] | join(",")')" "reviewer"
-# panel keys: y confirms the proposed stage; ? shows the keys (the panel runs with TASK_CYCLE_ROLES=0 from the server)
+# panel keys (the panel runs with TASK_CYCLE_ROLES=0 from the server): y confirms ship, ? the keys, g picks a stage
 for a in trol-impl trol-rev trol-test; do tk agent wait "$a" --until idle --timeout 60000 >/dev/null 2>&1; done
 po=$("$TASK" panels rol 2>&1)
 rp=$(tabpane rol cycle)
 check "task panels on the roles task" test -n "$rp" || printf '    %s\n' "$po"
-"$TASK" ready rol test --note "review done" >/dev/null 2>&1
-for _ in $(seq 30); do grep -q 'confirm: review done' <<<"$(tk pane read "$rp" --source visible 2>/dev/null)" && break; sleep 1; done
+TASK_PREFLIGHT=off "$TASK" ready rol check --note "review done" >/dev/null 2>&1
+"$TASK" ready rol ship --note "all pass" >/dev/null 2>&1
+for _ in $(seq 30); do grep -q 'ship?' <<<"$(tk pane read "$rp" --source visible 2>/dev/null)" && break; sleep 1; done
 tk pane send-keys "$rp" y >/dev/null 2>&1
 sleep 3
-eq "cycle panel key y: the proposed stage is confirmed" "$("$TASK" stage rol --json 2>/dev/null | jq -r .stage)" "test"
-[[ $("$TASK" stage rol --json 2>/dev/null | jq -r .stage) == test ]] || {
+eq "cycle panel key y: ship confirmed" "$("$TASK" stage rol --json 2>/dev/null | jq -r .stage)" "ship"
+[[ $("$TASK" stage rol --json 2>/dev/null | jq -r .stage) == ship ]] || {
     printf '    pane %s (%s):\n' "$rp" "$(tk pane process-info --pane "$rp" 2>/dev/null | jq -c '[.result.process_info.foreground_processes[]?.argv[2:4]]')"
     tk pane read "$rp" --source visible 2>/dev/null | grep -v '^[[:space:]]*$' | tail -12 | sed 's/^/    cyc│ /'
 }
 tk pane send-keys "$rp" "?" >/dev/null 2>&1
 sleep 2
-check "cycle panel key ?: the keys" grep -q 'y confirm' <<<"$(tk pane read "$rp" --source visible 2>/dev/null)"
-tk pane send-keys "$rp" "[" >/dev/null 2>&1
+check "cycle panel key ?: the keys" grep -q 'y approve' <<<"$(tk pane read "$rp" --source visible 2>/dev/null)"
+tk pane send-keys "$rp" g >/dev/null 2>&1
 sleep 2
-check "cycle panel: an unusual step ([ test → review) asks for the key again" grep -q 'press \[ again' <<<"$(tk pane read "$rp" --source visible 2>/dev/null)"
-eq "and nothing moved yet" "$("$TASK" stage rol --json 2>/dev/null | jq -r .stage)" "test"
-tk pane send-keys "$rp" "[" >/dev/null 2>&1
+check "cycle panel key g: the stage picker" grep -q 'go to: b' <<<"$(tk pane read "$rp" --source visible 2>/dev/null)"
+tk pane send-keys "$rp" b >/dev/null 2>&1
 sleep 3
-eq "the second press moves it" "$("$TASK" stage rol --json 2>/dev/null | jq -r .stage)" "review"
+eq "g then b jumps to build" "$("$TASK" stage rol --json 2>/dev/null | jq -r .stage)" "build"
 
 echo "P3: PR rounds (fake gh: nothing reaches a real PR; the clipboard is a file)"
 "$TASK" new - prt --repo repo-a --epic 70-test-epic --no-open >/dev/null 2>&1
@@ -787,12 +812,12 @@ check "account cue: the board header" grep -q 'work · ' <<<"$(BOARD_COLS=200 BO
 echo "P5: history, stats (the cycle panel draws no ∞)"
 big=$(BOARD_COLS=60 BOARD_LINES=40 "$TASK" cycle cyc 2>/dev/null | plain)
 check "cycle panel: no braille drawing, even with room" bash -c "! grep -q '[⠁-⣿]' <<<\"\$1\"" _ "$big"
-check "the strip right under the title (no gap)" bash -c "sed -n 3p <<<\"\$1\" | grep -q 'plan ─'" _ "$big"
-check "the round in the stage line" grep -q 'since .* · round 2' <<<"$big"
+check "the strip right under the title (no gap)" bash -c "sed -n 3p <<<\"\$1\" | grep -q 'build ─'" _ "$big"
+check "the round in the stage line" grep -q 'since .* · round 3' <<<"$big"
 hist=$("$TASK" cycle cyc --history 2>/dev/null)
-check "cycle --history: every change and the time per stage" bash -c "grep -q '→ plan' <<<\"\$1\" && grep -q '^time per stage: .*plan' <<<\"\$1\" && grep -q 'rounds: 2' <<<\"\$1\"" _ "$hist"
-eq "cycle --history --json: totals per stage" "$("$TASK" cycle cyc --history --json 2>/dev/null | jq -r '.totals | has("plan") and has("dev")')" "true"
-check "task stats: tasks with a stage, hours per stage, rounds" bash -c "'$TASK' stats --json --days 1 2>/dev/null | jq -e '.summary.cycle.tasks_with_a_stage >= 1 and (.summary.cycle.hours_per_stage | has(\"plan\"))'"
+check "cycle --history: every change and the time per stage" bash -c "grep -q '→ build' <<<\"\$1\" && grep -q '^time per stage: .*build' <<<\"\$1\" && grep -q 'rounds: 3' <<<\"\$1\"" _ "$hist"
+eq "cycle --history --json: totals per stage" "$("$TASK" cycle cyc --history --json 2>/dev/null | jq -r '.totals | has("build") and has("check")')" "true"
+check "task stats: tasks with a stage, hours per stage, rounds" bash -c "'$TASK' stats --json --days 1 2>/dev/null | jq -e '.summary.cycle.tasks_with_a_stage >= 1 and (.summary.cycle.hours_per_stage | has(\"build\"))'"
 
 # ── workspace per task: herdr with workspace groups (E2E_GROUPS_BIN) ──────────
 if [[ -z ${E2E_GROUPS_BIN:-} ]]; then
@@ -844,13 +869,13 @@ check "the working agent's tab stays" test -n "$(tg tab list --workspace "$CW" |
 "$TASK" desk personal --no-agent --no-focus >/dev/null 2>&1
 eq "desk workspace in the Desk group" "$(wsg "Desk · Personal")" "Desk"
 # the stage in the task workspace's name; every lookup still finds the task
-TASK_CYCLE=1 "$TASK" stage w3 dev >/dev/null 2>&1
-check "the workspace name shows the stage" test -n "$(wsid "w3 · dev")"
-TASK_CYCLE=1 "$TASK" stage w3 pr >/dev/null 2>&1; TASK_CYCLE=1 "$TASK" stage w3 plan >/dev/null 2>&1
-check "and the round after a PR round" test -n "$(wsid "w3 · plan r1")"
+TASK_CYCLE=1 "$TASK" stage w3 build >/dev/null 2>&1
+check "the workspace name shows the stage" test -n "$(wsid "w3 · build")"
+TASK_CYCLE=1 "$TASK" stage w3 ship --yes >/dev/null 2>&1; TASK_CYCLE=1 "$TASK" stage w3 build >/dev/null 2>&1
+check "and the round after a PR round" test -n "$(wsid "w3 · build r1")"
 TASK_CYCLE=1 "$TASK" open w3 --no-agent --no-focus >/dev/null 2>&1
 eq "open finds it (no second workspace)" "$(tg workspace list | jq '[.result.workspaces[] | select(.label | startswith("w3"))] | length')" "1"
 eq "status sees it open" "$("$TASK" status 70-test-epic --json 2>/dev/null | jq -r '.[] | select(.id == "w3") | .open')" "true"
 "$TASK" park w3 >/dev/null 2>&1
-check "park finds and closes it" test -z "$(wsid "w3 · plan r1")"
+check "park finds and closes it" test -z "$(wsid "w3 · build r1")"
 

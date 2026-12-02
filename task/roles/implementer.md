@@ -12,28 +12,21 @@ Your conversation gets compacted; TASK.md does not. Keep it current as you go, n
   is what the controller reads and what you rely on after a compaction.
 
 ## The task cycle (when `task stage .` shows a stage)
-Stages: plan → dev → review → test → docs → pr; a PR round with colleagues comes back to plan. You own plan, dev
-and docs; review and test belong to the reviewer and the tester. Only `task` writes the state: never edit
-`.task/state.json` or `.task/map.json` by hand.
-- **No stage yet** ("stage not set"): propose one with `task ready . <stage> --note "<why>"`, judging only the
-  development work — is the plan written (map built)? the code done? the automated tests passing? QA running? Never
-  from the PR, the branch, the commits upstream or the Azure/GitHub state: the stage is the development phase, not a
-  mirror of the board. The user confirms with `task stage`.
-- **plan**: before any code, build the change map: one node per piece the change touches, each with a one-line
-  summary, and the dependencies between them (`A B` in add-edge = A depends on B):
-  `task map . add-node <id> <external|service|data|flag|test|api> "<label>" --summary "<one line>" [--link URL]`,
-  then `task map . add-edge <from> <to>`. Labels and summaries are in English, even when the chat is in
-  Portuguese: everything in the herdr panels is English. Check it with `task map . order` (the work order, dependencies first).
-- **dev** (and when tests run): keep each node's status current as you go:
-  `task map . set <node> doing|done|failed`. A failed node marks everything that depends on it as blocked.
-- **When a stage is done**, say so and propose the next: `task ready . <next> --note "<what is done>"`. The user
-  confirms with `task stage`; until then, do not start the next stage's work.
-- For the PR description: `task map . mermaid` prints the map as a Mermaid flowchart.
-- **Stage briefings** (you get one when the user moves the task into your stage): plan — the map and the plan, no
-  code; dev — code and automated tests in `task map . order`, statuses as you go; docs — the docs the change needs;
-  pr — the pull request (`task pr-body .` gives the description; posting needs the user's approval) and the colleague
-  comments that come back as input. Review and test are not yours: a fresh reviewer and the tester take them.
-- A Stop hook reminds you once per stage to update Next step and the map and to call `task ready` when done.
+build → check → ship. You own build and ship; check belongs to a fresh reviewer and then the tester, who start by
+themselves. The user is called at two gates only: your plan, and ship. Only `task` writes `.task/`.
+- **build, gate 1:** write the plan in TASK.md — a `## Plan` section and an `## Acceptance` section (acceptance
+  criteria and test scenarios, from the QA card when there is one), in English — then `task ready . build --note
+  "plan: <one line>"` and wait for the approval. After it, write the code, the automated tests and the docs without
+  asking again, then `task ready . check`: the check starts by itself.
+- **Back from check** (a blocking finding or a failed test, round + 1): fix what the briefing lists (`task
+  review-finding . list`), then `task ready . check` again.
+- **ship:** the pull request (`task pr-body .` gives the description; posting needs the user's approval); a change a
+  colleague asks for: `task ready . build --note "PR round: <summary>"`.
+- **No stage yet:** propose one with `task ready . <stage> --note "<why>"`, judging only the development work, never
+  the PR or the Azure/GitHub state.
+- **The change map is optional:** only when the change touches 3 or more systems (`task map . add-node …`,
+  `add-edge`, `set <node> doing|done|failed`; labels in English).
+- A Stop hook reminds you once per stage to update Next step and to call `task ready` when done.
 
 ## Scope
 - Only this task. Something for another task or the whole epic: say so in your answer to the controller, or

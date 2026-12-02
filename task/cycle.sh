@@ -5,21 +5,29 @@
 # touches and what depends on what. Panels: `task cycle <id> --watch` and `task map <id> render --watch`, opened next
 # to the implementer by the task's control tab (TASK_CYCLE=1).
 #
-#   state.json  {stage, stage_log: [{stage, from, at, ts, by}], ready: {next, from, at, ts, note} | null, rounds}
+#   state.json  {stage, stage_log: [{stage, from, at, ts, by}], ready: {next, from, at, ts, note, kind} | null, rounds,
+#                plan_approved, check_phase: review|test, env_blocked: [..]}
+# The cycle (simplification 2026-12-02): build → check → ship; exits done / discarded / paused. Two user gates: the
+# plan (task ready . build --note "plan: …" → y) and ship (after a clean check). build → check and every way back to
+# build (a blocking finding, a failed test, a colleague's PR round) happen by themselves.
 #   map.json    {nodes: [{id, kind, label, summary, status, link}], edges: [{from, to}]}   (from depends on to)
 
-CYCLE_STAGES=(plan dev review test docs pr)
+CYCLE_STAGES=(build check ship)
 CYCLE_EXITS=(done discarded paused)
 # Portuguese exits written before the panels went English (2026-11-30) still read: normalized on read and on the next
 # write (task migrate-stage --lang-en rewrites them all at once)
-CYCLE_EN_JQ='def en: if . == "descartada" then "discarded" elif . == "pausada" then "paused" else . end;
+# Older values still read: Portuguese exits and the 6-stage cycle (plan/dev/docs → build, review/test → check, pr → ship)
+CYCLE_EN_JQ='def en: ({"descartada": "discarded", "pausada": "paused", "plan": "build", "dev": "build", "docs": "build",
+        "review": "check", "test": "check", "pr": "ship"}[.] // .);
     def opt_en: if . == null then . else en end;
-    .stage |= opt_en | .stage_log |= map(.stage |= opt_en | .from |= opt_en) |
+    .stage |= opt_en | .stage_log |= ((. // []) | map(.stage |= opt_en | .from |= opt_en)) |
     .ready |= (if . == null then . else (.next |= opt_en | .from |= opt_en) end)'
-cycle_norm() { case $1 in descartada) echo discarded ;; pausada) echo paused ;; *) echo "$1" ;; esac; }
+cycle_norm() {
+    case $1 in descartada) echo discarded ;; pausada) echo paused ;; plan | dev | docs) echo build ;; review | test) echo check ;;
+    pr) echo ship ;; *) echo "$1" ;; esac
+}
 CYCLE_STAGE_COLOR=( # one color per stage, everywhere (strip, labels)
-    [0]=$'\033[38;2;198;120;221m' [1]=$'\033[38;2;41;184;219m' [2]=$'\033[38;2;255;192;102m'
-    [3]=$'\033[38;2;152;195;121m' [4]=$'\033[38;2;86;182;194m' [5]=$'\033[38;2;229;192;123m'
+    [0]=$'\033[38;2;41;184;219m' [1]=$'\033[38;2;255;192;102m' [2]=$'\033[38;2;152;195;121m'
 )
 
 cycle_valid() { local s; for s in "${CYCLE_STAGES[@]}" "${CYCLE_EXITS[@]}"; do [[ $1 == "$s" ]] && return 0; done; return 1; }
@@ -92,15 +100,12 @@ cycle_relabel() { # id: the task's own workspace shows the stage (TASK_CYCLE=1, 
 
 task_log() { printf -- '- %s %s\n' "$(date '+%F %H:%M')" "$2" >>"$(task_dir "$1")/TASK.md"; }
 
-cycle_step_ok() { # prev next -> 0 for a usual transition (spec §2): forward one step, back to dev or plan, pr → plan,
-    # any → paused / discarded, done only from pr; from no stage or from paused anything goes
-    local p=$1 n=$2 pi ni
+cycle_step_ok() { # prev next -> 0 for a usual transition: build → check → ship, back to build from check or ship (a new
+    # round), any → paused / discarded, done only from ship; from no stage or from paused anything goes
+    local p=$1 n=$2
     [[ -z $p || $p == paused || $p == "$n" || $n == paused || $n == discarded ]] && return 0
-    [[ $n == done ]] && { [[ $p == pr ]]; return; }
-    pi=$(cycle_index "$p") ni=$(cycle_index "$n")
-    ((pi < 0 || ni < 0)) && return 1
-    ((ni == pi + 1)) && return 0
-    [[ $n == dev || $n == plan ]] && ((ni < pi)) && return 0
+    [[ $n == done ]] && { [[ $p == ship ]]; return; }
+    case "$p:$n" in build:check | check:ship | check:build | ship:build) return 0 ;; esac
     return 1
 }
 
@@ -126,15 +131,14 @@ cmd_stage() { # <id|.> [stage] [--yes] [--json]: show or set the stage (the user
         cycle_valid "$s" || die "stage '$s': one of ${CYCLE_STAGES[*]} or an exit: ${CYCLE_EXITS[*]}"
         prev=$(state_read "$id" | jq -r '.stage // ""')
         if ! cycle_step_ok "$prev" "$s"; then # unusual: warn and ask, never refuse
-            warn "$(task_label "$id"): $prev → $s is not a usual step (forward one, back to dev/plan, pr → plan, done only from pr)"
+            warn "$(task_label "$id"): $prev → $s is not a usual step (build → check → ship, back to build, done only from ship)"
             ((yes)) || cycle_ask "move anyway?" || { info "stage unchanged ($prev)"; return 0; }
         fi
-        if cycle_map_gate "$id" "$prev" "$s"; then # leaving plan with an empty map (spec §4)
-            warn "$(task_label "$id"): leaving plan with an empty change map (task map $id add-node …)"
-            ((yes)) || cycle_ask "leave plan anyway?" || { info "stage unchanged ($prev)"; return 0; }
-        fi
         with_lock "$(state_file "$id")" state_apply "$id" --arg s "$s" --arg by "${TASK_STAGE_BY:-user}" '
-            .rounds = ((.rounds // 0) + (if .stage == "pr" and $s == "plan" then 1 else 0 end)) |
+            ((.stage == "check" or .stage == "ship") and $s == "build") as $back |
+            .rounds = ((.rounds // 0) + (if $back then 1 else 0 end)) |
+            .plan_approved = (if $back or .stage == null then false else (.plan_approved // false) end) |
+            .check_phase = (if $s == "check" then "review" else null end) | .env_blocked = [] |
             .stage_log = ((.stage_log // []) + [{stage: $s, from: .stage, at: $now, ts: (now | floor), by: $by}]) |
             .stage = $s | .ready = null'
         [[ $prev != "$s" ]] && task_log "$id" "stage: ${prev:-none} → $s"
@@ -146,26 +150,21 @@ cmd_stage() { # <id|.> [stage] [--yes] [--json]: show or set the stage (the user
     else info "$(task_label "$id"): $(state_read "$id" | jq -r '(.stage // "stage not set (task stage '"$id"' <stage>)") + (if .ready then " · ready for \(.ready.next) (task stage '"$id"' \(.ready.next))" else "" end)')"; fi
 }
 
-cycle_map_gate() { # id prev next -> 0 when leaving plan (to a stage) with an empty map
-    [[ $2 == plan && $3 != plan && $3 != paused && $3 != discarded ]] || return 1
-    [[ $(python3 -I "$DOT/task/map.py" "$(map_file "$1")" show 2>/dev/null | jq '.nodes | length') == 0 ]]
-}
+cycle_role_of() { case $1 in check) echo reviewer ;; build | ship) echo implementer ;; esac; } # check: the tester follows the reviewer
 
-cycle_role_of() { case $1 in review) echo reviewer ;; test) echo tester ;; plan | dev | docs | pr) echo implementer ;; esac; }
-
-cycle_briefing() { # id stage -> the message the stage's role gets when the stage starts (spec §3)
-    local id=$1 s=$2 r what
+cycle_briefing() { # id stage|plan-approved|test -> the message a role gets when its part starts
+    local id=$1 s=$2 r what f
     r=$(state_read "$id" | jq -r '.rounds // 0')
     case $s in
-    plan) what="build or refresh the change map (task map . add-node / add-edge, labels and summaries in English) and the plan in TASK.md; no code yet" ;;
-    dev) what="write the code and the automated tests, in the order of task map . order; set each node's status (task map . set <node> doing|done|failed)" ;;
-    review) what="fresh, read-only review of the change (the diff of the task branch, or of what changed since the last review in a new round); write the findings in TASK.md; change no code" ;;
-    test) what="run the real flow (dev environment, end to end); set the map statuses (done / failed); write no feature code" ;;
-    docs) what="update the docs the change needs (README, ADRs; task map . mermaid for a diagram)" ;;
-    pr) what="prepare the pull request (task pr-body . gives the description; posting needs the user's approval); colleague comments come to you as input" ;;
+    build) what="write the plan in TASK.md: a \"## Plan\" section and an \"## Acceptance\" section (acceptance criteria and test scenarios, from the QA card when there is one), in English. Then run task ready . build --note \"plan: <one line>\" and wait: the user approves the plan (gate 1). After the approval you code, test and document without asking again."
+        f=$(cycle_findings_text "$id")
+        [[ -n $f ]] && what="this round comes back from the check. Fix these first: $f. Update the plan only if it changes, then task ready . check when it is done (the user already approved the plan)." ;;
+    plan-approved) what="the user approved the plan. Now write the code, the automated tests and the docs, without asking again. When it is done: task ready . check (the check starts by itself: a fresh reviewer, then the tester)." ;;
+    check) what="fresh review, read-only. Use the skill agent-skills:code-review-and-quality, and agent-skills:security-and-hardening when the change touches money, auth or personal data. Scope: every repository and branch of the task (production ports too, checked against develop). In a new round first verify every open finding (task review-finding . list), then review the diff since its recorded sha. Record each finding: task review-finding . add <blocking|minor> <file[:line]> \"<summary>\"; mark fixed ones: task review-finding . set <id> fixed. When done: task ready . check --note \"review done\" (an open blocking finding sends the task back to build by itself; otherwise the tester starts)." ;;
+    test) what="run the Acceptance scenarios of TASK.md for real. Skills: agent-skills:test-driven-development (a bug = a failing test first), agent-skills:browser-testing-with-devtools (front ends), postman:api-testing (HTTP); in Wiipo also the swap agent, wsql (read-only DB) and the lookup agent. Write no feature code. All pass: task ready . ship --note \"<evidence>\" (the user decides to ship). A failure: task ready . build --note \"repro: <steps>\" (back to build by itself)." ;;
+    ship) what="prepare the pull request: task pr-body . gives the description (posting needs the user's approval). Colleague comments come to you as input; a change they ask for: task ready . build --note \"PR round: <summary>\" (back to build by itself)." ;;
     esac
-    printf 'Stage %s%s of task %s started (confirmed by the user). Your part: %s. Follow the "%s" briefing in your role prompt. Keep TASK.md Next step and the map statuses current, in English. When the stage is done: task ready . <next> --note "<what is done>".' \
-        "$s" "$( ((r > 0)) && echo " (round $r)")" "$id" "$what" "$s"
+    printf 'Task %s, %s%s. Your part: %s Keep TASK.md Next step current, in English.' "$id" "$s" "$( ((r > 0)) && echo " (round $r)" || true)" "$what"
 }
 
 cycle_roles() { # id prev next: the role of the new stage gets its briefing (born if needed; the reviewer fresh), the
@@ -175,9 +174,9 @@ cycle_roles() { # id prev next: the role of the new stage gets its briefing (bor
     local id=$1 prev=$2 s=$3 nr pr md old prevs name pane st _
     nr=$(cycle_role_of "$s") pr=$(cycle_role_of "$prev")
     md="$(task_dir "$id")/TASK.md"
-    if [[ -n $pr && $pr != "$nr" && $pr != implementer ]]; then cycle_park_role "$id" "$pr"; fi
+    if [[ $prev == check && $s != check ]]; then cycle_park_role "$id" reviewer; cycle_park_role "$id" tester; fi
     [[ -n $nr ]] || return 0
-    if [[ $nr == reviewer && $prev != review ]]; then # a fresh reviewer for each review, in the same review tab
+    if [[ $nr == reviewer && $prev != check ]]; then # a fresh reviewer for each check, in the same review tab
         old=$(fm_get "$md" session_reviewer)
         if [[ -n $old ]]; then
             cycle_fresh_reviewer "$id" "$old" || return 0
@@ -187,12 +186,19 @@ cycle_roles() { # id prev next: the role of the new stage gets its briefing (bor
         fi
     fi
     # the reviewer's / tester's tab comes to the front when the user made the change
-    local fo=""
-    [[ ${TASK_STAGE_BY:-user} == user && ($nr == reviewer || $nr == tester) ]] && fo=--focus
-    name=$( ("$SELF" agent "$id" "$nr" $fo) 2>/dev/null | tail -1) || true
-    [[ -n $name ]] || { warn "could not start the $nr of $id"; return 0; }
-    hj agent prompt "$name" "$(cycle_briefing "$id" "$s")" >/dev/null 2>&1 || warn "could not brief $name"
-    task_log "$id" "cycle: $s → $nr ($name) briefed"
+    cycle_brief_role "$id" "$nr" "$s"
+}
+
+cycle_brief_role() { # id role what: starts (or finds) the role and sends it its briefing; the reviewer runs with effort
+    # high; the reviewer's / tester's tab comes to the front when the user made the change
+    [[ ${TASK_CYCLE_ROLES:-1} == 1 ]] || return 0
+    local id=$1 role=$2 what=$3 fo="" name
+    [[ ${TASK_STAGE_BY:-user} == user && ($role == reviewer || $role == tester) ]] && fo=--focus
+    name=$( (TASK_EFFORT_reviewer=${TASK_EFFORT_reviewer:-high} "$SELF" agent "$id" "$role" $fo) 2>/dev/null | tail -1) || true
+    [[ -n $name ]] || { warn "could not start the $role of $id"; return 0; }
+    # (TASK_BRIEF_SUFFIX: tests append "reply only OK" so real agents do not move the state under them)
+    hj agent prompt "$name" "$(cycle_briefing "$id" "$what")${TASK_BRIEF_SUFFIX:-}" >/dev/null 2>&1 || warn "could not brief $name"
+    task_log "$id" "cycle: $what → $role ($name) briefed"
 }
 
 cycle_fresh_reviewer() { # id old-session: the old reviewer's pane makes way for a fresh one in the same review tab (a
@@ -237,8 +243,12 @@ cycle_exit() { # id stage yes: what an exit does (spec §2) — done → offer t
     return 0
 }
 
-cmd_ready() { # <id|.> <next> [--note text] [--json]: the agent says the stage is done and proposes the next one
-    local id="" next="" note="" json=0
+cmd_ready() { # <id|.> <next> [--note text] [--json]: the agent says its part is done. In build, `ready . build` asks
+    # for the plan approval (gate 1) and `ready . check` starts the check by itself once the plan is approved; in check,
+    # `ready . check` ends the review (open blocking findings → back to build, else the tester), `ready . build` sends
+    # the task back to build (a failed test), `ready . ship` proposes ship (gate 2); in ship, `ready . build` starts a
+    # new round by itself. Anything else waits for the user (task stage / y in the panel).
+    local id="" next="" note="" json=0 st s phase approved
     while (($#)); do
         case $1 in
         --json) json=1; shift ;;
@@ -251,13 +261,154 @@ cmd_ready() { # <id|.> <next> [--note text] [--json]: the agent says the stage i
     [[ -n $next ]] || die "usage: task ready <id> <next stage> [--note text]"
     next=$(cycle_norm "$next")
     cycle_valid "$next" || die "stage '$next': one of ${CYCLE_STAGES[*]} or an exit: ${CYCLE_EXITS[*]}"
-    local same
+    st=$(state_read "$id")
+    s=$(jq -r '.stage // ""' <<<"$st") phase=$(jq -r '.check_phase // ""' <<<"$st") approved=$(jq -r '.plan_approved // false' <<<"$st")
+    case "$s:$next" in
+    build:build) cycle_set_ready "$id" build "$note" plan; cycle_ready_out "$id" "$json" "plan ready — the user approves it (y in the cycle panel, or task approve $id)"; return ;;
+    build:check)
+        if [[ $approved == true ]]; then
+            task_log "$id" "ready: build done${note:+ — $note}; the check starts"
+            TASK_STAGE_BY=agent cmd_stage "$id" check --yes >/dev/null
+            cycle_ready_out "$id" "$json" "build done: the check started (reviewer, then tester)"; return
+        fi ;;
+    check:check)
+        if [[ $phase == review ]]; then cycle_review_done "$id" "$note"; cycle_ready_out "$id" "$json" "review done"; return; fi ;;
+    check:build | ship:build)
+        task_log "$id" "ready: back to build${note:+ — $note}"
+        TASK_STAGE_BY=agent cmd_stage "$id" build --yes >/dev/null
+        [[ -n $note ]] && cycle_say_implementer "$id" "Back to build from $s: $note"
+        cycle_ready_out "$id" "$json" "back to build (round $(state_read "$id" | jq -r '.rounds // 0'))"; return ;;
+    esac
+    cycle_set_ready "$id" "$next" "$note" ""
+    cycle_ready_out "$id" "$json" "ready for $next — the user confirms with: task stage $id $next"
+}
+
+cycle_set_ready() { # id next note kind: records the proposal (one Log line per proposal)
+    local id=$1 next=$2 note=$3 kind=$4 same
     same=$(state_read "$id" | jq -r --arg n "$next" --arg note "$note" '.ready != null and .ready.next == $n and (.ready.note // "") == $note')
-    with_lock "$(state_file "$id")" state_apply "$id" --arg n "$next" --arg note "$note" \
-        '.ready = {next: $n, from: .stage, at: $now, ts: (now | floor), note: $note}'
-    [[ $same == true ]] || task_log "$id" "ready: ${note:+$note — }next $next (waiting for the user: task stage $id $next)"
-    if ((json)); then state_read "$id" | jq -c --arg id "$id" '{id: $id} + .'
-    else info "$(task_label "$id"): ready for $next — the user confirms with: task stage $id $next"; fi
+    with_lock "$(state_file "$id")" state_apply "$id" --arg n "$next" --arg note "$note" --arg k "$kind" \
+        '.ready = {next: $n, from: .stage, at: $now, ts: (now | floor), note: $note, kind: $k}'
+    [[ $same == true ]] || task_log "$id" "ready: ${note:+$note — }${kind:+$kind, }next $next (waiting for the user)"
+}
+
+cycle_ready_out() { # id json message
+    if [[ $2 == 1 ]]; then state_read "$1" | jq -c --arg id "$1" '{id: $id} + .'; else info "$(task_label "$1"): $3"; fi
+}
+
+cycle_say_implementer() { # id message: a prompt to the implementer, when it runs
+    [[ ${TASK_CYCLE_ROLES:-1} == 1 ]] || return 0
+    local name
+    name=$(agent_name_for task "$1" implementer)
+    hj agent get "$name" >/dev/null 2>&1 && hj agent prompt "$name" "$2" >/dev/null 2>&1 || true
+}
+
+cmd_approve() { # <id|.>: gate 1 — the user approves the plan; the implementer codes, tests and documents without asking
+    local id=${1:-} st
+    cycle_id "$id"
+    id=$CYCLE_ID
+    st=$(state_read "$id")
+    [[ $(jq -r '.stage // ""' <<<"$st") == build ]] || die "$(task_label "$id") is not in build"
+    with_lock "$(state_file "$id")" state_apply "$id" '.plan_approved = true | .ready = null'
+    task_log "$id" "plan approved by the user"
+    cycle_brief_role "$id" implementer plan-approved
+    info "$(task_label "$id"): plan approved"
+}
+
+# ── review findings (.task/review.json) ──────────────────────────────────────
+review_file() { printf '%s/.task/review.json' "$(task_dir "$1")"; }
+
+cycle_findings_text() { # id -> the open blocking findings in one line (empty when none)
+    local f
+    f=$(review_file "$1")
+    [[ -s $f ]] || return 0
+    jq -r '[.[] | select(.status == "open" and .severity == "blocking") | "[\(.id)] \(.file)\(if .line then ":\(.line)" else "" end) \(.summary)"] | join("; ")' "$f"
+}
+
+cmd_review_finding() { # <id|.> add <blocking|minor> <file[:line]> "summary" | set <fid> open|fixed|accepted | list [--json]
+    local id=${1:-} sub=${2:-} f sha wt
+    [[ -n $sub ]] || die 'usage: task review-finding <id> add <blocking|minor> <file[:line]> "summary" | set <fid> open|fixed|accepted | list [--json]'
+    shift 2
+    cycle_id "$id"
+    id=$CYCLE_ID
+    f=$(review_file "$id")
+    mkdir -p "${f%/*}"
+    [[ -s $f ]] || echo '[]' >"$f"
+    case $sub in
+    add)
+        local sev=${1:-} loc=${2:-} sum=${3:-}
+        [[ $sev == blocking || $sev == minor ]] || die "severity: blocking or minor"
+        [[ -n $loc && -n $sum ]] || die 'usage: task review-finding <id> add <blocking|minor> <file[:line]> "summary"'
+        for wt in "$(task_dir "$id")"/*/; do [[ -e $wt/.git ]] && { sha=$(git -C "$wt" rev-parse --short HEAD 2>/dev/null); break; }; done
+        with_lock "$f" bash -c 'jq --arg sev "$1" --arg file "${2%%:*}" --arg line "$([[ $2 == *:* ]] && echo "${2##*:}")" --arg sum "$3" --arg sha "$4" \
+            '"'"'. + [{id: ("f\(length + 1)"), severity: $sev, file: $file, line: ($line | tonumber? // null), summary: $sum, status: "open", sha: $sha}]'"'"' "$5" >"$5.tmp" && mv -f "$5.tmp" "$5"' _ "$sev" "$loc" "$sum" "${sha:-}" "$f"
+        task_log "$id" "review: $sev finding on $loc — $sum"
+        jq -r '.[-1].id' "$f" ;;
+    set)
+        local fid=${1:-} status=${2:-}
+        [[ $status =~ ^(open|fixed|accepted)$ ]] || die "status: open, fixed or accepted"
+        jq -e --arg i "$fid" 'any(.[]; .id == $i)' "$f" >/dev/null || die "no finding $fid"
+        with_lock "$f" bash -c 'jq --arg i "$1" --arg s "$2" '"'"'map(if .id == $i then .status = $s else . end)'"'"' "$3" >"$3.tmp" && mv -f "$3.tmp" "$3"' _ "$fid" "$status" "$f"
+        task_log "$id" "review: finding $fid $status" ;;
+    list)
+        if [[ ${1:-} == --json ]]; then cat "$f"; else jq -r '.[] | "\(.id)  \(.severity)  \(.status)  \(.file)\(if .line then ":\(.line)" else "" end)  \(.summary)"' "$f"; fi ;;
+    *) die "task review-finding: unknown command '$sub'" ;;
+    esac
+}
+
+cycle_review_done() { # id note: the review ended — open blocking findings send the task back to build (round + 1, the
+    # findings to the implementer); otherwise the check moves to the tester (after the preflight)
+    local id=$1 note=$2 f
+    f=$(cycle_findings_text "$id")
+    if [[ -n $f ]]; then
+        task_log "$id" "check: blocking findings open → back to build"
+        TASK_STAGE_BY=agent cmd_stage "$id" build --yes >/dev/null
+        return 0
+    fi
+    with_lock "$(state_file "$id")" state_apply "$id" '.check_phase = "test"'
+    task_log "$id" "check: review done${note:+ — $note}; the tester starts"
+    cycle_park_role "$id" reviewer
+    cycle_start_tester "$id"
+}
+
+cycle_start_tester() { # id: the preflight first; anything only the user can fix is listed (blocked: env) and the tester waits
+    local id=$1 out
+    out=$(preflight "$id")
+    with_lock "$(state_file "$id")" state_apply "$id" --argjson b "$(jq -R . <<<"$out" | jq -s 'map(select(. != ""))')" '.env_blocked = $b'
+    if [[ -n $out ]]; then
+        task_log "$id" "check: blocked: env — $(paste -sd';' - <<<"$out") (task preflight $id when fixed)"
+        return 0
+    fi
+    cycle_brief_role "$id" tester test
+}
+
+preflight() { # id -> one line per problem only the user can fix (empty: all good). TASK_PREFLIGHT=off skips (tests);
+    # TASK_PREFLIGHT_FAIL="text" fakes a problem (tests)
+    local id=$1 wt
+    [[ ${TASK_PREFLIGHT:-on} == off ]] && return 0
+    [[ -n ${TASK_PREFLIGHT_FAIL:-} ]] && { echo "$TASK_PREFLIGHT_FAIL"; return 0; }
+    if [[ $TASK_SPACE != personal ]]; then
+        scutil --nc list 2>/dev/null | grep -q '^\* (Connected)' || echo "VPN off (FortiClient)"
+        nc -z -G 2 127.0.0.1 "${TASK_DB_TUNNEL_PORT:-14330}" >/dev/null 2>&1 || echo "DB tunnel 127.0.0.1:${TASK_DB_TUNNEL_PORT:-14330} down"
+    fi
+    for wt in "$(task_dir "$id")"/*/; do
+        wt=${wt%/}
+        [[ -e $wt/.git ]] || continue
+        gh_in "$wt" repo view --json name >/dev/null 2>&1 || echo "GitHub not reachable from $(basename "$wt") (account or VPN)"
+        break
+    done
+    return 0
+}
+
+cmd_preflight() { # <id|.>: runs the preflight; when the check waits on it and all is good, the tester starts
+    local id=${1:-} out st
+    cycle_id "$id"
+    id=$CYCLE_ID
+    out=$(preflight "$id")
+    if [[ -n $out ]]; then printf 'blocked: %s\n' "$out"; else echo "preflight: all good"; fi
+    st=$(state_read "$id")
+    if [[ $(jq -r '.stage' <<<"$st") == check && $(jq -r '.check_phase // ""' <<<"$st") == test && $(jq '(.env_blocked // []) | length' <<<"$st") -gt 0 ]]; then
+        cycle_start_tester "$id"
+    fi
 }
 
 lang_en() { # [--apply]: rewrite Portuguese stages/exits (state.json) and map statuses (map.json) in English
@@ -317,7 +468,7 @@ cmd_migrate_stage() { # [epic] [--apply] | --unset-inferred [--apply] | --lang-e
     # `task stage` (the user) or `task ready` + the user's confirmation. This only gives tasks an empty state.
     local want="" apply=0 json=0 mode=empty a s md id e out=()
     for a in "$@"; do
-        case $a in --apply) apply=1 ;; --dry-run) apply=0 ;; --json) json=1 ;; --lang-en) mode=en ;;
+        case $a in --apply) apply=1 ;; --dry-run) apply=0 ;; --json) json=1 ;; --lang-en | --to-3) mode=en ;;
         --unset-inferred) mode=unset ;; *) want=$a ;; esac
     done
     case $mode in en) lang_en "$apply"; return ;; unset) unset_inferred "$apply"; return ;; esac
@@ -413,12 +564,28 @@ cycle_frame() { # id cols lines -> the cycle panel: stage strip, round, time in 
             else "\($x / 86400 | floor)d" end;
         if .stage == null then $Y + "stage not set" + $R + $D + ": task stage " + $id + " <stage>" + $R
         else $D + (if (.stage_log | length) > 0 then "in \(.stage) since \(.stage_log[-1].ts // now | localtime | strftime("%a %d %b %H:%M"))" else .stage end) +
+            (if .stage == "check" then " · " + (if .check_phase == "test" then "review ✓ → test" else "review → test" end) else "" end) +
+            (if .stage == "build" then (if .plan_approved then " · plan approved" else " · plan to approve" end) else "" end) +
             (if (.rounds // 0) > 0 then " · round \(.rounds)" else "" end) + $R end' <<<"$st" 2>/dev/null || true
     printf '\n'
     # what waits on you: a stage the agent says is done, failed nodes of the map, an empty map past plan
     local waits=()
-    next=$(jq -r 'if .ready then "\(.ready.from // "?") done → \(.ready.next)\(if (.ready.note // "") != "" then ": " + .ready.note else "" end)" else "" end' <<<"$st")
-    [[ -n $next ]] && waits+=("${Y}confirm:$R $next  ${D}(task stage $id $(jq -r .ready.next <<<"$st"))$R")
+    # the two gates (plan, ship), a proposal, the environment, the review findings
+    next=$(jq -r 'if .ready == null then "" elif .ready.kind == "plan" then "plan" elif .ready.next == "ship" then "ship" else "other" end' <<<"$st")
+    case $next in
+    plan) waits+=("${Y}approve plan:$R $(jq -r '.ready.note // ""' <<<"$st")  ${D}(y)$R") ;;
+    ship) waits+=("${Y}ship?$R check all clear$(jq -r 'if (.ready.note // "") != "" then ": " + .ready.note else "" end' <<<"$st")  ${D}(y)$R") ;;
+    other) waits+=("${Y}confirm:$R $(jq -r '"\(.ready.from // "?") → \(.ready.next)\(if (.ready.note // "") != "" then ": " + .ready.note else "" end)"' <<<"$st")  ${D}(y)$R") ;;
+    esac
+    if [[ $(jq '(.env_blocked // []) | length' <<<"$st") -gt 0 ]]; then
+        waits+=("${Y}blocked: env$R $(jq -r '.env_blocked | join("; ")' <<<"$st")  ${D}(task preflight $id when fixed)$R")
+    fi
+    if [[ -s $(review_file "$id") ]]; then
+        local fb fm
+        fb=$(jq '[.[] | select(.status == "open" and .severity == "blocking")] | length' "$(review_file "$id")")
+        fm=$(jq '[.[] | select(.status == "open" and .severity == "minor")] | length' "$(review_file "$id")")
+        ((fb + fm > 0)) && printf '%sfindings: %s blocking, %s minor open%s\n' "$D" "$fb" "$fm" "$R"
+    fi
     if [[ -s $(map_file "$id") ]]; then
         local mj
         mj=$(python3 -I "$DOT/task/map.py" "$(map_file "$id")" show) # statuses normalized to English
@@ -427,7 +594,6 @@ cycle_frame() { # id cols lines -> the cycle panel: stage strip, round, time in 
             (if any(. == "doing") then " · \(map(select(. == "doing")) | length) doing" else "" end) +
             (if any(. == "failed") then " · \(map(select(. == "failed")) | length) failed" else "" end)' <<<"$mj")
         printf '%smap: %s%s\n' "$D" "$m" "$R"
-    elif [[ -n $s && $s != plan ]]; then waits+=("${Y}map:$R empty (the implementer builds it in plan)")
     fi
     # PR rounds: new colleague comments are input, drafts wait for a, a merged PR is information (y: done)
     local pj="$(task_dir "$id")/.task/pr.json" nc nd
@@ -473,7 +639,13 @@ cmd_cycle() { # <id|.> [--watch] [--json] | --history [--json] | --key K (one pa
         return
     fi
     if ((watch)); then panel_watch "cycle_sig $id" "cycle_frame $id" "cycle_key $id" "cycle_tick $id"; return; fi
-    if [[ -n $key ]]; then PANEL_MSG="" PANEL_PENDING=${PANEL_PENDING:-}; cycle_key "$id" "$key"; printf '%s\n' "$PANEL_MSG"; return; fi
+    if [[ -n $key ]]; then # one or more keys in a row, as the panel gets them (e.g. gb: go to build)
+        PANEL_MSG="" PANEL_PENDING=""
+        local n
+        for ((n = 0; n < ${#key}; n++)); do cycle_key "$id" "${key:n:1}"; done
+        printf '%s\n' "$PANEL_MSG"
+        return
+    fi
     if ((tick)); then cycle_tick "$id"; wait; return; fi
     board_size
     cycle_frame "$id" "$B_COLS" "$B_LINES"
@@ -524,33 +696,38 @@ map_key() { # id key: the map panel's keys (spec §5)
     case $2 in '?') PANEL_MSG="map: A ──> B = A depends on B · r redraw · q quit · statuses change with task map <id> set" ;; esac
 }
 
-cycle_key() { # id key: the cycle panel's keys (spec §5); unusual steps and leaving plan with an empty map need the same
-    # key twice
-    local id=$1 k=$2 st s i target="" why=""
+cycle_key() { # id key: the cycle panel's keys. y approves the plan / confirms a proposal / exits a merged PR; g then a
+    # letter jumps to a stage directly (b build, c check, s ship, d done, x discarded, p paused); an unusual step needs
+    # the key twice
+    local id=$1 k=$2 st s target="" why=""
     st=$(state_read "$id")
     s=$(jq -r '.stage // ""' <<<"$st")
+    if [[ $PANEL_PENDING == g ]]; then # the stage picker's second key
+        PANEL_PENDING=""
+        case $k in b) target=build ;; c) target=check ;; s) target=ship ;; d) target=done ;; x) target=discarded ;; p) target=paused ;;
+        *) PANEL_MSG="no stage picked"; return 0 ;; esac
+        k=g
+    else
     case $k in
-    y) target=$(jq -r '.ready.next // ""' <<<"$st")
-        # in pr, a merged PR is information: y exits to done
-        if [[ -z $target && $s == pr ]] && jq -e 'any(.prs[]; .merged)' "$(task_dir "$id")/.task/pr.json" >/dev/null 2>&1; then target=done; fi
-        [[ -n $target ]] || { PANEL_MSG="nothing to confirm: no stage proposed (task ready)"; return 0; } ;;
-    ']') i=$(cycle_index "$s")
-        if [[ -z $s || $s == paused ]]; then target=plan
-        elif [[ $s == pr ]]; then target=done
-        elif ((i >= 0)); then target=${CYCLE_STAGES[$((i + 1))]}
-        else PANEL_MSG="the task is $s: no next stage"; return 0; fi ;;
-    '[') i=$(cycle_index "$s")
-        ((i > 0)) || { PANEL_MSG="no previous stage"; return 0; }
-        target=${CYCLE_STAGES[$((i - 1))]} ;;
+    y) if [[ $(jq -r '.ready.kind // ""' <<<"$st") == plan ]]; then
+            PANEL_MSG=$( (cmd_approve "$id") 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -v '^$' | tail -1) || true
+            return 0
+        fi
+        target=$(jq -r '.ready.next // ""' <<<"$st")
+        # in ship, a merged PR is information: y exits to done
+        if [[ -z $target && $s == ship ]] && jq -e 'any(.prs[]; .merged)' "$(task_dir "$id")/.task/pr.json" >/dev/null 2>&1; then target=done; fi
+        [[ -n $target ]] || { PANEL_MSG="nothing to confirm (no plan or stage proposed)"; return 0; } ;;
+    g) PANEL_PENDING=g; PANEL_MSG="go to: b build · c check · s ship · d done · x discarded · p paused"; return 0 ;;
     p) target=paused ;;
     s) cycle_ask_stage "$id"; return 0 ;;
     c) PANEL_MSG=$(cycle_comments_key "$id") || true; return 0 ;;
     a) cycle_drafts_key_run "$id"; return 0 ;;
-    '?') PANEL_MSG="y confirm · ] next · [ previous · p pause · s ask for a stage · c PR comments · a approve drafts · r redraw · q quit"; return 0 ;;
+    '?') PANEL_MSG="y approve plan / confirm · g go to a stage · p pause · s ask for a stage · c PR comments · a approve drafts · r redraw · q quit"; return 0 ;;
     *) return 0 ;;
     esac
-    cycle_step_ok "$s" "$target" || why="${s:-no stage} → $target is not a usual step"
-    if cycle_map_gate "$id" "$s" "$target"; then why="${why:+$why; }the change map is empty"; fi
+    fi
+    # (the picker is the user's explicit choice: no second press)
+    [[ $k == g ]] || cycle_step_ok "$s" "$target" || why="${s:-no stage} → $target is not a usual step"
     if [[ -n $why && $PANEL_PENDING != "$k$target" ]]; then
         PANEL_PENDING="$k$target"
         PANEL_MSG="press $k again for $target: $why" # the key first: narrow panes cut the line
@@ -799,7 +976,7 @@ pr_nudge_check() { # id: 24 working hours after the last post with no new commen
 cycle_tick() { # id: what the cycle panel does on its own each second: in pr, refresh the PR every TASK_PR_CACHE_TTL
     # seconds (in the background) and draft a nudge when one is due
     local id=$1 dir f lock
-    [[ $(state_read "$id" | jq -r '.stage // ""') == pr ]] || return 0
+    [[ $(state_read "$id" | jq -r '.stage // ""') == ship ]] || return 0
     dir=$(task_dir "$id")
     f="$dir/.task/pr.json"
     if [[ ! -s $f ]] || (($(date +%s) - $(mtime "$f") >= ${TASK_PR_CACHE_TTL:-300})); then

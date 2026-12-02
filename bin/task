@@ -25,13 +25,18 @@
 #   task new <ticket|-> <slug> [--repo R…] [--epic E] [--personal] [--base B] [--variant V] [--title T] [--no-open]
 #   task add-repo <id> <repo> [--base B] [--variant V] [--branch EXISTING]
 #   task close <id>                          checks (clean + merged), confirms, removes the worktrees and the tab
-#   task stage <id|.> [stage] [--json]      shows / sets the cycle stage (only the user, or ready + confirmation): plan dev review test docs pr, or an exit
-#                                            done discarded paused (the user's confirmation; state in .task/state.json)
-#   task ready <id|.> <next> [--note T]      the agent says its stage is done and proposes the next (user confirms)
+#   task stage <id|.> [stage] [--json]      shows / sets the cycle stage: build check ship, or an exit done discarded
+#                                            paused (state in .task/state.json; the user can jump to any stage)
+#   task ready <id|.> <next> [--note T]      the agent's signal: build → plan for approval (gate 1); check → the check
+#                                            starts by itself; ship → proposed to the user (gate 2); build from check/ship
+#                                            → back to build by itself (a new round)
+#   task approve <id|.>                      gate 1: the user approves the plan
+#   task review-finding <id|.> add <blocking|minor> <file[:line]> "summary" | set <fid> fixed|accepted|open | list
+#   task preflight <id|.>                    VPN, DB tunnel, GitHub before the tester (blocked: env until fixed)
 #   task migrate-stage [epic] [--apply]      an empty state (stage not set) for active tasks without one; the stage
 #                                            is never derived from Azure/GitHub (dry run by default)
 #   task migrate-stage --unset-inferred [--apply]   unsets stages an older migrate-stage inferred from upstream
-#   task migrate-stage --lang-en [--apply]   rewrites Portuguese stages and map statuses in English (dry run by default)
+#   task migrate-stage --to-3 [--apply]      rewrites older values (the 6-stage cycle, Portuguese) as build / check / ship (dry run)
 #   task cycle <id|.> [--watch|--json|--history]       cycle panel: stage strip, round, time in stage, what waits on you, Next step
 #   task pr <id|.> sync|comments [--send]|drafts [--post --yes]   PR rounds: comments as input, drafts posted by the user
 #   task pr-body <id|.> [--post]             PR description: summary + change map (Mermaid); posts only when confirmed
@@ -720,6 +725,9 @@ cycle) shift; cmd_cycle "$@" ;;
 panels) shift; cmd_panels "$@" ;;
 hooks) shift; cmd_hooks "$@" ;;
 pr) shift; cmd_pr "$@" ;;
+approve) shift; cmd_approve "$@" ;;
+review-finding) shift; cmd_review_finding "$@" ;;
+preflight) shift; cmd_preflight "$@" ;;
 pr-body) shift; cmd_pr_body "$@" ;;
 move) shift; cmd_move "$@" ;;
 map) shift; cmd_map "$@" ;;
