@@ -357,6 +357,7 @@ epic_workspace() { # epic id -> workspace id (creates it with the "control" tab)
         pane_label "$pane" controller
         info "workspace: $label"
     fi
+    visual_report_epic "$ws" # role=epic: the sidebar marks the controller with ◆ in the epic color
     echo "$ws"
 }
 

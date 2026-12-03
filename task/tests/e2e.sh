@@ -934,6 +934,8 @@ if [[ -z ${E2E_GROUPS_BIN:-} ]]; then
     exit 0
 fi
 echo "workspace per task (herdr with groups: $E2E_GROUPS_BIN)"
+mkdir -p "$T/xdg/herdr" && cp "$DOT/herdr/config.toml" "$T/xdg/herdr/config.toml"
+eq "this binary takes the dotfiles herdr config (sidebar glyphs, header, gap)" "$(XDG_CONFIG_HOME="$T/xdg" "$E2E_GROUPS_BIN" config check 2>&1 | head -1)" "config: ok"
 GB=$E2E_GROUPS_BIN
 tg() { "$GB" --session tkg "$@"; }
 if "$GB" session list --json | jq -e '.sessions[] | select(.name == "tkg")' >/dev/null; then bad "tkg session is free"; exit 1; fi
@@ -955,6 +957,7 @@ wsid() { tg workspace list | jq -r --arg l "$1" '.result.workspaces[] | select(.
 tabs_of() { tg tab list --workspace "$(wsid "$1")" | jq -r '[.result.tabs[].label] | join(",")'; }
 "$TASK" epic open 70-test-epic --no-agent --no-focus >/dev/null 2>&1
 eq "control workspace \"controller\" in the epic's short group" "$(wsg controller)" "$EG"
+check "and it reports role=epic (the ◆ in the sidebar)" grep -q "^rc=0 workspace report-metadata $(wsid controller) --source task --token role=epic" "$T/meta.log"
 "$TASK" open w3 --no-agent --no-focus >/dev/null 2>&1
 eq "the task is its own workspace, in the group" "$(wsg w3)" "$EG"
 eq "its first tab is dev" "$(tabs_of w3)" "dev"
@@ -997,7 +1000,7 @@ TASK_CYCLE=1 "$TASK" open w3 --no-agent --no-focus >/dev/null 2>&1
 eq "open finds it (no second workspace)" "$(tg workspace list | jq '[.result.workspaces[] | select(.label | startswith("w3"))] | length')" "1"
 eq "status sees it open" "$("$TASK" status 70-test-epic --json 2>/dev/null | jq -r '.[] | select(.id == "w3") | .open')" "true"
 vs=$("$TASK" visual sync --dry-run 2>/dev/null)
-check "visual sync --dry-run lists the control workspace unchanged" grep -Eq 'epic +[^ ]+ +"controller" \[RC9\] unchanged' <<<"$vs"
+check "visual sync --dry-run lists the control workspace unchanged, role=epic" grep -Eq 'epic +[^ ]+ +"controller" \[RC9\] unchanged  role=epic' <<<"$vs"
 check "and the task with its tokens" grep -Eq 'task +'"$(wsid w3)"' +"w3" \[RC9\] unchanged  stage=[a-z]+ needs_you=' <<<"$vs"
 "$TASK" park w2 >/dev/null 2>&1 || true
 check "park reports the group's wip=N/3 (accepted by herdr)" grep -Eq "^rc=0 group report-metadata $EG --source task --token wip=[0-9]/3 --clear-token wip_over" "$T/meta.log"

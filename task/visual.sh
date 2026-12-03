@@ -6,7 +6,8 @@
 #   build #29b8db · check #ffc066 · ship #98c379 · paused #6b6b6b · task without a stage #333333;
 #   #f44747 only for blocked / over the limit. A workspace that is not a task (controller) has no stage token.
 # Workspace tokens (--source task, no TTL: herdr keeps them in its snapshot): stage=build|check|ship|paused|none,
-#   needs_you=ready while a `task ready` proposal waits for the user (cleared otherwise).
+#   needs_you=ready while a `task ready` proposal waits for the user (cleared otherwise); an epic's control
+#   workspace gets role=epic instead (◆ in the epic color #a579c3).
 # Group tokens (herdr with `group report-metadata`): wip=N/L inside the limit, wip_over=N/L past it (the other cleared).
 # Names: a task workspace is "<id split after its number>" ("8880 migracao-plataforma"), the epic's is "controller",
 #   the group is the epic's short name ("RC16"). `task visual sync --names` moves live workspaces to these names.
@@ -43,6 +44,12 @@ visual_report() { # id [ws]: the task's own workspace gets its stage / needs_you
     args=(workspace report-metadata "$ws" --source task --token "stage=$(visual_stage "$id")")
     if [[ -n $n ]]; then args+=(--token "needs_you=$n"); else args+=(--clear-token needs_you); fi
     hj "${args[@]}" >/dev/null || true
+    return 0
+}
+
+visual_report_epic() { # ws: an epic's control workspace gets role=epic (the sidebar draws ◆ instead of a stage bar)
+    visual_on && [[ -n ${1:-} ]] || return 0
+    hj workspace report-metadata "$1" --source task --token role=epic >/dev/null || true
     return 0
 }
 
@@ -87,7 +94,7 @@ visual_plan() { # -> one \x1f-separated line per live workspace: kind ws group l
             e=$(basename "$d")
             ws=$(jq -r --arg o "$(epic_label "$e")" --arg g "$(epic_short "$e")" "$EPIC_WS_JQ"' .result.workspaces // [] | map(select(epic_ws($o; $g))) | first | .workspace_id // empty' <<<"$wss")
             [[ -n $ws ]] || continue
-            visual_row epic "$ws" controller "$(epic_short "$e")" "" "$wss" "$ags"
+            visual_row epic "$ws" controller "$(epic_short "$e")" "role=epic" "$wss" "$ags"
         done
         for md in "$TASK_ROOT"/*/TASK.md; do
             [[ -L ${md%/TASK.md} || ! -f $md ]] && continue
@@ -147,7 +154,7 @@ visual_sync() { # [--dry-run] [--names]: re-reports every live task workspace an
             [[ $l != "$nl" ]] && { hj workspace rename "$ws" "$nl" >/dev/null && moved=$((moved + 1)) || warn "could not rename $ws ($l)"; }
             [[ -n $ng && $g != "$ng" ]] && { hj workspace set-group "$ws" "$ng" >/dev/null || warn "could not move $ws to the group $ng"; }
         fi
-        [[ $k == task ]] && visual_report "$id" "$ws"
+        if [[ $k == task ]]; then visual_report "$id" "$ws"; else visual_report_epic "$ws"; fi
     done <<<"$plan"
     for sp in $(all_spaces); do
         use_space "$sp"
