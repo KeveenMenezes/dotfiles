@@ -229,7 +229,7 @@ claude = [
 [ui.sidebar.spaces]
 rows = [[
   "state_icon",
-  { token = "$stage", glyph = "▮", rules = [
+  { token = "$stage", glyph = "▮ ", rules = [
     { equals = "build", fg = "#29b8db" },
     { equals = "check", fg = "#ffc066" },
     { equals = "ship", fg = "#98c379" },
