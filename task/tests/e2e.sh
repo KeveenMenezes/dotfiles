@@ -341,6 +341,45 @@ TAB=$(tk tab list --workspace "$WS" | jq -r '.result.tabs[] | select(.label == "
 eq "and not next to the agent" "$(tk pane list --workspace "$WS" | jq --arg t "$TAB" '[.result.panes[] | select(.tab_id == $t)] | length')" 1
 (cd "$A/repo-a" && PATH="$T/shim:$PATH" HERDR_PANE_ID="$impl_pane" bash "$DOT/claude/skills/background-panes/bg-pool.sh" close "$T/bgstate" >/dev/null 2>&1)
 
+echo "run panes (apps the user runs by hand)"
+RP="$DOT/claude/skills/run-panes/run-pool.sh"
+rp() { (cd "$A" && PATH="$T/shim:$PATH" HERDR_ENV=1 HERDR_PANE_ID="$impl_pane" HERDR_WORKSPACE_ID="$WS" XDG_STATE_HOME="$T/state" bash "$RP" "$@"); }
+rptab() { tabid "100 · alpha · run"; }
+rplabels() { tk pane list --workspace "$WS" | jq -r --arg t "$(rptab)" '[.result.panes[] | select(.tab_id == $t) | .label // ""] | sort | join(",")'; }
+(cd "$A" && env -u HERDR_ENV PATH="$T/shim:$PATH" HERDR_PANE_ID="$impl_pane" XDG_STATE_HOME="$T/state" bash "$RP" up api . 'echo hi' >/dev/null 2>&1); rc=$?
+eq "outside herdr: exit 3 (the agent runs it with Bash)" "$rc" "3"
+check "and no run tab" test -z "$(rptab)"
+o1=$(rp up api "$A" 'echo "api listening on :8080"; while true; do sleep 1; done' 2>&1)
+o2=$(rp up web "$A/repo-a" 'echo "Local: http://localhost:5173/"; sleep 600' 2>&1)
+check "up: the task's run tab (tab layout: \"<task> · run\")" test -n "$(rptab)"
+api_p=$(awk '{print $2}' <<<"$o1"); web_p=$(awk '{print $2}' <<<"$o2")
+check "each app its own pane" test -n "$api_p" -a -n "$web_p" -a "$api_p" != "$web_p"
+eq "both in the run tab" "$(tk pane get "$web_p" | jq -r .result.pane.tab_id)" "$(rptab)"
+check "wait: api ready" rp wait api 'listening on' 30
+check "wait: web ready" rp wait web 'Local:' 30
+eq "pane labels show the state" "$(rplabels)" "api · ready,web · ready"
+check "the app runs in its pane, in its folder" grep -q "Local: http://localhost:5173/" <<<"$(rp read web 10)"
+check "the pane runs it under the user's shell (run-app.sh in the foreground)" bash -c "tk pane process-info --pane '$api_p' | jq -e '[.result.process_info.foreground_processes[].cmdline] | any(test(\"run-app\"))'"
+check "status lists both" bash -c "out=\$(cd '$A' && PATH='$T/shim:'\$PATH HERDR_ENV=1 HERDR_PANE_ID='$impl_pane' XDG_STATE_HOME='$T/state' bash '$RP' status); grep -q '^api  *ready' <<<\"\$out\" && grep -q '^web  *ready' <<<\"\$out\""
+eq "restart: the same pane" "$(rp restart api 2>&1)" "restarted api ($api_p)"
+check "and it runs again (label back to running)" bash -c "sleep 1; [[ \$(tk pane get '$api_p' | jq -r .result.pane.label) == api ]]"
+check "it comes up again" rp wait api 'listening on' 30
+o3=$(rp up web "$A/repo-a" 'echo "Local: again"; sleep 600' 2>&1)
+eq "up of a running label: same pane, same tab (reuse)" "$o3" "pane $web_p tab $(rptab)"
+check "with the new command" rp wait web 'Local: again' 30
+rp up bad "$A" 'echo booting; exit 3' >/dev/null 2>&1
+check "an app that ends: wait fails fast with its tail" bash -c "! (cd '$A' && PATH='$T/shim:'\$PATH HERDR_ENV=1 HERDR_PANE_ID='$impl_pane' XDG_STATE_HOME='$T/state' bash '$RP' wait bad never 20 | grep -q 'ended before it was ready')" 
+check "and its pane says exited 3" bash -c "sleep 0.5; tk pane list --workspace '$WS' | jq -e '.result.panes[] | select(.label == \"bad · exited 3\")'"
+eq "three apps, even split" "$(tk pane list --workspace "$WS" | jq --arg t "$(rptab)" '[.result.panes[] | select(.tab_id == $t)] | length')" "3"
+check "park refuses while an app runs (it is not a plain shell)" bash -c "! '$TASK' park 100-alpha 2>/dev/null"
+rp stop --all >/dev/null 2>&1
+check "stop --all: the run tab is gone" test -z "$(rptab)"
+check "and the apps with it" bash -c "! tk pane get '$api_p' >/dev/null 2>&1"
+o4=$(rp up api "$A" 'echo "api listening"; sleep 600' 2>&1)
+check "a new up brings the tab back" test -n "$(rptab)"
+rp stop api >/dev/null 2>&1
+check "stop <label> of the last app closes it" test -z "$(rptab)"
+
 echo "WIP limit"
 for w in w1 w2 w3 w4 w5; do "$TASK" new - "$w" --repo repo-a --epic 70-test-epic --no-open >/dev/null 2>&1; done
 W="$T/work/tasks"

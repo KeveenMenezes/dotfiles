@@ -735,6 +735,7 @@ relink) shift; cmd_relink "$@" ;;
 visual) shift; cmd_visual "$@" ;;
 map) shift; cmd_map "$@" ;;
 bg) shift; cmd_bg "$@" ;;
+run-tab) shift; cmd_run_tab "$@" ;;
 desk) shift; cmd_desk "$@" ;;
 epic) shift; cmd_epic "$@" ;;
 handoff) shift; cmd_handoff "$@" ;;

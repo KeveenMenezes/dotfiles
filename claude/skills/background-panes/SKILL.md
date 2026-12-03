@@ -11,6 +11,8 @@ recycling decision lives in `bg-pool.sh` (deterministic), and the monitors are p
 ## When to use
 - Any Bash with `run_in_background`, a command expected to take more than ~30s (deploy, build, tests, synth) or Monitor.
 - NOT for subagents: those use the multi-agent-panes skill. Both share the same 4-pane limit.
+- NOT for apps the user asked to run and try by hand (servers, front ends that keep running): those go to run-panes;
+  finite builds, tests and deploys stay here.
 - Do not use it for quick commands or outside Herdr (`test "${HERDR_ENV:-}" = 1`; if it fails, carry on without panes and without saying so).
 - Requires `jq`. If no Herdr skill is in context, `herdr --skill` is not needed: `bg-pool.sh` makes every
   call.

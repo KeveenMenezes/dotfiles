@@ -28,7 +28,7 @@ This repository contains configuration files and scripts for customizing your de
 		- on `worktree.created`, copies the git-ignored local files (`.env*`, `.envrc`, `*.local*`, `settings.local.json`, `.lazysql.toml`) from the main worktree into the new one and runs `direnv allow`. Never overwrites.
 		- on server startup (including after `herdr update`), keeps `~/.claude/skills/herdr/SKILL.md` equal to `herdr --skill`.
 
-- **claude/skills/** — Claude Code skills linked into `~/.claude/skills`: `background-panes` (live panes for background jobs) and `multi-agent-panes` (one monitor pane per subagent). The official `herdr` skill is generated from the installed binary, not versioned.
+- **claude/skills/** — Claude Code skills linked into `~/.claude/skills`: `background-panes` (live panes for background jobs), `run-panes` (apps the user asked to run by hand: each in its own pane of a `run` tab, `run-pool.sh up|wait|focus|status|read|restart|stop`; they keep running after the agent) and `multi-agent-panes` (one monitor pane per subagent). The official `herdr` skill is generated from the installed binary, not versioned.
 
 - **bin/task** + **task/** — work organized as Epic → Task → role agents (see [Tasks](#tasks)). `task/lib.sh` holds the herdr/git helpers, `task/epic.sh` epics, spaces and role agents, `task/layout.sh` where tasks live in herdr (park, auto-park, WIP, bg tab, desks, relayout), `task/board.sh` the live board, `task/roles/` the role prompts, `task/templates/` TASK.md / EPIC.md / CLAUDE.md, `task/hooks/session-start.sh` the hook that brings EPIC.md (and TASK.md after a compaction) into the agents, `task/stats.py` the token report, `task/tests/e2e.sh` the end-to-end test, `task/config.sh.example` the template for `~/.config/task/config.sh`.
 
@@ -384,6 +384,9 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   columns for scripts (`--json`, `--once`).
 - **Background panes:** the `background-panes` skill, inside a task, puts its monitors in the task's `bg` tab
   (`task bg` prints its first pane) instead of next to the agent.
+- **Run tab:** the `run-panes` skill puts the apps the user asked to run in the task's `run` tab (`task run-tab`
+  prints the workspace and the tab label: `run`, or `<task> · run` in the tab layout), one pane per app; park and
+  close count it like the other tabs (a running app keeps auto-park away).
 - **Desks:** `task desk [personal|<TASK_WORK_NAME>]` opens the account's desk (triage, docs, infra agents with
   DESK.md as their memory) on demand; nothing keeps them running.
 - **Moving an existing epic:** `task epic relayout <epic>` prints the plan (park / move / keep / stay) and

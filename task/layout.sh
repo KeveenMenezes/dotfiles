@@ -107,7 +107,7 @@ task_places() { # id -> "workspace <ws>" / "tab <tab>" lines: everything on scre
     [[ -n $e ]] || return 0
     ws=$(epic_ws "$e")
     [[ -n $ws ]] || return 0
-    for t in "$label" "$label · bg" "$label · review" "$label · test"; do
+    for t in "$label" "$label · bg" "$label · review" "$label · test" "$label · run"; do
         t=$(tab_find "$ws" "$t")
         [[ -n $t ]] && echo "tab $t"
     done
@@ -266,6 +266,18 @@ cmd_bg() { # [id]: prints the root pane of the task's bg tab (the background-pan
     [[ -n $id ]] || die "not inside a task folder (task bg <id>)"
     require_task "$id"
     task_bg "$id" || die "$id is not open (task open $id)"
+}
+
+cmd_run_tab() { # [id]: "<ws>\t<tab label>" of the task's run tab, for the run-panes skill (the apps the user asked to
+    # run, one pane each): "run" in the task's own workspace, "<task label> · run" in the epic workspace (tab layout).
+    # The skill creates the tab; fails outside a task folder or when the task is not on screen.
+    local id=${1:-} ws tab
+    [[ -n $id ]] || id=$(task_of_path "$PWD")
+    [[ -n $id ]] || die "not inside a task folder (task run-tab <id>)"
+    require_task "$id"
+    read -r ws tab < <(task_live "$id") || true
+    [[ -n $ws ]] || die "$id is not open (task open $id)"
+    if is_task_ws "$ws" "$id"; then printf '%s\trun\n' "$ws"; else printf '%s\t%s · run\n' "$ws" "$(task_label "$id")"; fi
 }
 
 # ── park / auto-park ─────────────────────────────────────────────────────────
