@@ -24,6 +24,9 @@
 #   task relink <id> <ticket> [--rename] [--slug S] [--yes]   links a task to an Azure work item / GitHub issue;
 #                                            --rename: the standard <ticket>-<slug> folder (worktrees, transcripts,
 #                                            label; branches unchanged); dry run without --yes
+#   task visual sync [--dry-run] [--names]   re-reports the sidebar metadata (stage, needs_you, group WIP);
+#                                            --names also moves live workspaces to the short names and groups
+#   task visual trail [dir]                  the tab bar's cycle trail and ⚑ count (herdr/scripts/task-trail.sh)
 #   task epic relayout <epic> [--apply]      moves an epic to the current layout (dry run by default)
 #   task new <ticket|-> <slug> [--repo R…] [--epic E] [--personal] [--base B] [--variant V] [--title T] [--no-open]
 #   task add-repo <id> <repo> [--base B] [--variant V] [--branch EXISTING]

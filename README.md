@@ -19,8 +19,9 @@ This repository contains configuration files and scripts for customizing your de
 - **bin/theme** + **themes/** — switches the whole terminal theme: `theme prometheus | catppuccin | kanagawa | gruvbox | zenwritten` (or `ctrl+a s t`). Prometheus is the base; every other theme is a color table `themes/<theme>/map.tsv` (Prometheus hex → theme hex, bijective, so switching back is exact). It rewrites the colors of herdr, starship, nushell, Ghostty and the Claude statusline; points Ghostty/resterm/yazi/wiipo-pulse/Neovim at the theme by name (Neovim uses the official catppuccin, kanagawa, gruvbox and zenwritten colorschemes); writes the Claude Code theme `~/.claude*/themes/tema.json` (selected as `"theme": "custom:tema"` in settings; open sessions reload it on the spot): Catppuccin, Kanagawa, Gruvbox and Zenwritten have their own Claude colors (`claude/themes/<theme>.json`, generated from `claude/themes/fonte.json` by `theme generate`, so they switch live), while Prometheus uses Claude's `dark-ansi`, which takes the terminal palette (the Ghostty theme); and swaps the `# >>> tema` blocks of lazygit, lazydocker, gh-dash, atuin, lazysql and the nushell autoload (fzf, bat/delta). `theme generate` regenerates the other themes' files (blocks, bat, atuin, resterm, Ghostty) from the prom-wiki ones, and `theme restore` copies back the backup taken before the first switch. The current theme is kept in `~/.config/tema`.
 
 - **herdr/** — [herdr](https://herdr.dev), terminal multiplexer built for AI coding agents
-	- `config.toml`: Prometheus theme (promo-wiki palette over the Ghostty ANSI colors, transparent panels), nushell panes, agent sidebar with model/context for Claude, Claude plan quota in the tab bar, popups.
-	- `scripts/claude-statusline.sh`: Claude Code `statusLine`. Reports model and context to the herdr sidebar, caches the plan quota (`rate_limits` 5h/7d) and prints a compact line inside Claude Code.
+	- `config.toml`: Prometheus theme (promo-wiki palette over the Ghostty ANSI colors, transparent panels), nushell panes, one-line workspace rows with the task's stage bar (`▌`, colors in the Tasks section), group headers with the epic's WIP, idle rows dimmed after 4h, quiet groups collapsed after 8h, a compact rail, a focus mode (`prefix+shift+f` / `ctrl+a w f`: only what needs you), two-line Claude agent rows with a context bar (`▰▰▰▱▱`), the task cycle trail and Claude plan quota in the tab bar, the window title `herdr · <group> · <workspace> · <stage>`, popups. Several options exist only in the local fork (`feat/sidebar-visual`).
+	- `scripts/task-trail.sh`: tab bar segment with the focused task's cycle trail and `⚑ N` (`task visual trail`).
+	- `scripts/claude-statusline.sh`: Claude Code `statusLine`. Reports model, context and the context bar to the herdr sidebar, caches the plan quota (`rate_limits` 5h/7d) and prints a compact line inside Claude Code.
 	- `scripts/claude-quota.sh`: tab bar segment that shows the cached quota (`5h 23% ↻ 1h14m · 7d 41%`).
 	- `plugins/workflow/`: local herdr plugin `keveen.workflow` (linked by `install.sh`):
 		- Ctrl+click on a GitHub PR/issue link opens a popup with `gh pr view` / checks / diff (delta) instead of the browser; `prefix ctrl+r` does the same for the PR of the focused pane's branch. Falls back to the other logged-in `gh` account when the active one can't see the repo.
@@ -352,8 +353,10 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   its **role agents**: the implementer in the task's tab, and the reviewer and the tester always in their own tab
   (`review` / `test`), never as a split.
   - **With herdr workspace groups** (`workspace create --group`, the local fork): the epic is a sidebar group
-    named after its control workspace `<SHORT> · <title>`; each open task is its own workspace in that group with
-    the tabs `dev` (the implementer and the panels), `review`, `test` and `bg` (background-task panes).
+    named by its short name (`RC16`, `Ambiente`) holding its control workspace `controller`; each open task is its
+    own workspace in that group, named after its id split after the number (`8880 migracao-plataforma`,
+    `dotfiles-2 organizacao-epics`), with the tabs `dev` (the implementer and the panels), `review`, `test` and `bg`
+    (background-task panes). Lookups also accept the older names (`<SHORT> · <title>`, `6424 · inatividade · build`).
   - **Without them** (feature-detected; `TASK_LAYOUT=tabs` forces it): one workspace per epic with the
     `control` tab, a tab per open task, and its `<label> · review|test|bg` tabs.
 - **Park:** `task park <id>` closes what the task has on screen and keeps the worktrees, TASK.md (`parked:` in
@@ -454,8 +457,23 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
 - **Task control tab (`TASK_CYCLE=1`):** the implementer on the left at full height; on the right the cycle panel
   (`task cycle <id> --watch`: stage strip, round, what waits on you, Next step) over the map panel when the task has
   a map. Both redraw only when their files change. `task panels <id>` adds them to a task already on screen (idle
-  implementer only); `--rearrange` moves an older tab's map under the cycle panel. A task workspace is named with its
-  stage (`6424 · inatividade · build`).
+  implementer only); `--rearrange` moves an older tab's map under the cycle panel.
+- **Sidebar and bars (`task/visual.sh`):** the stage is never part of a name. `task` reports it as herdr metadata on
+  the task workspace (`$stage` = build / check / ship / paused / none, `$needs_you` = ready while a `task ready`
+  proposal waits for you) and the WIP on the epic's group (`$wip` = 2/3, `$wip_over` = 4/3 past the limit), on every
+  stage change, ready, approval, open, park and close. The sidebar draws it as a colored bar before the name; the tab
+  bar shows the focused task's trail (`● build ━ ○ check ─ ○ ship`) and `⚑ N` (proposals waiting + blocked agents);
+  a proposal also raises a herdr notification (`8880 ready: check`). `task visual sync` re-reports everything (the hub
+  runs it when it opens, and relayout after moving), `--dry-run` shows it, `--names` also renames and regroups live
+  workspaces to the names above (label and group only: agents keep running, nothing closes).
+
+  | Thing | Shape | Color |
+  | --- | --- | --- |
+  | agent state | herdr glyph (`status_indicators = "symbols"`) | herdr's |
+  | build · check · ship | `▌` in the sidebar, `●` in the trail | `#29b8db` · `#ffc066` · `#98c379` |
+  | paused · task without a stage | `▌` | `#6b6b6b` · `#333333` |
+  | not a task (`controller`) | a blank of the same width | — |
+  | blocked / past the limit | — | `#f44747` (only for this) |
 
 | Command | What it does |
 | --- | --- |
@@ -472,6 +490,7 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
 | `task bg [id]` | First pane of the task's `bg` tab (created on demand) |
 | `task desk [personal\|<work name>] [--no-agent]` | The account desk (triage / docs / infra agents), on demand |
 | `task epic relayout <epic> [--apply]` | Moves an existing epic to the current layout; dry run by default |
+| `task visual sync [--dry-run] [--names]` | Re-reports the sidebar metadata (stage, needs_you, group WIP); `--names` also renames and regroups live workspaces to the short names |
 | `task agent <id> [implementer\|tester\|reviewer] [--focus]` / `task agent <epic> controller` | Starts or finds a role agent (same session every time) and prints its herdr name |
 | `task epic list\|open <epic>\|pick` | Epics / the epic's control tab: controller + hub pane (task tabs come on demand) |
 | `task epic sync [--all\|ids]` | Links tasks to their epics (Azure / GitHub), refreshes upstream state and the EPIC.md task lists |
