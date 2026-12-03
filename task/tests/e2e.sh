@@ -359,17 +359,20 @@ check "wait: api ready" rp wait api 'listening on' 30
 check "wait: web ready" rp wait web 'Local:' 30
 eq "pane labels show the state" "$(rplabels)" "api · ready,web · ready"
 check "the app runs in its pane, in its folder" grep -q "Local: http://localhost:5173/" <<<"$(rp read web 10)"
-check "the pane runs it under the user's shell (run-app.sh in the foreground)" bash -c "tk pane process-info --pane '$api_p' | jq -e '[.result.process_info.foreground_processes[].cmdline] | any(test(\"run-app\"))'"
+check "the pane runs it under the user's shell (run-app.sh in the foreground)" grep -q 'run-app' <<<"$(tk pane process-info --pane "$api_p" | jq -r '[.result.process_info.foreground_processes[]? | (.cmdline // "")] | join(" ")')"
 check "status lists both" bash -c "out=\$(cd '$A' && PATH='$T/shim:'\$PATH HERDR_ENV=1 HERDR_PANE_ID='$impl_pane' XDG_STATE_HOME='$T/state' bash '$RP' status); grep -q '^api  *ready' <<<\"\$out\" && grep -q '^web  *ready' <<<\"\$out\""
 eq "restart: the same pane" "$(rp restart api 2>&1)" "restarted api ($api_p)"
-check "and it runs again (label back to running)" bash -c "sleep 1; [[ \$(tk pane get '$api_p' | jq -r .result.pane.label) == api ]]"
+sleep 1
+eq "and it runs again (label back to the app name)" "$(tk pane get "$api_p" | jq -r .result.pane.label)" "api"
 check "it comes up again" rp wait api 'listening on' 30
 o3=$(rp up web "$A/repo-a" 'echo "Local: again"; sleep 600' 2>&1)
 eq "up of a running label: same pane, same tab (reuse)" "$o3" "pane $web_p tab $(rptab)"
 check "with the new command" rp wait web 'Local: again' 30
 rp up bad "$A" 'echo booting; exit 3' >/dev/null 2>&1
-check "an app that ends: wait fails fast with its tail" bash -c "! (cd '$A' && PATH='$T/shim:'\$PATH HERDR_ENV=1 HERDR_PANE_ID='$impl_pane' XDG_STATE_HOME='$T/state' bash '$RP' wait bad never 20 | grep -q 'ended before it was ready')" 
-check "and its pane says exited 3" bash -c "sleep 0.5; tk pane list --workspace '$WS' | jq -e '.result.panes[] | select(.label == \"bad · exited 3\")'"
+wb=$(rp wait bad never 20 2>&1); rcb=$?
+eq "an app that ends: wait fails" "$rcb" "1"
+check "fast, with its tail" grep -q 'ended before it was ready' <<<"$wb" || printf '%s\n' "$wb" | head -5
+eq "and its pane says exited 3" "$(tk pane list --workspace "$WS" | jq -r '[.result.panes[] | .label // "" | select(startswith("bad"))] | join(",")')" "bad · exited 3"
 eq "three apps, even split" "$(tk pane list --workspace "$WS" | jq --arg t "$(rptab)" '[.result.panes[] | select(.tab_id == $t)] | length')" "3"
 check "park refuses while an app runs (it is not a plain shell)" bash -c "! '$TASK' park 100-alpha 2>/dev/null"
 rp stop --all >/dev/null 2>&1
