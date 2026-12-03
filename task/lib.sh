@@ -16,6 +16,11 @@ hj() { "$TASK_HERDR" "$@" 2>/dev/null; }
 # a task's workspace may show its stage after the label ("6424 · inatividade · dev", "… · pr r2"): it still matches
 LABEL_JQ='def labeled($l): . == $l or (startswith($l + " · ") and (.[($l | length) + 3:] | test("^((build|check|ship|plan|dev|review|test|docs|pr)( r[0-9]+)?|stage not set|paused)$")));'
 
+# a task workspace: the new label ("8880 migracao-plataforma") or the old one ("8880 · migracao-plataforma[ · stage]")
+TASK_WS_JQ='def task_ws($old; $new): (.label | labeled($old)) or .label == $new;'
+# an epic's control workspace: "controller" in the epic's group (short name; the old long group too), or the old label
+EPIC_WS_JQ='def epic_ws($old; $grp): .label == $old or (.label == "controller" and ((.group // "") == $grp or (.group // "") == $old));'
+
 ws_find() { # label -> workspace_id
     hj workspace list | jq -r --arg l "$1" "$LABEL_JQ"' .result.workspaces[] | select(.label | labeled($l)) | .workspace_id' | head -1
 }

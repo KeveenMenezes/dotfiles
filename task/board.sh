@@ -141,7 +141,7 @@ board_running() { # pane -> 0 while a `task board` runs in it
 board_restart() { # epic: quits a board pane of the epic's workspace (q: it restores the terminal) and starts the
     # current code there; nothing else is touched; the new board's first auto-park waits a full period
     local e=$1 ws p
-    ws=$(ws_find "$(epic_label "$e")")
+    ws=$(epic_ws "$e")
     [[ -n $ws ]] || { info "$(epic_label "$e"): not open, nothing to restart"; return 0; }
     p=$(hj pane list --workspace "$ws" | jq -r '.result.panes[] | select(.label == "board") | .pane_id' | head -1)
     if [[ -z $p ]]; then info "$(epic_label "$e"): no board pane (the hub pane replaced it)"; return 0; fi

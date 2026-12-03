@@ -89,12 +89,10 @@ cycle_label() { # id -> "<task label> · <stage>[ rN]", "<task label> · stage n
     return 0
 }
 
-cycle_relabel() { # id: the task's own workspace shows the stage (TASK_CYCLE=1, workspaces layout only)
+cycle_relabel() { # id: the task's own workspace reports its stage as sidebar metadata (TASK_CYCLE=1); the label
+    # stays the plain name: the sidebar draws the stage as a colored bar (task/visual.sh)
     [[ ${TASK_CYCLE:-0} == 1 ]] || return 0
-    local ws
-    ws=$(ws_find "$(task_label "$1")")
-    [[ -n $ws ]] && is_task_ws "$ws" "$1" || return 0
-    hj workspace rename "$ws" "$(cycle_label "$1")" >/dev/null 2>&1 || true
+    visual_report "$1"
 }
 
 task_log() { printf -- '- %s %s\n' "$(date '+%F %H:%M')" "$2" >>"$(task_dir "$1")/TASK.md"; }
@@ -297,6 +295,8 @@ cycle_set_ready() { # id next note kind: records the proposal (one Log line per 
     with_lock "$(state_file "$id")" state_apply "$id" --arg n "$next" --arg note "$note" --arg k "$kind" \
         '.ready = {next: $n, from: .stage, at: $now, ts: (now | floor), note: $note, kind: $k}'
     [[ $same == true ]] || task_log "$id" "ready: ${note:+$note — }${kind:+$kind, }next $next (waiting for the user)"
+    visual_report "$id"
+    [[ $same == true ]] || visual_notify_ready "$id" "$next" "$kind"
 }
 
 cycle_ready_out() { # id json message
@@ -318,6 +318,7 @@ cmd_approve() { # <id|.>: gate 1 — the user approves the plan; the implementer
     [[ $(jq -r '.stage // ""' <<<"$st") == build ]] || die "$(task_label "$id") is not in build"
     with_lock "$(state_file "$id")" state_apply "$id" '.plan_approved = true | .ready = null'
     task_log "$id" "plan approved by the user"
+    visual_report "$id"
     cycle_brief_role "$id" implementer plan-approved
     info "$(task_label "$id"): plan approved"
 }

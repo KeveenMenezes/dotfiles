@@ -93,6 +93,8 @@ source "$DOT/task/cycle.sh"
 source "$DOT/task/hub.sh"
 # shellcheck source=../task/relink.sh
 source "$DOT/task/relink.sh"
+# shellcheck source=../task/visual.sh
+source "$DOT/task/visual.sh"
 use_space "$(space_of_path "$PWD")"
 
 # ── TASK.md ──────────────────────────────────────────────────────────────────
@@ -122,6 +124,10 @@ fm_del() { # file key
 
 task_dir() { printf '%s/%s' "$TASK_ROOT" "$1"; }
 task_label() { [[ $1 =~ ^([0-9]+)-(.+)$ ]] && printf '%s · %s' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" || printf '%s' "$1"; }
+task_wslabel() { # id -> the task workspace's label: the id split after its number ("8880 migracao-plataforma",
+    # "dotfiles-2 organizacao-epics"); no stage in it (the sidebar shows the stage as a colored bar)
+    [[ $1 =~ ^([^0-9]*[0-9]+)-(.+)$ ]] && printf '%s %s' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" || printf '%s' "$1"
+}
 
 task_repos() { # id -> names of the subfolders that are repositories (worktree or link to the main clone)
     local d e
@@ -222,12 +228,12 @@ cmd_list() {
                 --arg s_impl "$(fm_get "$md" session_implementer)" --arg s_test "$(fm_get "$md" session_tester)" \
                 --arg s_rev "$(fm_get "$md" session_reviewer)" \
                 --arg repos "$(task_repos "$id" | paste -sd, -)" --argjson tabs "$tabs" --argjson ag "$agents" \
-                --arg parked "$(fm_get "$md" parked)" --argjson wss "$wss" "$LABEL_JQ"'
+                --arg parked "$(fm_get "$md" parked)" --argjson wss "$wss" --arg wslabel "$(task_wslabel "$id")" "$LABEL_JQ$TASK_WS_JQ"'
                 ($tabs.result.tabs // [] | map(select(.label == $label)) | first) as $t |
-                ($wss.result.workspaces // [] | map(select(.label | labeled($label))) | first) as $w |
+                ($wss.result.workspaces // [] | map(select(task_ws($label; $wslabel))) | first) as $w |
                 ($ag.result.agents // []) as $a |
                 def st($s): if $s == "" then null else ($a | map(select(.agent_session.value == $s)) | first | .agent_status // null) end;
-                {id: $id, ticket: $ticket, title: $title, status: $status, label: $label, dir: $dir, space: $space,
+                {id: $id, ticket: $ticket, title: $title, status: $status, label: $label, wslabel: $wslabel, dir: $dir, space: $space,
                  epic: $epic, next: $next, repos: ($repos | split(",") | map(select(. != ""))),
                  tab: ($t.tab_id // null), workspace: ($w.workspace_id // $t.workspace_id // null),
                  open: (($t != null) or ($w != null)), parked: $parked,
@@ -392,6 +398,7 @@ cmd_close() {
     fm_set "$d/TASK.md" closed "$(date +%F)"
     printf -- '- %s task closed\n' "$(date '+%F %H:%M')" >>"$d/TASK.md"
     refresh_epic_block "$(fm_get "$d/TASK.md" epic)"
+    visual_wip "$(fm_get "$d/TASK.md" epic)"
     info "task closed: $id"
 }
 
@@ -722,6 +729,7 @@ preflight) shift; cmd_preflight "$@" ;;
 pr-body) shift; cmd_pr_body "$@" ;;
 move) shift; cmd_move "$@" ;;
 relink) shift; cmd_relink "$@" ;;
+visual) shift; cmd_visual "$@" ;;
 map) shift; cmd_map "$@" ;;
 bg) shift; cmd_bg "$@" ;;
 desk) shift; cmd_desk "$@" ;;

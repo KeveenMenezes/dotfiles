@@ -184,6 +184,7 @@ cmd_hub() { # the hub; --lines / --act / --preview / --help for scripts and test
         return ;;
     esac
     hub_autopark # the auto-park timer (the board pane used to be it): at most every 15 min, in the background
+    ( "$SELF" visual sync >/dev/null 2>&1 & ) # the sidebar's stage / needs_you / WIP, re-reported (metadata only)
     HUB=$(mktemp -d "${TMPDIR:-/tmp}/task-hub.XXXXXX")
     export HUB
     trap 'rm -rf "$HUB"' EXIT

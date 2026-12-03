@@ -10,12 +10,13 @@ export PATH="/opt/homebrew/bin:$HOME/.local/bin:$PATH"
 dir=${WK_CWD:-$PWD}
 tab=${WK_TAB_LABEL:-$(jq -r '.tab_label // empty' <<<"${WK_CTX:-{\}}" 2>/dev/null)}
 ws=${WK_WORKSPACE_LABEL:-$(jq -r '.workspace_label // empty' <<<"${WK_CTX:-{\}}" 2>/dev/null)}
-ws=$(sed -E "s/ · ((build|check|ship|plan|dev|review|test|docs|pr)( r[0-9]+)?|stage not set|paused)$//" <<<"$ws") # a task workspace may show its stage
+ws=$(sed -E "s/ · ((build|check|ship|plan|dev|review|test|docs|pr)( r[0-9]+)?|stage not set|paused)$//" <<<"$ws") # an old task workspace label may show its stage
+wsid=$(jq -r '.workspace // empty' <<<"${WK_CTX:-{\}}" 2>/dev/null)
 
 current() {
     task list --json | jq -r --arg d "$dir/" --arg t "$tab" --arg w "$ws" \
         '[.[] | .dir as $p | (.ticket // "" | sub(".*#"; "")) as $k
-          | select(($d | startswith($p + "/")) or (.label == $t) or (.label + " · bg" == $t) or (.label == $w)
+          | select(($d | startswith($p + "/")) or (.label == $t) or (.label + " · bg" == $t) or (.label == $w) or (.wslabel == $w)
                    or ($k != "" and ($t | startswith($k + " "))))
          ][0].id // empty'
 }
@@ -35,7 +36,9 @@ epic)
     if [[ -n $id ]]; then
         task list --json | jq -r --arg i "$id" '.[] | select(.id == $i) | .epic'
     else
-        e=$(task epic list --json | jq -r --arg d "$dir/" --arg w "$ws" '[.[] | select(.label == $w)][0].id // empty')
+        g="" # an epic's control workspace is "controller" in the epic's group (the short name)
+        [[ $ws == controller && -n $wsid ]] && g=$(herdr workspace get "$wsid" 2>/dev/null | jq -r '.result.workspace.group // empty')
+        e=$(task epic list --json | jq -r --arg w "$ws" --arg g "$g" '[.[] | select(.label == $w or ($g != "" and (.short == $g or .label == $g)))][0].id // empty')
         [[ -n $e ]] || { echo "the focused pane is not in an epic workspace (task epic list)" >&2; exit 1; }
         echo "$e"
     fi

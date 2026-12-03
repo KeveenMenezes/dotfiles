@@ -147,6 +147,24 @@ epic_label() { # epic id -> herdr workspace label "SHORT · title"
     printf '%s · %s' "$(fm_get "$md" short)" "$(fm_get "$md" title)"
 }
 
+epic_short() { # epic id -> its short name (the herdr group): "short" in EPIC.md, else the long label
+    local s
+    s=$(fm_get "$(epic_dir "$1")/EPIC.md" short)
+    if [[ -n $s ]]; then printf '%s' "$s"; else epic_label "$1"; fi
+}
+
+epic_ws() { # epic id -> workspace id of its control workspace ("controller" in its group, or the old label)
+    hj workspace list | jq -r --arg o "$(epic_label "$1")" --arg g "$(epic_short "$1")" "$EPIC_WS_JQ"' .result.workspaces[] | select(epic_ws($o; $g)) | .workspace_id' | head -1
+}
+
+epic_group_now() { # epic id -> the group new workspaces of the epic go to: the live control workspace's group, else
+    # the short name (an epic not yet renamed by `task visual sync` keeps its long group until then)
+    local ws g=""
+    ws=$(epic_ws "$1")
+    [[ -n $ws ]] && g=$(hj workspace get "$ws" | jq -r '.result.workspace.group // empty')
+    if [[ -n $g ]]; then printf '%s' "$g"; else epic_short "$1"; fi
+}
+
 epic_create() { # id source ref short title -> creates the folder if missing
     local id=$1 d
     d=$(epic_dir "$id")
@@ -326,10 +344,11 @@ tab_root_pane() { # tab -> first pane
 epic_workspace() { # epic id -> workspace id (creates it with the "control" tab)
     local e=$1 label ws tab pane
     label=$(epic_label "$e")
-    ws=$(ws_find "$label")
+    ws=$(epic_ws "$e")
     if [[ -z $ws ]]; then
-        if [[ $(layout_mode) == workspaces ]]; then
-            read -r ws tab pane < <(ws_create "$(epic_dir "$e")" "$label" "$label") || true
+        if [[ $(layout_mode) == workspaces ]]; then # "controller" in the epic's group (the group names the epic)
+            label=controller
+            read -r ws tab pane < <(ws_create "$(epic_dir "$e")" controller "$(epic_short "$e")") || true
         else
             read -r ws tab pane < <(ws_create "$(epic_dir "$e")" "$label") || true
         fi
@@ -511,9 +530,10 @@ epic_list() { # [--json]
             [[ -f $md ]] || continue
             e=$(basename "$(dirname "$md")")
             rows+=("$(jq -n --arg id "$e" --arg space "$s" --arg label "$(epic_label "$e")" --arg ref "$(fm_get "$md" ref)" \
-                --arg source "$(fm_get "$md" source)" --arg n "$(epic_tasks "$e" | grep -c . || true)" --argjson ws "$ws_json" '
-                ($ws.result.workspaces // [] | map(select(.label == $label)) | first) as $w |
-                {id: $id, space: $space, label: $label, ref: $ref, source: $source, tasks: ($n | tonumber),
+                --arg short "$(epic_short "$e")" \
+                --arg source "$(fm_get "$md" source)" --arg n "$(epic_tasks "$e" | grep -c . || true)" --argjson ws "$ws_json" "$EPIC_WS_JQ"'
+                ($ws.result.workspaces // [] | map(select(epic_ws($label; $short))) | first) as $w |
+                {id: $id, space: $space, label: $label, short: $short, ref: $ref, source: $source, tasks: ($n | tonumber),
                  workspace: ($w.workspace_id // null), agents: ($w.agent_status // null)}')")
         done
     done
@@ -785,17 +805,17 @@ cmd_status() { # [epic] [--pr] [--json] [--all]  (--all: done and parked tasks t
             fi
             rows+=("$(jq -n --arg id "$id" --arg epic "$e" --arg space "$s" --arg title "$(t_title "$md")" \
                 --arg state "$(fm_get "$md" upstream_state)" --arg next "$(section_first_line "$md" "Next step")" \
-                --arg status "$st" --arg parked "$(fm_get "$md" parked)" --arg label "$(task_label "$id")" \
+                --arg status "$st" --arg parked "$(fm_get "$md" parked)" --arg label "$(task_label "$id")" --arg wslabel "$(task_wslabel "$id")" \
                 --arg idle "$(task_idle_s "$id")" --arg prs "$prs" --arg wts "$wts" --argjson ag "$agents" --argjson ws "$ws_json" --argjson tb "$tabs_json" \
                 --arg si "$(fm_get "$md" session_implementer)" --arg st "$(fm_get "$md" session_tester)" --arg sr "$(fm_get "$md" session_reviewer)" \
                 --arg source "$([[ $(fm_get "$md" ticket) == *'#'* ]] && echo github || echo azure)" \
                 --arg labels "$(fm_get "$md" upstream_labels)" --argjson cyc "$(state_read "$id" 2>/dev/null || echo '{}')" "
-                $STATUS_COLUMN_JQ $LABEL_JQ"'
+                $STATUS_COLUMN_JQ $LABEL_JQ $TASK_WS_JQ"'
                 ($ag.result.agents // []) as $a |
                 def st($s): if $s == "" then null else ($a | map(select(.agent_session.value == $s)) | first | .agent_status // null) end;
                 {id: $id, epic: $epic, space: $space, title: $title, state: $state, next: $next, status: $status,
                  parked: $parked, idle_s: ($idle | tonumber),
-                 open: ((($ws.result.workspaces // []) | any(.label | labeled($label))) or (($tb.result.tabs // []) | any(.label == $label))),
+                 open: ((($ws.result.workspaces // []) | any(task_ws($label; $wslabel))) or (($tb.result.tabs // []) | any(.label == $label))),
                  roles: ({implementer: st($si), tester: st($st), reviewer: st($sr)} | with_entries(select(.value))),
                  source: $source, labels: $labels, stage: ($cyc.stage // null), rounds: ($cyc.rounds // 0),
                  needs: ([(if ($cyc.ready.kind // "") == "plan" then "approve plan" elif ($cyc.ready.next // "") == "ship" then "ship?"
@@ -882,7 +902,7 @@ epic_close() { # <epic> [--close-issue] [--yes]: every task closed, done or park
         blockers+=("$(basename "$(dirname "$md")")")
     done
     ((${#blockers[@]} == 0)) || die "$(epic_label "$e"): tasks still open (close or park them first): ${blockers[*]}"
-    ws=$(ws_find "$(epic_label "$e")")
+    ws=$(epic_ws "$e")
     if [[ -n $ws ]]; then
         busy=$(hj agent list | jq -r --arg w "$ws" '[.result.agents[]? | select(.workspace_id == $w and (.agent_status == "working" or .agent_status == "blocked")) | .name // .pane_id] | join(" ")')
         [[ -z $busy ]] || die "$(epic_label "$e"): agents still working or blocked in its workspace: $busy"
@@ -919,9 +939,10 @@ cmd_move() { # <task> <epic> [--relink] [--yes]: the task moves to another epic 
     printf -- '- %s moved from epic %s to %s\n' "$(date '+%F %H:%M')" "${from:-none}" "$to" >>"$md"
     [[ -n $from && -d $(epic_dir "$from") ]] && refresh_epic_block "$from"
     refresh_epic_block "$to"
-    ws=$(ws_find "$(task_label "$id")")
-    if [[ -n $ws ]] && is_task_ws "$ws" "$id" && herdr_groups; then
-        hj workspace set-group "$ws" "$(epic_label "$to")" >/dev/null 2>&1 && info "$(task_label "$id"): workspace now in $(epic_label "$to")"
+    ws=$(task_ws "$id")
+    if [[ -n $ws ]] && herdr_groups; then
+        hj workspace set-group "$ws" "$(epic_group_now "$to")" >/dev/null 2>&1 && info "$(task_label "$id"): workspace now in $(epic_group_now "$to")"
+        visual_wip "$from"; visual_wip "$to"
     elif [[ -n $(task_live "$id") ]]; then
         info "on screen it stays where it is until it is opened again (task park $id, then task open $id)"
     fi

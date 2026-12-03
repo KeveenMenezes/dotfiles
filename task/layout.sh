@@ -72,13 +72,17 @@ task_epic_of() { # id -> its epic (empty when the epic folder is missing)
 
 # ── where a task is on screen ────────────────────────────────────────────────
 is_task_ws() { # ws id -> 0 when ws is the task's own workspace
-    [[ $(hj workspace get "$1" | jq -r --arg l "$(task_label "$2")" "$LABEL_JQ"' .result.workspace.label // "" | labeled($l)') == true ]]
+    [[ $(hj workspace get "$1" | jq -r --arg l "$(task_label "$2")" --arg n "$(task_wslabel "$2")" "$LABEL_JQ$TASK_WS_JQ"' .result.workspace // {label: ""} | task_ws($l; $n)') == true ]]
+}
+
+task_ws() { # id -> workspace id of the task's own workspace (new or old label), empty when none
+    hj workspace list | jq -r --arg l "$(task_label "$1")" --arg n "$(task_wslabel "$1")" "$LABEL_JQ$TASK_WS_JQ"' .result.workspaces[] | select(task_ws($l; $n)) | .workspace_id' | head -1
 }
 
 task_live() { # id -> "ws tab" of the task's main tab when it is open (either layout), else nothing
     local label ws tab e
     label=$(task_label "$1")
-    ws=$(ws_find "$label")
+    ws=$(task_ws "$1")
     if [[ -n $ws ]]; then
         tab=$(tab_find "$ws" dev)
         [[ -n $tab ]] || tab=$(hj tab list --workspace "$ws" | jq -r '.result.tabs[0].tab_id // empty')
@@ -87,7 +91,7 @@ task_live() { # id -> "ws tab" of the task's main tab when it is open (either la
     fi
     e=$(task_epic_of "$1")
     [[ -n $e ]] || return 0
-    ws=$(ws_find "$(epic_label "$e")")
+    ws=$(epic_ws "$e")
     [[ -n $ws ]] || return 0
     tab=$(tab_find "$ws" "$label")
     [[ -n $tab ]] && echo "$ws $tab"
@@ -97,11 +101,11 @@ task_live() { # id -> "ws tab" of the task's main tab when it is open (either la
 task_places() { # id -> "workspace <ws>" / "tab <tab>" lines: everything on screen that belongs to the task
     local label ws e t
     label=$(task_label "$1")
-    ws=$(ws_find "$label")
+    ws=$(task_ws "$1")
     [[ -n $ws ]] && echo "workspace $ws"
     e=$(task_epic_of "$1")
     [[ -n $e ]] || return 0
-    ws=$(ws_find "$(epic_label "$e")")
+    ws=$(epic_ws "$e")
     [[ -n $ws ]] || return 0
     for t in "$label" "$label · bg" "$label · review" "$label · test"; do
         t=$(tab_find "$ws" "$t")
@@ -199,7 +203,7 @@ task_up() { # id -> "ws tab": the task's main tab, created when missing (unparks
     [[ -n $e ]] || { e=$(loose_epic); fm_set "$md" epic "$e"; }
     wip_check "$e" "$id"
     if [[ $(layout_mode) == workspaces ]]; then
-        read -r ws tab pane < <(ws_create "$dir" "$label" "$(epic_label "$e")") || true
+        read -r ws tab pane < <(ws_create "$dir" "$(task_wslabel "$id")" "$(epic_group_now "$e")") || true
         [[ -n $ws && $ws != null ]] || die "herdr did not create the task workspace (is the server running?)"
         hj tab rename "$tab" dev >/dev/null
     else
@@ -210,6 +214,7 @@ task_up() { # id -> "ws tab": the task's main tab, created when missing (unparks
     pane_label "$pane" implementer
     cycle_panels_up "$id" "$pane" # TASK_CYCLE=1: cycle + map panels on the right
     cycle_relabel "$id"
+    visual_wip "$e"
     unpark "$id"
     echo "$ws $tab"
 }
@@ -289,6 +294,7 @@ park_task() { # id reason force(0|1) -> 0 parked, 1 refused (why on stderr)
         printf -- '- %s parked: %s\n' "$(date '+%F %H:%M')" "$reason" >>"$md"
     fi
     refresh_epic_block "$(fm_get "$md" epic)"
+    visual_wip "$(fm_get "$md" epic)"
     info "parked $id ($reason); task open $id brings it back with the same sessions"
 }
 
@@ -430,8 +436,8 @@ cmd_desk() { # [personal|<work name>] [--no-agent] [--no-focus]
 relayout_plan() { # epic -> TSV: action id detail
     local e=$1 mode md id st idle busy live ws tab
     mode=$(layout_mode)
-    ws=$(ws_find "$(epic_label "$e")")
-    printf 'control\t-\t%s\n' "${ws:-(no workspace yet: created on epic open)}$([[ $mode == workspaces ]] && echo " · group \"$(epic_label "$e")\"") · controller + board"
+    ws=$(epic_ws "$e")
+    printf 'control\t-\t%s\n' "${ws:-(no workspace yet: created on epic open)}$([[ $mode == workspaces ]] && echo " · group \"$(epic_group_now "$e")\"") · controller + hub"
     for md in "$TASK_ROOT"/*/TASK.md; do [[ -L ${md%/TASK.md} ]] && continue;
         [[ -f $md && $(fm_get "$md" epic) == "$e" ]] || continue
         st=$(fm_get "$md" status)
@@ -448,7 +454,7 @@ relayout_plan() { # epic -> TSV: action id detail
         elif grep -q '^agent:' <<<"$busy"; then
             printf 'keep\t%s\t%s\n' "$id" "$(grep '^agent:' <<<"$busy" | sed 's/^agent: //' | paste -sd';' -); run relayout again later"
         elif [[ $mode == workspaces ]] && ! is_task_ws "$ws" "$id"; then
-            printf 'move\t%s\t%s\n' "$id" "tab \"$(task_label "$id")\" → workspace \"$(task_label "$id")\" (dev / review / bg)"
+            printf 'move\t%s\t%s\n' "$id" "tab \"$(task_label "$id")\" → workspace \"$(task_wslabel "$id")\" (dev / review / bg)"
         else
             printf 'stay\t%s\t%s\n' "$id" "open, already in the $mode layout"
         fi
@@ -459,9 +465,9 @@ relayout_move() { # epic id: moves the task's live panes from its tab in the epi
     local e=$1 id=$2 label old new ntab root p role dir rtab anchor
     label=$(task_label "$id")
     dir=$(task_dir "$id")
-    old=$(tab_find "$(ws_find "$(epic_label "$e")")" "$label")
+    old=$(tab_find "$(epic_ws "$e")" "$label")
     [[ -n $old ]] || return 0
-    read -r new ntab root < <(ws_create "$dir" "$label" "$(epic_label "$e")") || true
+    read -r new ntab root < <(ws_create "$dir" "$(task_wslabel "$id")" "$(epic_group_now "$e")") || true
     [[ -n $new && $new != null ]] || { warn "$id: herdr did not create the workspace"; return 1; }
     hj tab rename "$ntab" dev >/dev/null
     # implementer and tester go to dev (side by side), the reviewer to review, anything else to bg
@@ -488,7 +494,7 @@ relayout_move() { # epic id: moves the task's live panes from its tab in the epi
     # the placeholder pane of the new dev tab goes once the implementer is there
     [[ -n $(tab_pane_labeled "$ntab" implementer)$(tab_pane_labeled "$ntab" tester) ]] && hj pane close "$root" >/dev/null
     # the old bg tab follows
-    old=$(tab_find "$(ws_find "$(epic_label "$e")")" "$label · bg")
+    old=$(tab_find "$(epic_ws "$e")" "$label · bg")
     if [[ -n $old ]]; then
         while read -r p; do
             [[ -n $p ]] || continue
@@ -515,8 +521,8 @@ epic_relayout() { # epic [--apply]
     fi
     ws=$(epic_workspace "$e")
     if [[ $(layout_mode) == workspaces ]]; then
-        [[ $(hj workspace get "$ws" | jq -r '.result.workspace.group // empty') == "$(epic_label "$e")" ]] ||
-            hj workspace set-group "$ws" "$(epic_label "$e")" >/dev/null || warn "could not set the group of the control workspace"
+        [[ -n $(hj workspace get "$ws" | jq -r '.result.workspace.group // empty') ]] ||
+            hj workspace set-group "$ws" "$(epic_short "$e")" >/dev/null || warn "could not set the group of the control workspace"
     fi
     hub_pane_up "$e" # the control tab: controller + the hub pane
     while IFS=$'\t' read -r action id detail; do
@@ -527,4 +533,5 @@ epic_relayout() { # epic [--apply]
         esac
     done <<<"$plan"
     printf -- '- %s relayout to the %s layout\n' "$(date '+%F %H:%M')" "$(layout_mode)" >>"$(epic_dir "$e")/EPIC.md"
+    visual_sync >/dev/null 2>&1 || true # the moved workspaces get their stage / needs_you, the group its WIP
 }
