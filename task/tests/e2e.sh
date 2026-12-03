@@ -845,7 +845,7 @@ echo "hub (task pick): one screen"
 "$TASK" ready w2 build --note "plan: hub" >/dev/null 2>&1
 hl=$("$TASK" hub --lines 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
 eq "the task that needs the user comes first" "$(awk -F'\t' '$1 == "task" {print $2; exit}' <<<"$hl")" "w2"
-check "with its stage and the needs-you tag" grep -q 'w2  build  ⚑ approve plan' <<<"$hl"
+check "with its stage bar and the needs-you tag" grep -q 'w2  ▌build  ⚑ approve plan' <<<"$hl"
 check "its epic says how many need the user" grep -Eq '^epic.*need you' <<<"$hl"
 check "no PR cache yet: a ? badge, the list still opens" grep -q '?]' <<<"$(XDG_CACHE_HOME="$T/empty-cache" "$TASK" hub --lines 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')"
 check "done tasks are hidden until ctrl-a (--closed)" bash -c "! grep -q \$'^task\tw4\t' <<<\"\$1\" && '$TASK' hub --lines --closed 2>/dev/null | grep -q \$'^task\tw4\t'" _ "$hl"
