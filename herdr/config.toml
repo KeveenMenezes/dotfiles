@@ -182,6 +182,8 @@ tab_bar_position = "top"
 agent_panel_sort = "priority"
 # distinct shapes per state (besides color), easier to read than dots alone
 status_indicators = "symbols"
+# collapsed sidebar: a rail with each workspace's state and its stage bar
+sidebar_collapsed_mode = "compact"
 show_agent_labels_on_pane_borders = true
 prompt_new_tab_name = false
 # Ghostty window title (AeroSpace, Mission Control, cmd+tab)
@@ -214,8 +216,29 @@ claude = [
   ],
 ]
 
+# Spaces: one line each. The colored bar before the name is the task's stage, reported by `task` as the $stage
+# workspace token (task/visual.sh): build blue, check yellow, ship green, paused grey, task without a stage dark
+# grey; a workspace that is not a task (controller) gets a blank of the same width. Rows idle for 4h dim.
 [ui.sidebar.spaces]
-rows = [["state_icon", "workspace"], [{ token = "branch", fg = "#a579c3" }, "git_status"]]
+rows = [[
+  "state_icon",
+  { token = "$stage", glyph = "▌", rules = [
+    { equals = "build", fg = "#29b8db" },
+    { equals = "check", fg = "#ffc066" },
+    { equals = "ship", fg = "#98c379" },
+    { equals = "paused", fg = "#6b6b6b" },
+    { equals = "none", fg = "#333333" },
+  ] },
+  "workspace",
+]]
+dim_idle_after = "4h"
+
+# Group header (one group per epic, named by its short name): name, then on the right the most urgent member state
+# and the WIP (open tasks / limit) reported by `task`; past the limit it comes as $wip_over, in red. A group with no
+# agent working or blocked for 8h collapses (it opens again when a member is blocked, finishes or needs you).
+[ui.sidebar.groups]
+header = ["group", "fill", "state_icon", "$wip", { token = "$wip_over", fg = "#f44747" }]
+auto_collapse_after = "8h"
 
 # macOS notification (via Ghostty) when a background agent finishes or needs you
 [ui.toast]

@@ -24,6 +24,7 @@ fi
 T="$HOME/Documents/projects/.task-e2e-$$"
 CLAUDE_PROJ_PREFIX="$HOME/.claude/projects/$(sed 's#[/.]#-#g' <<<"$T")"
 PASS=0 FAIL=0
+export TASK_NOTIFY=0 # no herdr notifications from the test's ready proposals
 
 cleanup() {
     if [[ -n ${E2E_KEEP:-} ]]; then echo "kept: $T (session $SESSION)"; return; fi
@@ -936,19 +937,24 @@ echo "workspace per task (herdr with groups: $E2E_GROUPS_BIN)"
 GB=$E2E_GROUPS_BIN
 tg() { "$GB" --session tkg "$@"; }
 if "$GB" session list --json | jq -e '.sessions[] | select(.name == "tkg")' >/dev/null; then bad "tkg session is free"; exit 1; fi
-printf '#!/bin/bash\nexec %s --session tkg "$@"\n' "$GB" >"$T/bin/herdr-tkg"
+# the wrapper logs every metadata report with its exit code (herdr has no CLI to read metadata back)
+cat >"$T/bin/herdr-tkg" <<EOF
+#!/bin/bash
+if [[ \${2:-} == report-metadata ]]; then "$GB" --session tkg "\$@"; rc=\$?; echo "rc=\$rc \$*" >>"$T/meta.log"; exit \$rc; fi
+exec "$GB" --session tkg "\$@"
+EOF
 chmod +x "$T/bin/herdr-tkg"
 export HERDR_BIN_PATH="$T/bin/herdr-tkg" # before the server: its panes (the board) inherit it
 env -u HERDR_ENV -u HERDR_PANE_ID -u HERDR_TAB_ID -u HERDR_WORKSPACE_ID -u HERDR_SOCKET_PATH -u CLAUDE_CONFIG_DIR \
     XDG_CACHE_HOME="$T/cache-g" "$GB" --session tkg server >/dev/null 2>&1 &
 for _ in $(seq 50); do tg workspace list >/dev/null 2>&1 && break; sleep 0.1; done
 unset HERDR_GROUPS TASK_LAYOUT
-EG="RC9 · Test epic"
+EG="RC9" # the group is the epic's short name; its control workspace is "controller"
 wsg() { tg workspace list | jq -r --arg l "$1" '.result.workspaces[] | select(.label == $l) | .group // empty'; }
 wsid() { tg workspace list | jq -r --arg l "$1" '.result.workspaces[] | select(.label == $l) | .workspace_id'; }
 tabs_of() { tg tab list --workspace "$(wsid "$1")" | jq -r '[.result.tabs[].label] | join(",")'; }
 "$TASK" epic open 70-test-epic --no-agent --no-focus >/dev/null 2>&1
-eq "control workspace in the epic's group" "$(wsg "$EG")" "$EG"
+eq "control workspace \"controller\" in the epic's short group" "$(wsg controller)" "$EG"
 "$TASK" open w3 --no-agent --no-focus >/dev/null 2>&1
 eq "the task is its own workspace, in the group" "$(wsg w3)" "$EG"
 eq "its first tab is dev" "$(tabs_of w3)" "dev"
@@ -964,7 +970,7 @@ check "open brings the workspace back" test -n "$(wsid w3)"
 eq "board sees it open (review: its upstream state)" "$("$TASK" status 70-test-epic --all --json 2>/dev/null | jq -r '.[] | select(.id == "w3") | "\(.open) \(.column)"')" "true review"
 TASK_LAYOUT=tabs "$TASK" open w2 --no-agent --no-focus >/dev/null 2>&1
 TASK_LAYOUT=tabs "$TASK" open w5 --no-agent --no-focus >/dev/null 2>&1
-CW=$(wsid "$EG")
+CW=$(wsid controller)
 w5p=$(tg pane list --workspace "$CW" | jq -r --arg t "$(tg tab list --workspace "$CW" | jq -r '.result.tabs[] | select(.label == "w5") | .tab_id')" '.result.panes[] | select(.tab_id == $t) | .pane_id' | head -1)
 tg pane report-agent "$w5p" --source e2e --agent claude --state working >/dev/null 2>&1
 rl=$("$TASK" epic relayout 70-test-epic 2>&1)
@@ -976,14 +982,29 @@ check "the old tab is gone" test -z "$(tg tab list --workspace "$CW" | jq -r '.r
 check "the working agent's tab stays" test -n "$(tg tab list --workspace "$CW" | jq -r '.result.tabs[] | select(.label == "w5") | .tab_id')"
 "$TASK" desk personal --no-agent --no-focus >/dev/null 2>&1
 eq "desk workspace in the Desk group" "$(wsg "Desk · Personal")" "Desk"
-# the stage in the task workspace's name; every lookup still finds the task
+# the stage is sidebar metadata ($stage, $needs_you), never part of the name; the group gets its WIP
+W3=$(wsid w3)
+: >"$T/meta.log"
 TASK_CYCLE=1 "$TASK" stage w3 build >/dev/null 2>&1
-check "the workspace name shows the stage" test -n "$(wsid "w3 · build")"
-TASK_CYCLE=1 "$TASK" stage w3 ship --yes >/dev/null 2>&1; TASK_CYCLE=1 "$TASK" stage w3 build >/dev/null 2>&1
-check "and the round after a PR round" test -n "$(wsid "w3 · build r1")"
+check "stage reports \$stage=build on the task workspace" grep -q "^rc=0 workspace report-metadata $W3 --source task --token stage=build --clear-token needs_you" "$T/meta.log"
+check "the name stays plain" test -n "$(wsid w3)"
+TASK_CYCLE=1 TASK_NOTIFY=0 "$TASK" ready w3 build --note "plan: e2e" >/dev/null 2>&1
+check "a ready proposal reports needs_you=ready" grep -q "^rc=0 workspace report-metadata $W3 --source task --token stage=build --token needs_you=ready" "$T/meta.log"
+TASK_CYCLE=1 TASK_CYCLE_ROLES=0 "$TASK" approve w3 >/dev/null 2>&1
+eq "approval clears needs_you" "$(grep "report-metadata $W3" "$T/meta.log" | tail -1 | grep -o 'needs_you.*')" "needs_you"
+: >"$T/meta.log"
 TASK_CYCLE=1 "$TASK" open w3 --no-agent --no-focus >/dev/null 2>&1
 eq "open finds it (no second workspace)" "$(tg workspace list | jq '[.result.workspaces[] | select(.label | startswith("w3"))] | length')" "1"
 eq "status sees it open" "$("$TASK" status 70-test-epic --json 2>/dev/null | jq -r '.[] | select(.id == "w3") | .open')" "true"
+check "the group gets wip=N/3 (accepted by herdr)" grep -Eq "^rc=0 group report-metadata $EG --source task --token wip=[0-9]/3 --clear-token wip_over" "$T/meta.log"
+vs=$("$TASK" visual sync --dry-run 2>/dev/null)
+check "visual sync --dry-run lists the control workspace unchanged" grep -Eq 'epic +[^ ]+ +"controller" \[RC9\] unchanged' <<<"$vs"
+check "and the task with its tokens" grep -Eq 'task +'"$(wsid w3)"' +"w3" \[RC9\] unchanged  stage=[a-z]+ needs_you=' <<<"$vs"
+"$TASK" park w2 >/dev/null 2>&1 || true
+oldw=$(tg workspace create --cwd "$T" --label "w2 · build r1" --group "RC9 · Test epic" --no-focus | jq -r .result.workspace.workspace_id)
+check "an old-style workspace is still the task's (old label, old group)" grep -q "$oldw" <<<"$("$TASK" visual sync --dry-run 2>/dev/null)"
+"$TASK" visual sync --names >/dev/null 2>&1
+eq "sync --names: plain label, short group" "$(tg workspace get "$oldw" | jq -r '.result.workspace | "\(.label)|\(.group)"')" "w2|RC9"
 "$TASK" park w3 >/dev/null 2>&1
-check "park finds and closes it" test -z "$(wsid "w3 · build r1")"
+check "park finds and closes it" test -z "$(wsid w3)"
 
