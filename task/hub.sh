@@ -43,7 +43,7 @@ hub_lines() { # [--pr]: the rows (kind TAB key TAB display)
         # the stage in the visual vocabulary (task/visual.sh): the bar in its color, then the name
         def stage_tag: ((.stage // "") as $s | {build: "41;184;219", check: "255;192;102", ship: "152;195;121",
                         paused: "107;107;107"}[$s] // "51;51;51") as $rgb |
-            "\u001b[38;2;" + $rgb + "m▌" + (if (.stage // "") == "" then $D + "—" else .stage end) + $R;
+            "\u001b[38;2;" + $rgb + "m▮" + (if (.stage // "") == "" then $D + "—" else .stage end) + $R;
         def role($k; $v): (if $v == "blocked" then $RB elif $v == "working" then $G else $D end) + $k[0:4] + ":" + $v + $R;
         def row: ["task", .id, "   " + (if .open then $C + "●" elif .parked != "" then $D + "◌" else $D + "○" end) + $R + " " + .id +
             "  " + stage_tag +

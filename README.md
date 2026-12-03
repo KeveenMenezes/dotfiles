@@ -19,7 +19,7 @@ This repository contains configuration files and scripts for customizing your de
 - **bin/theme** + **themes/** — switches the whole terminal theme: `theme prometheus | catppuccin | kanagawa | gruvbox | zenwritten` (or `ctrl+a s t`). Prometheus is the base; every other theme is a color table `themes/<theme>/map.tsv` (Prometheus hex → theme hex, bijective, so switching back is exact). It rewrites the colors of herdr, starship, nushell, Ghostty and the Claude statusline; points Ghostty/resterm/yazi/wiipo-pulse/Neovim at the theme by name (Neovim uses the official catppuccin, kanagawa, gruvbox and zenwritten colorschemes); writes the Claude Code theme `~/.claude*/themes/tema.json` (selected as `"theme": "custom:tema"` in settings; open sessions reload it on the spot): Catppuccin, Kanagawa, Gruvbox and Zenwritten have their own Claude colors (`claude/themes/<theme>.json`, generated from `claude/themes/fonte.json` by `theme generate`, so they switch live), while Prometheus uses Claude's `dark-ansi`, which takes the terminal palette (the Ghostty theme); and swaps the `# >>> tema` blocks of lazygit, lazydocker, gh-dash, atuin, lazysql and the nushell autoload (fzf, bat/delta). `theme generate` regenerates the other themes' files (blocks, bat, atuin, resterm, Ghostty) from the prom-wiki ones, and `theme restore` copies back the backup taken before the first switch. The current theme is kept in `~/.config/tema`.
 
 - **herdr/** — [herdr](https://herdr.dev), terminal multiplexer built for AI coding agents
-	- `config.toml`: Prometheus theme (promo-wiki palette over the Ghostty ANSI colors, transparent panels), nushell panes, one-line workspace rows with the task's stage bar (`▌`, colors in the Tasks section), group headers with the epic's WIP, idle rows dimmed after 4h, quiet groups collapsed after 8h, a compact rail, a focus mode (`prefix+shift+f` / `ctrl+a w f`: only what needs you), two-line Claude agent rows with a context bar (`▰▰▰▱▱`), the task cycle trail and Claude plan quota in the tab bar, the window title `herdr · <group> · <workspace> · <stage>`, popups. Several options exist only in the local fork (`feat/sidebar-visual`).
+	- `config.toml`: Prometheus theme (promo-wiki palette over the Ghostty ANSI colors, transparent panels), nushell panes, one-line workspace rows with the task's stage bar (`▮`, colors in the Tasks section), group headers with the epic's WIP, idle rows dimmed after 4h, quiet groups collapsed after 8h, a compact rail, a focus mode (`prefix+shift+f` / `ctrl+a w f`: only what needs you), two-line Claude agent rows with a context bar (`▰▰▰▱▱`), the task cycle trail and Claude plan quota in the tab bar, the window title `herdr · <group> · <workspace> · <stage>`, popups. Several options exist only in the local fork (`feat/sidebar-visual`).
 	- `scripts/task-trail.sh`: tab bar segment with the focused task's cycle trail and `⚑ N` (`task visual trail`).
 	- `scripts/claude-statusline.sh`: Claude Code `statusLine`. Reports model, context and the context bar to the herdr sidebar, caches the plan quota (`rate_limits` 5h/7d) and prints a compact line inside Claude Code.
 	- `scripts/claude-quota.sh`: tab bar segment that shows the cached quota (`5h 23% ↻ 1h14m · 7d 41%`).
@@ -470,8 +470,8 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   | Thing | Shape | Color |
   | --- | --- | --- |
   | agent state | herdr glyph (`status_indicators = "symbols"`) | herdr's |
-  | build · check · ship | `▌` in the sidebar, `●` in the trail | `#29b8db` · `#ffc066` · `#98c379` |
-  | paused · task without a stage | `▌` | `#6b6b6b` · `#333333` |
+  | build · check · ship | `▮` in the sidebar, `●` in the trail | `#29b8db` · `#ffc066` · `#98c379` |
+  | paused · task without a stage | `▮` | `#6b6b6b` · `#333333` |
   | not a task (`controller`) | a blank of the same width | — |
   | blocked / past the limit | — | `#f44747` (only for this) |
 

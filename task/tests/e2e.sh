@@ -845,7 +845,7 @@ echo "hub (task pick): one screen"
 "$TASK" ready w2 build --note "plan: hub" >/dev/null 2>&1
 hl=$("$TASK" hub --lines 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
 eq "the task that needs the user comes first" "$(awk -F'\t' '$1 == "task" {print $2; exit}' <<<"$hl")" "w2"
-check "with its stage bar and the needs-you tag" grep -q 'w2  ▌build  ⚑ approve plan' <<<"$hl"
+check "with its stage bar and the needs-you tag" grep -q 'w2  ▮build  ⚑ approve plan' <<<"$hl"
 check "its epic says how many need the user" grep -Eq '^epic.*need you' <<<"$hl"
 check "no PR cache yet: a ? badge, the list still opens" grep -q '?]' <<<"$(XDG_CACHE_HOME="$T/empty-cache" "$TASK" hub --lines 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')"
 check "done tasks are hidden until ctrl-a (--closed)" bash -c "! grep -q \$'^task\tw4\t' <<<\"\$1\" && '$TASK' hub --lines --closed 2>/dev/null | grep -q \$'^task\tw4\t'" _ "$hl"
@@ -868,7 +868,7 @@ hclient=$!
 sleep 3
 tk pane run "$hp" "/usr/bin/env '$TASK' pick" >/dev/null 2>&1 # (/usr/bin/env: the pane's shell may be nushell)
 for _ in $(seq 20); do grep -q 'approve plan' <<<"$(tk pane read "$hp" --source visible 2>/dev/null)" && break; sleep 0.5; done
-check "the hub opens with the gated task listed" grep -q 'w2  ▌build  ⚑ approve plan' <<<"$(tk pane read "$hp" --source visible 2>/dev/null)"
+check "the hub opens with the gated task listed" grep -q 'w2  ▮build  ⚑ approve plan' <<<"$(tk pane read "$hp" --source visible 2>/dev/null)"
 tk pane send-keys "$hp" down >/dev/null 2>&1; sleep 0.5
 tk pane send-keys "$hp" y >/dev/null 2>&1; sleep 2
 tk pane send-keys "$hp" enter >/dev/null 2>&1; sleep 2

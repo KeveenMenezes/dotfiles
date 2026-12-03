@@ -194,7 +194,7 @@ visual_trail() { # [dir]: "● build ━ ○ check ─ ○ ship" for the task of
             fi
             ((i < ${#CYCLE_STAGES[@]} - 1)) && out+=" $G$([[ ${CYCLE_STAGES[$i]} == "$s" ]] && echo ━ || echo ─)$R "
         done
-        [[ $s == paused ]] && out="$G▌ paused$R"
+        [[ $s == paused ]] && out="$G▮ paused$R"
     fi
     for sp in $(all_spaces); do
         use_space "$sp"
