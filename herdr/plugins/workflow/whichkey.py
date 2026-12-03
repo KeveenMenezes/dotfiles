@@ -51,7 +51,7 @@ PICKS = {"workspace", "tab", "agent", "worktree-open", "worktree-remove"}
 # Native herdr actions ([keys] in config.toml) that client.action.invoke accepts (local herdr build;
 # see README). The numbered ones (switch_tab…) have their own API: tab.focus, workspace.focus, agent.focus.
 NATIVE = {
-    "help", "settings", "workspace_picker", "goto", "new_workspace", "new_worktree", "open_worktree",
+    "help", "settings", "workspace_picker", "toggle_sidebar_focus", "goto", "new_workspace", "new_worktree", "open_worktree",
     "remove_worktree", "rename_workspace", "close_workspace", "previous_workspace", "next_workspace",
     "previous_agent", "next_agent", "new_tab", "rename_tab", "previous_tab", "next_tab", "move_tab_previous",
     "move_tab_next", "close_tab", "rename_pane", "edit_scrollback", "clear_pane", "copy_mode",

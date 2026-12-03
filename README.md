@@ -141,6 +141,7 @@ below, `prefix` = `ctrl+b`.
 | `ctrl+a w k` | previous workspace (menu stays open) |
 | `ctrl+a w g` | herdr navigator |
 | `ctrl+a w p` | sidebar picker |
+| `ctrl+a w f` | sidebar focus mode (only what needs you) |
 | `ctrl+a t` | **tabs** |
 | `ctrl+a t t` | switch tab |
 | `ctrl+a t n` | new tab |

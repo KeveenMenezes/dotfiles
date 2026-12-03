@@ -66,6 +66,9 @@ native = "goto"
 [w.p]
 desc = "sidebar picker"
 native = "workspace_picker"
+[w.f]
+desc = "sidebar focus mode (only what needs you)"
+native = "toggle_sidebar_focus"
 
 # ── tabs ──────────────────────────────────────────────────────────────────────
 [t]
