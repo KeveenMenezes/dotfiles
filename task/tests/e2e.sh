@@ -868,7 +868,7 @@ hclient=$!
 sleep 3
 tk pane run "$hp" "/usr/bin/env '$TASK' pick" >/dev/null 2>&1 # (/usr/bin/env: the pane's shell may be nushell)
 for _ in $(seq 20); do grep -q 'approve plan' <<<"$(tk pane read "$hp" --source visible 2>/dev/null)" && break; sleep 0.5; done
-check "the hub opens with the gated task listed" grep -q 'w2  build  ⚑ approve plan' <<<"$(tk pane read "$hp" --source visible 2>/dev/null)"
+check "the hub opens with the gated task listed" grep -q 'w2  ▌build  ⚑ approve plan' <<<"$(tk pane read "$hp" --source visible 2>/dev/null)"
 tk pane send-keys "$hp" down >/dev/null 2>&1; sleep 0.5
 tk pane send-keys "$hp" y >/dev/null 2>&1; sleep 2
 tk pane send-keys "$hp" enter >/dev/null 2>&1; sleep 2
@@ -996,11 +996,11 @@ eq "approval clears needs_you" "$(grep "report-metadata $W3" "$T/meta.log" | tai
 TASK_CYCLE=1 "$TASK" open w3 --no-agent --no-focus >/dev/null 2>&1
 eq "open finds it (no second workspace)" "$(tg workspace list | jq '[.result.workspaces[] | select(.label | startswith("w3"))] | length')" "1"
 eq "status sees it open" "$("$TASK" status 70-test-epic --json 2>/dev/null | jq -r '.[] | select(.id == "w3") | .open')" "true"
-check "the group gets wip=N/3 (accepted by herdr)" grep -Eq "^rc=0 group report-metadata $EG --source task --token wip=[0-9]/3 --clear-token wip_over" "$T/meta.log"
 vs=$("$TASK" visual sync --dry-run 2>/dev/null)
 check "visual sync --dry-run lists the control workspace unchanged" grep -Eq 'epic +[^ ]+ +"controller" \[RC9\] unchanged' <<<"$vs"
 check "and the task with its tokens" grep -Eq 'task +'"$(wsid w3)"' +"w3" \[RC9\] unchanged  stage=[a-z]+ needs_you=' <<<"$vs"
 "$TASK" park w2 >/dev/null 2>&1 || true
+check "park reports the group's wip=N/3 (accepted by herdr)" grep -Eq "^rc=0 group report-metadata $EG --source task --token wip=[0-9]/3 --clear-token wip_over" "$T/meta.log"
 oldw=$(tg workspace create --cwd "$T" --label "w2 · build r1" --group "RC9 · Test epic" --no-focus | jq -r .result.workspace.workspace_id)
 check "an old-style workspace is still the task's (old label, old group)" grep -q "$oldw" <<<"$("$TASK" visual sync --dry-run 2>/dev/null)"
 "$TASK" visual sync --names >/dev/null 2>&1
