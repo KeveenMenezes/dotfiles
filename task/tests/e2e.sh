@@ -145,7 +145,7 @@ TASK="$DOT/bin/task"
 
 # ── isolated herdr ────────────────────────────────────────────────────────────
 env -u HERDR_ENV -u HERDR_PANE_ID -u HERDR_TAB_ID -u HERDR_WORKSPACE_ID -u HERDR_SOCKET_PATH -u CLAUDE_CONFIG_DIR \
-    TASK_CTX_LIMIT=5000 TASK_CTX_STEP=1000 XDG_CACHE_HOME="$T/cache" "$H" --session "$SESSION" server >/dev/null 2>&1 &
+    XDG_CACHE_HOME="$T/cache" "$H" --session "$SESSION" server >/dev/null 2>&1 &
 for _ in $(seq 50); do tk workspace list >/dev/null 2>&1 && break; sleep 0.1; done
 tk workspace list >/dev/null 2>&1 || { bad "tk server started"; exit 1; }
 
@@ -229,22 +229,6 @@ tk agent prompt t100-impl "/compact" --wait --timeout 180000 >/dev/null 2>&1
 tk agent wait t100-impl --until idle --timeout 60000 >/dev/null 2>&1
 tk agent prompt t100-impl "Without using tools: what is the decision marker value in TASK.md? Reply with just the value." --wait --timeout 120000 >/dev/null 2>&1
 check "after /compact the agent sees the current TASK.md" grep -q '⏺ KAPPA-7' <<<"$(tk agent read t100-impl --source recent-unwrapped --lines 60)"
-
-echo "context guard (limit lowered to 5k for the test)"
-# the guard ignores usage from before a compaction, so it fires on the first prompt after one: a neutral
-# message (the marker question above forbids tools, which the guard's request needs)
-rm -f "$T/cache/claude-context-guard/"*
-before_guard=$(md5 -q "$A/TASK.md")
-tk agent prompt t100-impl "Reply with: ready." --wait --timeout 180000 >/dev/null 2>&1
-for _ in $(seq 120); do # the agent answers first, then does what the guard asked
-    [[ $(md5 -q "$A/TASK.md") != "$before_guard" &&
-        $(tk agent get t100-impl | jq -r .result.agent.agent_status) =~ ^(idle|done)$ ]] && grep -q '/clear' <<<"$(tk agent read t100-impl --source recent-unwrapped --lines 40)" && break
-    sleep 1
-done
-check "the guard fired for this session" test -n "$(ls "$T/cache/claude-context-guard/" 2>/dev/null)"
-# the agent's part depends on the model complying (Haiku here): reported, not counted as a failure
-if [[ $(md5 -q "$A/TASK.md") != "$before_guard" ]]; then ok "the agent updated TASK.md after the guard"; else printf '  \033[33m~\033[0m %s\n' "the agent did not update TASK.md this run (advisory, model-dependent)"; fi
-if grep -q '/clear' <<<"$(tk agent read t100-impl --source recent-unwrapped --lines 40)"; then ok "the agent suggested /clear"; else printf '  \033[33m~\033[0m %s\n' "the agent did not suggest /clear this run (advisory, model-dependent)"; fi
 
 echo "/clear: the role adopts the new session"
 tk agent prompt t100-impl "/clear" >/dev/null 2>&1

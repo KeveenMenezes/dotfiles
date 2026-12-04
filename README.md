@@ -408,10 +408,9 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   planning moments; routine status is `task status [--pr]` (`ctrl+a T o`), computed without tokens.
 - **Models per role:** `TASK_MODEL_<role>` / `TASK_EFFORT_<role>` in the config. Implementer and reviewer use
   the account default (Opus); controller and tester run Sonnet with medium effort.
-- **Sessions per stage, not forever:** `task/hooks/context-guard.sh` (a global UserPromptSubmit hook in
-  `~/.claude/settings.json`) tells the agent, once the context passes 150k tokens (`TASK_CTX_LIMIT`), to bring
-  TASK.md up to date and suggest `/clear`. After a `/clear`, `task agent` adopts the new session and keeps the
-  old ids in `previous_<role>`, so `task stats` still counts them for the role.
+- **Long conversations:** native auto-compaction (role agents run with the 200k window) keeps them going; when
+  one gets long, the agent brings TASK.md up to date and suggests `/clear`. After a `/clear`, `task agent` adopts the
+  new session and keeps the old ids in `previous_<role>`, so `task stats` still counts them for the role.
 - **Finished upstream:** `task epic sync` marks a task `done` when its work item / issue is closed; done tasks
   are parked (`task close` still removes their worktrees).
 - **Cheap lookups:** `claude/agents/lookup.md` (Haiku, read-only) answers Kibana / Azure / PR questions with
