@@ -429,6 +429,12 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   failure goes back to build by itself, all clear proposes ship. In ship, a colleague's PR round goes back to build and the plan is approved again. The state is
   `.task/state.json`, written only by `task` under a lock; the stage is never derived from Azure/GitHub; older
   6-stage values still read (`task migrate-stage --to-3` rewrites them).
+- **Proportional check:** the plan says `check: yes|no` with one line why (yes for a large or risky change, money,
+  data, infra or several systems; no for a small, local, low-risk one): `task ready . build --note "plan: …" --check
+  "no: <why>"`. The user's approval stores it in `state.json` (`y`, or `task approve <id> --check yes|no`; `k` in the
+  cycle panel flips it at the gate; `task stage <id> --check yes|no` overrides it later). With check no, `task ready
+  . check` goes straight to ship (logged; `task stats` counts it as a skipped check). The reviewer skips style and
+  reports only correctness, security, data and behaviour problems.
 - **Acceptance criteria:** `.task/acceptance.json`, Anthropic's feature_list format (`[{id, description, steps,
   passes}]`, plus the tester's note): JSON because an agent is less likely to rewrite it by accident than a Markdown
   section. The implementer adds them at plan time (`task accept . add "<criterion>" --step "…"`), only the tester
@@ -440,7 +446,7 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   and then the tester (its own session), each briefed when its part starts and in its own tab. The previous role's
   pane is closed (its session kept) unless it is working or blocked. A Stop hook in each task folder reminds the agent
   once per stage to update Next step and to call `task ready`; it never loops (`task hooks --apply` writes it).
-- **Cycle panel keys:** `y` approve the plan / confirm ship or a proposal · `g` then `b`/`c`/`s`/`d`/`x`/`p` jump
+- **Cycle panel keys:** `y` approve the plan / confirm ship or a proposal · `k` check yes/no · `g` then `b`/`c`/`s`/`d`/`x`/`p` jump
   to a stage · `p` pause · `s` ask the implementer to propose a stage · `c` PR comments · `a` approve drafts · `?`
   help (an unusual step needs the key twice).
 - **PR rounds:** in ship, the cycle panel refreshes the task's PR every 5 minutes (`task pr <id> sync`: reviews,

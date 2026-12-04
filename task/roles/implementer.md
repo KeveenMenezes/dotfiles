@@ -22,9 +22,11 @@ themselves. The user is called at two gates only: your plan, and ship. Only `tas
   criteria with `task accept . add "<criterion>" --step "<how to verify>"…` (from the QA card when there is one;
   `task accept . rm <id>` drops one). They live in `.task/acceptance.json`; the `## Acceptance` section of TASK.md is
   just the line `task accept . list` (an older task with a Markdown list there: convert it on your next plan). Never
-  flip `passes`: only the tester does. Then `task ready . build --note "plan: <one line>"` and wait for the
-  approval. After it, write the code, the automated tests and the docs without asking again, then `task ready .
-  check`: the check starts by itself.
+  flip `passes`: only the tester does. The plan also says `check: yes|no` with one line why: yes when the change is
+  large or risky, touches money, data or infra, or several systems; no for a small, local, low-risk change. Then
+  `task ready . build --note "plan: <one line>" --check "yes|no: <why>"` and wait for the approval (the user may flip
+  the check). After it, write the code, the automated tests and the docs without asking again, then `task ready .
+  check`: with check yes the check starts by itself; with check no the task goes straight to ship.
 - **Back from check** (a blocking finding or a failed test, round + 1): fix what the briefing lists (`task
   review-finding . list`), then `task ready . check` again.
 - **ship:** the pull request (`task pr-body .` gives the description; posting needs the user's approval); a change a

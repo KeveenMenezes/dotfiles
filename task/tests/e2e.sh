@@ -645,6 +645,32 @@ eq "migrate-stage --to-3 dry run lists the old value" "$("$TASK" migrate-stage -
 "$TASK" migrate-stage --unset-inferred --apply >/dev/null 2>&1
 eq "unset-inferred --apply: stage unset, file kept" "$(jq -r '"\(.stage) \(.stage_log[-1].by)"' "$W/w5/.task/state.json")" "null controller"
 check "with the reason in the TASK.md Log" grep -q 'stage unset by controller: inferred from upstream (was check)' "$W/w5/TASK.md"
+echo "proportional check: the plan says check yes|no"
+"$TASK" new - chk --repo repo-a --epic 70-test-epic --no-open >/dev/null 2>&1
+K="$W/chk"
+"$TASK" stage chk build >/dev/null 2>&1
+r=$("$TASK" ready chk build --note "plan: rename a flag" --check "no: one local rename" --json 2>/dev/null)
+eq "ready . build --check: the proposal carries the decision and why" "$(jq -r '"\(.ready.check) \(.ready.check_why)"' <<<"$r")" "no one local rename"
+check "the panel shows it at the gate (k flips it)" grep -q 'check: no — one local rename  (k flips it)' <<<"$(BOARD_COLS=120 "$TASK" cycle chk 2>/dev/null | pl)"
+eq "the hub's tag: approve plan (check no)" "$("$TASK" status 70-test-epic --json 2>/dev/null | jq -r '.[] | select(.id == "chk") | .needs')" "approve plan (check no)"
+check "--check takes only yes or no" bash -c "! '$TASK' ready chk build --check maybe 2>/dev/null"
+"$TASK" cycle chk --key k >/dev/null 2>&1
+eq "k flips it at the gate" "$(jq -r .ready.check "$K/.task/state.json")" "yes"
+"$TASK" cycle chk --key k >/dev/null 2>&1
+"$TASK" cycle chk --key y >/dev/null 2>&1
+eq "y stores it with the approval" "$(jq -r '"\(.plan_approved) \(.check) \(.check_why)"' "$K/.task/state.json")" "true no one local rename"
+check "the panel shows check: no in build" grep -q 'plan approved · check: no' <<<"$(BOARD_COLS=120 "$TASK" cycle chk 2>/dev/null | pl)"
+"$TASK" accept chk add "flag renamed" >/dev/null 2>&1
+r=$("$TASK" ready chk check --json 2>/dev/null)
+eq "check no: ready . check goes straight to ship (by: agent)" "$(jq -r '"\(.stage) \(.stage_log[-1].from) \(.stage_log[-1].by)"' <<<"$r")" "ship build agent"
+check "logged as a skipped check" grep -q 'check skipped (plan: check no) → straight to ship' "$K/TASK.md"
+check "entering ship with acceptance not all passing: a Log warning" grep -q 'ship with acceptance 0/1 passing' "$K/TASK.md"
+"$TASK" stage chk --check yes >/dev/null 2>&1
+eq "task stage --check overrides it later" "$(jq -r .check "$K/.task/state.json")" "yes"
+"$TASK" ready chk build --note "PR round: x" >/dev/null 2>&1
+"$TASK" approve chk --check no >/dev/null 2>&1
+eq "task approve --check sets it at the gate" "$(jq -r '"\(.check) \(.check_why)"' "$K/.task/state.json")" "no set by the user"
+check "build → ship with check no is a usual step (no warning)" bash -c "! '$TASK' stage chk ship 2>&1 </dev/null | grep -q 'not a usual step'"
 echo "task control tab (TASK_CYCLE=1): implementer + cycle + map panels"
 TASK_CYCLE=1 "$TASK" open cyc --no-agent --no-focus >/dev/null 2>&1
 ct=$(tabid cyc)

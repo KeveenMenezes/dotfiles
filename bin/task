@@ -30,12 +30,14 @@
 #   task new <ticket|-> <slug> [--repo R…] [--epic E] [--personal] [--base B] [--variant V] [--title T] [--no-open]
 #   task add-repo <id> <repo> [--base B] [--variant V] [--branch EXISTING]
 #   task close <id>                          checks (clean + merged), confirms, removes the worktrees and the tab
-#   task stage <id|.> [stage] [--json]      shows / sets the cycle stage: build check ship, or an exit done discarded
-#                                            paused (state in .task/state.json; the user can jump to any stage)
-#   task ready <id|.> <next> [--note T]      the agent's signal: build → plan for approval (gate 1); check → the check
-#                                            starts by itself; ship → proposed to the user (gate 2); build from check/ship
-#                                            → back to build by itself (a new round)
-#   task approve <id|.>                      gate 1: the user approves the plan
+#   task stage <id|.> [stage] [--check yes|no] [--json]   shows / sets the cycle stage: build check ship, or an exit
+#                                            done discarded paused (state in .task/state.json; the user can jump to any
+#                                            stage); --check overrides the plan's check decision
+#   task ready <id|.> <next> [--note T] [--check "yes|no: why"]   the agent's signal: build → plan for approval (gate
+#                                            1, with its check decision); check → the check starts by itself (check no:
+#                                            straight to ship); ship → proposed to the user (gate 2); build from
+#                                            check/ship → back to build by itself (a new round)
+#   task approve <id|.> [--check yes|no]     gate 1: the user approves the plan (and its check decision)
 #   task review-finding <id|.> add <blocking|minor> <file[:line]> "summary" | set <fid> fixed|accepted|open | list
 #   task accept <id|.> add "<description>" [--step "…"]… | pass|fail <aid> [--note "…"] | rm <aid> | list [--json]
 #                                            acceptance criteria (.task/acceptance.json, Anthropic's feature_list
@@ -860,7 +862,7 @@ task — work by epic and task; the everyday commands (task help --all: everythi
   task pick                                the hub: every task and epic (ctrl+a T t)
   task ready . <stage> [--note T]          (agents) build: plan for approval · check: starts the check · ship: proposed
   task stage <id> [stage]                  shows / sets the stage: build check ship · done discarded paused
-  task approve <id>                        approves the plan (gate 1); ship is gate 2 (y in the cycle panel)
+  task approve <id> [--check yes|no]       approves the plan (gate 1) and whether it needs the check; ship is gate 2
   task park <id>                           off screen, sessions kept (task open brings it back)
   task close <id>                          checks, removes the worktrees, closes it on screen
   task status [epic] [--pr]                per epic: tasks, stages, roles, Next step (and PRs)

@@ -813,7 +813,7 @@ cmd_status() { # [epic] [--pr] [--json] [--all]  (--all: done and parked tasks t
                  roles: ({implementer: st($si), tester: st($st), reviewer: st($sr)} | with_entries(select(.value))),
                  source: $source, labels: $labels, stage: ($cyc.stage // null), rounds: ($cyc.rounds // 0),
                  accept: (if $acc == "" then null else $acc end),
-                 needs: ([(if ($cyc.ready.kind // "") == "plan" then "approve plan" elif ($cyc.ready.next // "") == "ship" then
+                 needs: ([(if ($cyc.ready.kind // "") == "plan" then "approve plan" + (if ($cyc.ready.check // "") == "no" then " (check no)" else "" end) elif ($cyc.ready.next // "") == "ship" then
                               "ship?" + (if $acc != "" and ($acc | split("/") | .[0] != .[1]) then " (acceptance \($acc))" else "" end)
                            elif $cyc.ready != null then "confirm \($cyc.ready.next)" else empty end),
                           (if (($cyc.env_blocked // []) | length) > 0 then "blocked env" else empty end)] | join(", ")),

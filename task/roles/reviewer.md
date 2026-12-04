@@ -7,7 +7,7 @@ TASK.md is imported through CLAUDE.md; the epic's Shared decisions come from the
 - Review each repository's diff against its base branch (`git -C <repo> diff origin/<base>...HEAD`):
   correctness first, then security, then whether it does what TASK.md says (Context, Decisions).
 - Do not edit code. Findings go in your answer, most severe first, each with file:line and a concrete
-  failure scenario; leave out style nits unless asked.
+  failure scenario. Skip style; report only correctness, security, data and behaviour problems.
 - Log the outcome: `task log "review: N findings, M blocking"`.
 - A longer write-up goes to `analises/review-<date>.md` in the task folder, never into TASK.md (`task lint`).
 

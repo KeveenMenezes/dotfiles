@@ -5,7 +5,11 @@
 # to the implementer by the task's control tab (TASK_CYCLE=1).
 #
 #   state.json  {stage, stage_log: [{stage, from, at, ts, by}], ready: {next, from, at, ts, note, kind} | null, rounds,
-#                plan_approved, check_phase: review|test, env_blocked: [..]}
+#                plan_approved, check: yes|no, check_why, check_phase: review|test, env_blocked: [..]}
+#   check (proportional check, 2026-12-04): the implementer's plan says whether the change needs the check (reviewer +
+#   tester) — `task ready . build --note "plan: …" --check "no: <why>"` —, the user's approval stores it (y, or task
+#   approve --check yes|no; k in the panel flips it at the gate; task stage --check overrides it any time). With
+#   check no, `task ready . check` goes straight to ship (logged).
 # The cycle (simplification 2026-12-02): build → check → ship; exits done / discarded / paused. Two user gates: the
 # plan (task ready . build --note "plan: …" → y) and ship (after a clean check). build → check and every way back to
 # build (a blocking finding, a failed test, a colleague's PR round) happen by themselves.
@@ -97,9 +101,11 @@ cycle_relabel() { # id: the task's own workspace reports its stage as sidebar me
 
 task_log() { mem_log "$(task_dir "$1")/TASK.md" "$2"; }
 
-cycle_step_ok() { # prev next -> 0 for a usual transition: build → check → ship, back to build from check or ship (a new
-    # round), any → paused / discarded, done only from ship; from no stage or from paused anything goes
+cycle_step_ok() { # prev next [check] -> 0 for a usual transition: build → check → ship (build → ship with check no),
+    # back to build from check or ship (a new round), any → paused / discarded, done only from ship; from no stage or
+    # from paused anything goes
     local p=$1 n=$2
+    [[ ${3:-} == no && $p:$n == build:ship ]] && return 0
     [[ -z $p || $p == paused || $p == "$n" || $n == paused || $n == discarded ]] && return 0
     [[ $n == done ]] && { [[ $p == ship ]]; return; }
     case "$p:$n" in build:check | check:ship | check:build | ship:build) return 0 ;; esac
@@ -118,16 +124,35 @@ outward_ask() { # question -> 0 only on a terminal y: for anything that writes t
     cycle_ask "$1"
 }
 
-cmd_stage() { # <id|.> [stage] [--yes] [--json]: show or set the stage (the user's confirmation; clears `ready`)
-    local id="" s="" json=0 yes=0 a prev
-    for a in "$@"; do case $a in --json) json=1 ;; --yes | -y) yes=1 ;; *) if [[ -z $id ]]; then id=$a; else s=$a; fi ;; esac; done
+check_parse() { # "yes" | "no" | "no: why" -> sets CHECK_V (yes|no) and CHECK_WHY; dies on anything else
+    CHECK_V=$(tr '[:upper:]' '[:lower:]' <<<"${1%%:*}" | tr -d ' ') CHECK_WHY=""
+    [[ $1 == *:* ]] && CHECK_WHY=$(sed 's/^ *//' <<<"${1#*:}")
+    [[ $CHECK_V == yes || $CHECK_V == no ]] || die "--check: yes or no (optionally \"no: <why>\")"
+}
+
+cycle_set_check() { # id yes|no why by: the check decision (at the plan gate it also changes the proposal)
+    local id=$1 v=$2 why=$3 by=$4
+    with_lock "$(state_file "$id")" state_apply "$id" --arg v "$v" --arg w "$why" '.check = $v |
+        (if $w != "" then .check_why = $w else . end) |
+        (if (.ready.kind // "") == "plan" then .ready.check = $v | (if $w != "" then .ready.check_why = $w else . end) else . end)'
+    task_log "$id" "check: $v (set by the $by)${why:+ — $why}"
+}
+
+cmd_stage() { # <id|.> [stage] [--check yes|no[: why]] [--yes] [--json]: show or set the stage (the user's confirmation;
+    # clears `ready`); --check overrides the plan's check decision
+    local id="" s="" json=0 yes=0 chk="" prev
+    while (($#)); do
+        case $1 in --json) json=1 ;; --yes | -y) yes=1 ;; --check) chk=${2:-}; shift ;; *) if [[ -z $id ]]; then id=$1; else s=$1; fi ;; esac
+        shift
+    done
     cycle_id "$id"
     id=$CYCLE_ID
+    if [[ -n $chk ]]; then check_parse "$chk"; cycle_set_check "$id" "$CHECK_V" "$CHECK_WHY" "${TASK_STAGE_BY:-user}"; fi
     if [[ -n $s ]]; then
         s=$(cycle_norm "$s")
         cycle_valid "$s" || die "stage '$s': one of ${CYCLE_STAGES[*]} or an exit: ${CYCLE_EXITS[*]}"
         prev=$(state_read "$id" | jq -r '.stage // ""')
-        if ! cycle_step_ok "$prev" "$s"; then # unusual: warn and ask, never refuse
+        if ! cycle_step_ok "$prev" "$s" "$(state_read "$id" | jq -r '.check // "yes"')"; then # unusual: warn and ask, never refuse
             warn "$(task_label "$id"): $prev → $s is not a usual step (build → check → ship, back to build, done only from ship)"
             ((yes)) || cycle_ask "move anyway?" || { info "stage unchanged ($prev)"; return 0; }
         fi
@@ -164,10 +189,15 @@ cycle_briefing() { # id stage|plan-approved|test -> the message a role gets when
         if [[ $(state_read "$id" | jq -r '.plan_approved // false') == true ]]; then
             what="this round comes back from the check; the plan stays approved. Fix what came back${f:+ — these findings first: $f} (a failed test: its reproduction is in TASK.md's Log or LOG.md), then task ready . check: the check starts by itself."
         else
-            what="write the plan in TASK.md (a \"## Plan\" section, in the user's language, usually Brazilian Portuguese) and the acceptance criteria with task accept . add \"<criterion>\" --step \"<how to verify>\"… (from the QA card when there is one; the \"## Acceptance\" section of TASK.md is just the line: task accept . list — an older Markdown list there is converted now). Then run task ready . build --note \"plan: <one line>\" and wait: the user approves the plan (gate 1). After the approval you code, test and document without asking again."
+            what="write the plan in TASK.md (a \"## Plan\" section, in the user's language, usually Brazilian Portuguese) and the acceptance criteria with task accept . add \"<criterion>\" --step \"<how to verify>\"… (from the QA card when there is one; the \"## Acceptance\" section of TASK.md is just the line: task accept . list — an older Markdown list there is converted now). The plan also says whether the change needs the check (a fresh reviewer, then the tester): yes when it is large or risky, touches money, data or infra, or several systems; no for a small, local, low-risk change — with one line why. Then run task ready . build --note \"plan: <one line>\" --check \"yes|no: <why>\" and wait: the user approves the plan and the check decision (gate 1). After the approval you code, test and document without asking again."
         fi ;;
-    plan-approved) what="the user approved the plan. Now write the code, the automated tests and the docs, without asking again. When it is done: task ready . check (the check starts by itself: a fresh reviewer, then the tester)." ;;
-    check) what="fresh review, read-only. Use the skill agent-skills:code-review-and-quality, and agent-skills:security-and-hardening when the change touches money, auth or personal data. Scope: every repository and branch of the task (production ports too, checked against develop). In a new round first verify every open finding (task review-finding . list), then review the diff since its recorded sha. Record each finding: task review-finding . add <blocking|minor> <file[:line]> \"<summary>\"; mark fixed ones: task review-finding . set <id> fixed. When done: task ready . check --note \"review done\" (an open blocking finding sends the task back to build by itself; otherwise the tester starts)." ;;
+    plan-approved)
+        if [[ $(state_read "$id" | jq -r '.check // "yes"') == no ]]; then
+            what="the user approved the plan, with check: no. Now write the code, the automated tests and the docs, without asking again. When it is done: task ready . check (no reviewer or tester this time: it goes straight to ship)."
+        else
+            what="the user approved the plan. Now write the code, the automated tests and the docs, without asking again. When it is done: task ready . check (the check starts by itself: a fresh reviewer, then the tester)."
+        fi ;;
+    check) what="fresh review, read-only. Skip style; report only correctness, security, data and behaviour problems. Use the skill agent-skills:code-review-and-quality, and agent-skills:security-and-hardening when the change touches money, auth or personal data. Scope: every repository and branch of the task (production ports too, checked against develop). In a new round first verify every open finding (task review-finding . list), then review the diff since its recorded sha. Record each finding: task review-finding . add <blocking|minor> <file[:line]> \"<summary>\"; mark fixed ones: task review-finding . set <id> fixed. When done: task ready . check --note \"review done\" (an open blocking finding sends the task back to build by itself; otherwise the tester starts)." ;;
     test) what="run every acceptance criterion (task accept . list; an older task without criteria: the ## Acceptance section of TASK.md) for real and record each one: task accept . pass|fail <id> --note \"<evidence>\" (only you flip them). Skills: agent-skills:test-driven-development (a bug = a failing test first), agent-skills:browser-testing-with-devtools (front ends), postman:api-testing (HTTP); in Wiipo also the swap agent, wsql (read-only DB) and the lookup agent. Write no feature code. All pass: task ready . ship --note \"<evidence>\" (the user decides to ship). A failure: task ready . build --note \"repro: <steps>\" (back to build by itself)." ;;
     ship) what="prepare the pull request: task pr-body . gives the description (posting needs the user's approval). Colleague comments come to you as input; a change they ask for: task ready . build --note \"PR round: <summary>\" (back to build by itself)." ;;
     esac
@@ -253,16 +283,18 @@ cycle_exit() { # id stage yes: what an exit does (spec §2) — done → offer t
     return 0
 }
 
-cmd_ready() { # <id|.> <next> [--note text] [--json]: the agent says its part is done. In build, `ready . build` asks
-    # for the plan approval (gate 1) and `ready . check` starts the check by itself once the plan is approved; in check,
+cmd_ready() { # <id|.> <next> [--note text] [--check yes|no[: why]] [--json]: the agent says its part is done. In build,
+    # `ready . build` asks for the plan approval (gate 1, with the plan's check decision) and `ready . check` starts the
+    # check by itself once the plan is approved (with check no: straight to ship); in check,
     # `ready . check` ends the review (open blocking findings → back to build, else the tester), `ready . build` sends
     # the task back to build (a failed test), `ready . ship` proposes ship (gate 2); in ship, `ready . build` starts a
     # new round by itself. Anything else waits for the user (task stage / y in the panel).
-    local id="" next="" note="" json=0 st s phase approved
+    local id="" next="" note="" json=0 st s phase approved chk=""
     while (($#)); do
         case $1 in
         --json) json=1; shift ;;
         --note) note=${2:-}; shift 2 ;;
+        --check) chk=${2:-}; shift 2 ;;
         *) if [[ -z $id ]]; then id=$1; else next=$1; fi; shift ;;
         esac
     done
@@ -271,11 +303,20 @@ cmd_ready() { # <id|.> <next> [--note text] [--json]: the agent says its part is
     [[ -n $next ]] || die "usage: task ready <id> <next stage> [--note text]"
     next=$(cycle_norm "$next")
     cycle_valid "$next" || die "stage '$next': one of ${CYCLE_STAGES[*]} or an exit: ${CYCLE_EXITS[*]}"
+    CHECK_V="" CHECK_WHY=""
+    [[ -n $chk ]] && check_parse "$chk" # (stored only with a plan: ready . build)
     st=$(state_read "$id")
     s=$(jq -r '.stage // ""' <<<"$st") phase=$(jq -r '.check_phase // ""' <<<"$st") approved=$(jq -r '.plan_approved // false' <<<"$st")
     case "$s:$next" in
-    build:build) cycle_set_ready "$id" build "$note" plan; cycle_ready_out "$id" "$json" "plan ready — the user approves it (y in the cycle panel, or task approve $id)"; return ;;
+    build:build)
+        cycle_set_ready "$id" build "$note" plan "$CHECK_V" "$CHECK_WHY"
+        cycle_ready_out "$id" "$json" "plan ready${CHECK_V:+ (check: $CHECK_V)} — the user approves it (y in the cycle panel, or task approve $id)"; return ;;
     build:check)
+        if [[ $approved == true && $(jq -r '.check // "yes"' <<<"$st") == no ]]; then
+            task_log "$id" "ready: build done${note:+ — $note}; check skipped (plan: check no) → straight to ship"
+            TASK_STAGE_BY=agent cmd_stage "$id" ship --yes >/dev/null
+            cycle_ready_out "$id" "$json" "build done: check skipped (check: no) — now in ship"; return
+        fi
         if [[ $approved == true ]]; then
             task_log "$id" "ready: build done${note:+ — $note}; the check starts"
             TASK_STAGE_BY=agent cmd_stage "$id" check --yes >/dev/null
@@ -295,12 +336,13 @@ cmd_ready() { # <id|.> <next> [--note text] [--json]: the agent says its part is
     cycle_ready_out "$id" "$json" "ready for $next$acc — the user confirms with: task stage $id $next"
 }
 
-cycle_set_ready() { # id next note kind: records the proposal (one Log line per proposal)
-    local id=$1 next=$2 note=$3 kind=$4 same
+cycle_set_ready() { # id next note kind [check why]: records the proposal (one Log line per proposal)
+    local id=$1 next=$2 note=$3 kind=$4 chk=${5:-} why=${6:-} same
     same=$(state_read "$id" | jq -r --arg n "$next" --arg note "$note" '.ready != null and .ready.next == $n and (.ready.note // "") == $note')
-    with_lock "$(state_file "$id")" state_apply "$id" --arg n "$next" --arg note "$note" --arg k "$kind" \
-        '.ready = {next: $n, from: .stage, at: $now, ts: (now | floor), note: $note, kind: $k}'
-    [[ $same == true ]] || task_log "$id" "ready: ${note:+$note — }${kind:+$kind, }next $next (waiting for the user)"
+    with_lock "$(state_file "$id")" state_apply "$id" --arg n "$next" --arg note "$note" --arg k "$kind" --arg c "$chk" --arg w "$why" \
+        '.ready = {next: $n, from: .stage, at: $now, ts: (now | floor), note: $note, kind: $k} |
+         if $c != "" then .ready.check = $c | .ready.check_why = $w else . end'
+    [[ $same == true ]] || task_log "$id" "ready: ${note:+$note — }${kind:+$kind, }${chk:+check $chk${why:+ ($why)}, }next $next (waiting for the user)"
     visual_report "$id"
     [[ $same == true ]] || visual_notify_ready "$id" "$next" "$kind"
 }
@@ -316,17 +358,25 @@ cycle_say_implementer() { # id message: a prompt to the implementer, when it run
     hj agent get "$name" >/dev/null 2>&1 && hj agent prompt "$name" "$2" >/dev/null 2>&1 || true
 }
 
-cmd_approve() { # <id|.>: gate 1 — the user approves the plan; the implementer codes, tests and documents without asking
-    local id=${1:-} st
+cmd_approve() { # <id|.> [--check yes|no]: gate 1 — the user approves the plan and its check decision (the plan's, or
+    # --check); the implementer codes, tests and documents without asking
+    local id="" st chk="" c
+    while (($#)); do case $1 in --check) chk=${2:-}; shift ;; *) id=$1 ;; esac; shift; done
     cycle_id "$id"
     id=$CYCLE_ID
     st=$(state_read "$id")
     [[ $(jq -r '.stage // ""' <<<"$st") == build ]] || die "$(task_label "$id") is not in build"
-    with_lock "$(state_file "$id")" state_apply "$id" '.plan_approved = true | .ready = null'
-    task_log "$id" "plan approved by the user"
+    CHECK_V="" CHECK_WHY=""
+    [[ -n $chk ]] && check_parse "$chk"
+    with_lock "$(state_file "$id")" state_apply "$id" --arg v "$CHECK_V" --arg w "$CHECK_WHY" '
+        .check = (if $v != "" then $v else (.ready.check // "yes") end) |
+        .check_why = (if $v != "" then (if $w != "" then $w else "set by the user" end) else (.ready.check_why // null) end) |
+        .plan_approved = true | .ready = null'
+    c=$(state_read "$id" | jq -r '.check')
+    task_log "$id" "plan approved by the user (check: $c)"
     visual_report "$id"
     cycle_brief_role "$id" implementer plan-approved
-    info "$(task_label "$id"): plan approved"
+    info "$(task_label "$id"): plan approved (check: $c)"
 }
 
 # ── review findings (.task/review.json) ──────────────────────────────────────
@@ -655,7 +705,8 @@ cycle_frame() { # id cols lines -> the cycle panel: stage strip, round, time in 
         if .stage == null then $Y + "stage not set" + $R + $D + ": task stage " + $id + " <stage>" + $R
         else $D + (if (.stage_log | length) > 0 then "in \(.stage) since \(.stage_log[-1].ts // now | localtime | strftime("%a %d %b %H:%M"))" else .stage end) +
             (if .stage == "check" then " · " + (if .check_phase == "test" then "review ✓ → test" else "review → test" end) else "" end) +
-            (if .stage == "build" then (if .plan_approved then " · plan approved" else " · plan to approve" end) else "" end) +
+            (if .stage == "build" then (if .plan_approved then " · plan approved" + (if .check == "no" then " · check: no" else "" end)
+                else " · plan to approve" end) else "" end) +
             (if (.rounds // 0) > 0 then " · round \(.rounds)" else "" end) + $R end' <<<"$st" 2>/dev/null || true
     printf '\n'
     # what waits on you: a stage the agent says is done, failed nodes of the map, an empty map past plan
@@ -663,7 +714,8 @@ cycle_frame() { # id cols lines -> the cycle panel: stage strip, round, time in 
     # the two gates (plan, ship), a proposal, the environment, the review findings
     next=$(jq -r 'if .ready == null then "" elif .ready.kind == "plan" then "plan" elif .ready.next == "ship" then "ship" else "other" end' <<<"$st")
     case $next in
-    plan) waits+=("${Y}approve plan:$R $(jq -r '.ready.note // ""' <<<"$st")  ${D}(y)$R") ;;
+    plan) waits+=("${Y}approve plan:$R $(jq -r '.ready.note // ""' <<<"$st")  ${D}(y)$R")
+        waits+=("${Y}check:$R $(jq -r '(.ready.check // "yes (not stated)") + (if (.ready.check_why // "") != "" then " — " + .ready.check_why else "" end)' <<<"$st")  ${D}(k flips it)$R") ;;
     ship) waits+=("${Y}ship?$R check all clear$(jq -r 'if (.ready.note // "") != "" then ": " + .ready.note else "" end' <<<"$st")  ${D}(y)$R")
         accept_all_pass "$id" || waits+=("${Y}acceptance only $(accept_count "$id") passing$R ${D}(task accept $id list)$R") ;;
     other) waits+=("${Y}confirm:$R $(jq -r '"\(.ready.from // "?") → \(.ready.next)\(if (.ready.note // "") != "" then ": " + .ready.note else "" end)"' <<<"$st")  ${D}(y)$R") ;;
@@ -821,15 +873,22 @@ cycle_key() { # id key: the cycle panel's keys. y approves the plan / confirms a
         [[ -n $target ]] || { PANEL_MSG="nothing to confirm (no plan or stage proposed)"; return 0; } ;;
     g) PANEL_PENDING=g; PANEL_MSG="go to: b build · c check · s ship · d done · x discarded · p paused"; return 0 ;;
     p) target=paused ;;
+    k) # the check decision: at the plan gate it changes the proposal; later it overrides the approved one
+        local cur
+        cur=$(jq -r 'if (.ready.kind // "") == "plan" then (.ready.check // "yes") else (.check // "yes") end' <<<"$st")
+        [[ $cur == yes ]] && cur=no || cur=yes
+        if (TASK_STAGE_BY=user cmd_stage "$id" --check "$cur" >/dev/null 2>&1); then PANEL_MSG="check: $cur"
+        else PANEL_MSG="could not set the check (task stage $id --check $cur)"; fi
+        return 0 ;;
     s) cycle_ask_stage "$id"; return 0 ;;
     c) PANEL_MSG=$(cycle_comments_key "$id") || true; return 0 ;;
     a) cycle_drafts_key_run "$id"; return 0 ;;
-    '?') PANEL_MSG="y approve plan / confirm · g go to a stage · p pause · s ask for a stage · c PR comments · a approve drafts · r redraw · q quit"; return 0 ;;
+    '?') PANEL_MSG="y approve plan / confirm · k check yes/no · g go to a stage · p pause · s ask for a stage · c PR comments · a approve drafts · r redraw · q quit"; return 0 ;;
     *) return 0 ;;
     esac
     fi
     # (the picker is the user's explicit choice: no second press)
-    [[ $k == g ]] || cycle_step_ok "$s" "$target" || why="${s:-no stage} → $target is not a usual step"
+    [[ $k == g ]] || cycle_step_ok "$s" "$target" "$(jq -r '.check // "yes"' <<<"$st")" || why="${s:-no stage} → $target is not a usual step"
     if [[ -n $why && $PANEL_PENDING != "$k$target" ]]; then
         PANEL_PENDING="$k$target"
         PANEL_MSG="press $k again for $target: $why" # the key first: narrow panes cut the line
