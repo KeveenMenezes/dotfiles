@@ -132,10 +132,10 @@ check_parse() { # "yes" | "no" | "no: why" -> sets CHECK_V (yes|no) and CHECK_WH
 
 cycle_set_check() { # id yes|no why by: the check decision (at the plan gate it also changes the proposal)
     local id=$1 v=$2 why=$3 by=$4
-    with_lock "$(state_file "$id")" state_apply "$id" --arg v "$v" --arg w "$why" '.check = $v |
-        (if $w != "" then .check_why = $w else . end) |
-        (if (.ready.kind // "") == "plan" then .ready.check = $v | (if $w != "" then .ready.check_why = $w else . end) else . end)'
-    task_log "$id" "check: $v (set by the $by)${why:+ — $why}"
+    [[ -n $why ]] || why="set by the $by" # (the implementer's reason no longer applies)
+    with_lock "$(state_file "$id")" state_apply "$id" --arg v "$v" --arg w "$why" '.check = $v | .check_why = $w |
+        (if (.ready.kind // "") == "plan" then .ready.check = $v | .ready.check_why = $w else . end)'
+    task_log "$id" "check: $v — $why"
 }
 
 cmd_stage() { # <id|.> [stage] [--check yes|no[: why]] [--yes] [--json]: show or set the stage (the user's confirmation;
@@ -442,9 +442,11 @@ accept_all_pass() { # id -> 0 when every criterion passes (or there are none)
     [[ -z $c || ${c%/*} == "${c#*/}" ]]
 }
 
-accept_write() { # file jq-args… filter: read-modify-write; call it under with_lock
+accept_write() { # file jq-args… filter: read-modify-write; call it under with_lock (it creates the file: a first
+    # write outside the lock could wipe a parallel writer's criterion)
     local f=$1 tmp
     shift
+    [[ -s $f ]] || echo '[]' >"$f"
     tmp=$(mktemp "${f%/*}/.acceptance.XXXXXX")
     jq --arg now "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$@" "$f" >"$tmp" && mv -f "$tmp" "$f" || { rm -f "$tmp"; return 1; }
 }
@@ -457,7 +459,6 @@ cmd_accept() { # <id|.> add "<description>" [--step "…"]… | pass|fail <aid> 
     id=$CYCLE_ID
     f=$(accept_file "$id")
     mkdir -p "${f%/*}"
-    [[ -s $f ]] || echo '[]' >"$f"
     case $sub in
     add)
         local desc="" steps=()
@@ -475,17 +476,17 @@ cmd_accept() { # <id|.> add "<description>" [--step "…"]… | pass|fail <aid> 
         local aid=${1:-} note=""
         [[ -n $aid ]] || die "usage: task accept <id|.> $sub <aid> [--note \"…\"]"
         [[ ${2:-} == --note ]] && note=${3:-}
-        jq -e --arg i "$aid" 'any(.[]; .id == $i)' "$f" >/dev/null || die "no criterion $aid (task accept $id list)"
+        [[ -s $f ]] && jq -e --arg i "$aid" 'any(.[]; .id == $i)' "$f" >/dev/null || die "no criterion $aid (task accept $id list)"
         with_lock "$f" accept_write "$f" --arg i "$aid" --argjson p "$([[ $sub == pass ]] && echo true || echo false)" --arg n "$note" \
             'map(if .id == $i then .passes = $p | .at = $now | (if $n != "" then .note = $n else del(.note) end) else . end)'
         info "$(task_label "$id"): $aid $([[ $sub == pass ]] && echo passes || echo fails) · $(accept_count "$id") passing" ;;
     rm)
         local aid=${1:-}
-        jq -e --arg i "$aid" 'any(.[]; .id == $i)' "$f" >/dev/null || die "no criterion $aid (task accept $id list)"
+        [[ -s $f ]] && jq -e --arg i "$aid" 'any(.[]; .id == $i)' "$f" >/dev/null || die "no criterion $aid (task accept $id list)"
         with_lock "$f" accept_write "$f" --arg i "$aid" 'map(select(.id != $i))' ;;
     list)
-        if [[ ${1:-} == --json ]]; then cat "$f"; return; fi
-        if [[ $(jq length "$f") == 0 ]]; then info "$(task_label "$id"): no acceptance criteria yet (task accept $id add \"…\")"; return 0; fi
+        if [[ ${1:-} == --json ]]; then if [[ -s $f ]]; then cat "$f"; else echo '[]'; fi; return; fi
+        if [[ ! -s $f || $(jq length "$f") == 0 ]]; then info "$(task_label "$id"): no acceptance criteria yet (task accept $id add \"…\")"; return 0; fi
         jq -r '.[] | "\(.id)  \(if .passes then "✓ pass" elif .at then "✗ fail" else "· todo" end)  \(.description)",
             (.steps[] | "      - \(.)"), (if .note then "      note: \(.note)" else empty end)' "$f"
         printf '%s passing\n' "$(accept_count "$id")" ;;
