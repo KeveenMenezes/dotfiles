@@ -116,7 +116,7 @@ height = 6
 
 # keyboard map (Crosses), one layer at a time; ←/→ switches
 # wiipo-pulse as a modal (keveen.workflow plugin, pulse.sh): runs in the background in a dtach session;
-# ctrl+q hides it without stopping the SSM tunnel keepalive, q quits. Also on ctrl+a o p.
+# q hides it without stopping the SSM tunnel keepalive, Q (shift) quits. Also on ctrl+a o p.
 [[keys.command]]
 key = "prefix+ctrl+w"
 type = "popup"

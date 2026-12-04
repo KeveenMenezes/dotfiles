@@ -99,7 +99,7 @@ Ghostty opens straight into herdr; closing the window only detaches, agents keep
 mnemonic groups and you keep typing — `ctrl+a w` workspaces, `t` tabs, `T` tasks, `p` panes, `a` agents,
 `g` git, `o` open tools, `s` system — e.g. `ctrl+a p v` splits right, `ctrl+a g g` opens lazygit,
 `ctrl+a w w` picks a workspace with a live preview, `ctrl+a o p` shows the wiipo-pulse panel (it keeps
-running in a dtach session: `ctrl+q` hides it, `q` quits). `/` searches every command, `⌫` goes up a
+running in a dtach session: `q` hides it, `Q` quits). `/` searches every command, `⌫` goes up a
 level and `esc` closes.
 The tree lives in `herdr/plugins/workflow/whichkey.toml` (`ctrl+a s m` edits it); leaves with `bind`
 reuse a `[[keys.command]]` of `herdr/config.toml`, so each command is defined once. `whichkey.py check`
@@ -219,7 +219,7 @@ below, `prefix` = `ctrl+b`.
 | `ctrl+a o y` | yazi (files) (`^b ^e`) |
 | `ctrl+a o d` | lazydocker (`^b ^d`) |
 | `ctrl+a o s` | lazysql (`^b ^s`) |
-| `ctrl+a o p` | wiipo-pulse (ctrl+q hides) (`^b ^w`) |
+| `ctrl+a o p` | wiipo-pulse (q hides, Q quits) (`^b ^w`) |
 | `ctrl+a o k` | keyboard map (`^b ^k`) |
 | `ctrl+a o f` | floating shell (`^b f`) |
 | `ctrl+a s` | **system** |

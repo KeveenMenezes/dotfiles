@@ -393,7 +393,7 @@ desc = "lazysql"
 bind = "prefix+ctrl+s"
 
 [o.p]
-desc = "wiipo-pulse (ctrl+q hides)"
+desc = "wiipo-pulse (q hides, Q quits)"
 bind = "prefix+ctrl+w"
 
 [o.k]

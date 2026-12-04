@@ -141,10 +141,10 @@ c_tool_com_input() {
 c_pulse_modal() {
     menu && texto op || return 1
     espera "PULSE-ALIVE" 5000 || { tela | grep -q NO-PULSE-DIR && echo "        (the popup env did not arrive)"; return 1; }
-    tecla ctrl+q && sumiu "PULSE-ALIVE" || return 1
+    texto q && sumiu "PULSE-ALIVE" || return 1
     local t1; t1=$(grep -c TICK "$LOG"); sleep 1.2
     [ "$(grep -c TICK "$LOG")" -gt "$t1" ] || { echo "        (pulse stopped when hidden)"; return 1; }
-    menu && texto op && espera "PULSE-ALIVE" 5000 && texto q && ate grep -q PULSE-EXITED "$LOG" && sumiu "PULSE-ALIVE" &&
+    menu && texto op && espera "PULSE-ALIVE" 5000 && texto Q && ate grep -q PULSE-EXITED "$LOG" && sumiu "PULSE-ALIVE" &&
         ate eval '! pgrep -f "dtach -A $PULSE_DIR/dtach.sock" >/dev/null'
 }
 
@@ -161,7 +161,7 @@ caso "popup opens after the menu (ui_busy)" c_popup_apos_menu
 caso "input does not become code (sh)"    c_injecao_sh
 caso "pattern blocks invalid input"        c_pattern_barra
 caso "tool receives input through env"   c_tool_com_input
-caso "pulse: ctrl+q hides, keeps running" c_pulse_modal
+caso "pulse: q hides, keeps running; Q quits" c_pulse_modal
 
 # ── popup and focus changes ───────────────────────────────────────────────────
 foco_ws() { lab workspace list | jq -r '.result.workspaces[] | select(.focused) | .workspace_id'; }
@@ -186,7 +186,7 @@ c_segue_tab() {
 c_segue_pulse() {
     volta
     menu && texto op && espera "PULSE-ALIVE" 5000 && lab workspace focus "$WS2" >/dev/null && sleep 0.5 &&
-        espera "PULSE-ALIVE" && texto q && ate grep -q PULSE-EXITED "$LOG" && sumiu "PULSE-ALIVE"
+        espera "PULSE-ALIVE" && texto Q && ate grep -q PULSE-EXITED "$LOG" && sumiu "PULSE-ALIVE"
 }
 
 caso "w j switches and reopens the menu there" c_w_j_reabre
