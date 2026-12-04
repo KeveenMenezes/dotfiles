@@ -101,9 +101,9 @@ cmd_relink() {
         md="$newdir/TASK.md"
         perl -0pi -e "s/^# \\Q$id\\E\$/# $new/m" "$md"
         write_task_claude_md "$new" 2>/dev/null || true
-        printf -- '- %s relinked to %s, renamed from %s\n' "$(date '+%F %H:%M')" "$ticket" "$id" >>"$md"
+        mem_log "$md" "relinked to $ticket, renamed from $id"
     else
-        printf -- '- %s linked to %s\n' "$(date '+%F %H:%M')" "$ticket" >>"$md"
+        mem_log "$md" "linked to $ticket"
     fi
     [[ $kind == azure ]] && { az_link_task "$new" >/dev/null 2>&1 || warn "$new: Azure epic link not refreshed"; }
     [[ -n $olde && -d $(epic_dir "$olde") ]] && refresh_epic_block "$olde"

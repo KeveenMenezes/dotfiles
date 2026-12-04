@@ -344,6 +344,12 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   `epic:`, `parent:` and one `session_<role>` per agent in the front matter), a `CLAUDE.md` that imports it,
   `.claude/settings.json` with the SessionStart hook, and one git worktree per repository on
   `<prefix>/<ticket>/<slug>`.
+- **Memory stays small:** TASK.md / EPIC.md are read on every call of their sessions, so their Log keeps only the
+  newest 8 entries (`TASK_LOG_KEEP`); `task log "<text>"` (agents, and every Log line `task` writes) appends one
+  and moves the oldest, in order, to `LOG.md` in the same folder, which no session imports. `task compact-memory
+  [--dry-run]` rotated the existing files once (it skips tasks whose agent is working or blocked). `task lint
+  [--all]` warns when TASK.md passes 12 KB or EPIC.md 10 KB, naming the biggest sections (long reviews or
+  inventories belong in `analises/*.md`, linked); the Stop hook adds the same warning once per stage.
 - **Spaces:** work (`TASK_ROOT`, Azure, `feature/`) and personal (`TASK_PERSONAL_ROOT` under
   `~/Documents/projects`, GitHub, `feat/`). The folders' `.envrc` pick the gh and Claude accounts, so agents
   only need the right working folder.

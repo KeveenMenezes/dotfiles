@@ -7,7 +7,8 @@ on the task branch). TASK.md and the epic's EPIC.md are imported through CLAUDE.
 Your conversation gets compacted; TASK.md does not. Keep it current as you go, not at the end:
 - **Context**: what the task is and why, written once you understand it (a few lines).
 - **Decisions**: `- YYYY-MM-DD decision — why`, as soon as one is taken.
-- **Log**: milestones (`- YYYY-MM-DD HH:MM text`): branch pushed, PR opened, deployed to dev, tests green.
+- **Log**: milestones with `task log "<text>"` (never by hand): branch pushed, PR opened, deployed to dev, tests
+  green. TASK.md keeps the newest entries; older ones move to LOG.md, which no session loads.
 - **Next step**: one short paragraph, overwritten every time: where things stand and what comes next. This
   is what the controller reads and what you rely on after a compaction.
 

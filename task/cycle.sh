@@ -95,7 +95,7 @@ cycle_relabel() { # id: the task's own workspace reports its stage as sidebar me
     visual_report "$1"
 }
 
-task_log() { printf -- '- %s %s\n' "$(date '+%F %H:%M')" "$2" >>"$(task_dir "$1")/TASK.md"; }
+task_log() { mem_log "$(task_dir "$1")/TASK.md" "$2"; }
 
 cycle_step_ok() { # prev next -> 0 for a usual transition: build → check → ship, back to build from check or ship (a new
     # round), any → paused / discarded, done only from ship; from no stage or from paused anything goes
@@ -158,7 +158,7 @@ cycle_briefing() { # id stage|plan-approved|test -> the message a role gets when
     build)
         f=$(cycle_findings_text "$id")
         if [[ $(state_read "$id" | jq -r '.plan_approved // false') == true ]]; then
-            what="this round comes back from the check; the plan stays approved. Fix what came back${f:+ — these findings first: $f} (a failed test: its reproduction is in TASK.md's Log), then task ready . check: the check starts by itself."
+            what="this round comes back from the check; the plan stays approved. Fix what came back${f:+ — these findings first: $f} (a failed test: its reproduction is in TASK.md's Log or LOG.md), then task ready . check: the check starts by itself."
         else
             what="write the plan in TASK.md: a \"## Plan\" section and an \"## Acceptance\" section (acceptance criteria and test scenarios, from the QA card when there is one), in the user's language (usually Brazilian Portuguese). Then run task ready . build --note \"plan: <one line>\" and wait: the user approves the plan (gate 1). After the approval you code, test and document without asking again."
         fi ;;

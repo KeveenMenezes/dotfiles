@@ -189,7 +189,7 @@ unpark() { # id: clears the parked mark once the task is back on screen
     md="$(task_dir "$1")/TASK.md"
     [[ -n $(fm_get "$md" parked) ]] || return 0
     fm_del "$md" parked
-    printf -- '- %s brought back up (unparked)\n' "$(date '+%F %H:%M')" >>"$md"
+    mem_log "$md" "brought back up (unparked)"
 }
 
 task_up() { # id -> "ws tab": the task's main tab, created when missing (unparks it; WIP warning)
@@ -303,7 +303,7 @@ park_task() { # id reason force(0|1) -> 0 parked, 1 refused (why on stderr)
     done < <(task_places "$id")
     if [[ -z $(fm_get "$md" parked) || $closed == 1 ]]; then
         fm_set "$md" parked "$(date '+%F %H:%M')"
-        printf -- '- %s parked: %s\n' "$(date '+%F %H:%M')" "$reason" >>"$md"
+        mem_log "$md" "parked: $reason"
     fi
     refresh_epic_block "$(fm_get "$md" epic)"
     visual_wip "$(fm_get "$md" epic)"
@@ -544,6 +544,6 @@ epic_relayout() { # epic [--apply]
         keep) warn "$id kept where it is: $detail" ;;
         esac
     done <<<"$plan"
-    printf -- '- %s relayout to the %s layout\n' "$(date '+%F %H:%M')" "$(layout_mode)" >>"$(epic_dir "$e")/EPIC.md"
+    mem_log "$(epic_dir "$e")/EPIC.md" "relayout to the $(layout_mode) layout"
     visual_sync >/dev/null 2>&1 || true # the moved workspaces get their stage / needs_you, the group its WIP
 }

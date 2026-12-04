@@ -912,7 +912,7 @@ epic_close() { # <epic> [--close-issue] [--yes]: every task closed, done or park
     src=$(fm_get "$d/EPIC.md" source)
     ref=$(fm_get "$d/EPIC.md" ref)
     fm_set "$d/EPIC.md" status closed
-    printf -- '- %s epic closed (archived)\n' "$(date '+%F %H:%M')" >>"$d/EPIC.md"
+    mem_log "$d/EPIC.md" "epic closed (archived)"
     mkdir -p "$TASK_ROOT/_epics/_archive"
     mv "$d" "$TASK_ROOT/_epics/_archive/$e"
     info "$e archived: $TASK_ROOT/_epics/_archive/$e"
@@ -937,7 +937,7 @@ cmd_move() { # <task> <epic> [--relink] [--yes]: the task moves to another epic 
     to=$EPIC
     [[ $from != "$to" ]] || { info "$id is already in $to"; return 0; }
     fm_set "$md" epic "$to"
-    printf -- '- %s moved from epic %s to %s\n' "$(date '+%F %H:%M')" "${from:-none}" "$to" >>"$md"
+    mem_log "$md" "moved from epic ${from:-none} to $to"
     [[ -n $from && -d $(epic_dir "$from") ]] && refresh_epic_block "$from"
     refresh_epic_block "$to"
     ws=$(task_ws "$id")

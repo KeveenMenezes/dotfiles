@@ -953,6 +953,36 @@ check "transcripts of both accounts moved (the old names link to them)" bash -c 
 check "task open <old name> opens the renamed task" test -n "$(tabid "110 · rlk")"
 eq "listed once, under the new name" "$("$TASK" status --all --json 2>/dev/null | jq -r '[.[] | select(.id | test("rlk"))] | map(.id) | join(",")')" "110-rlk"
 check "EPIC.md lists the new name" grep -q '110-rlk' "$T/work/tasks/_epics/70-test-epic/EPIC.md"
+echo "memory: task log, LOG.md, lint, compact-memory"
+M="$T/mem-fixture"
+mkdir -p "$M/sub"
+{
+    printf -- '---\nstatus: active\n---\n# mem\n\n## Context\nctx\n\n## Log\n'
+    for i in $(seq 1 12); do printf -- '- 2026-12-01 10:%02d entry %d\n' "$i" "$i"; done
+    printf -- '  continuation of 12\n\n## Repositories\n<!-- repos:start -->\n- `r` — b\n<!-- repos:end -->\n'
+    printf -- '- 2026-12-01 11:00 stray A\n- 2026-12-01 11:01 stray B\n'
+} >"$M/TASK.md"
+cp "$M/TASK.md" "$M/TASK.orig"
+"$TASK" compact-memory --dry-run "$M" >/dev/null 2>&1
+check "compact-memory --dry-run changes nothing" cmp -s "$M/TASK.md" "$M/TASK.orig"
+"$TASK" log "$M" "entry thirteen" >/dev/null 2>&1
+logn() { awk '/^## Log/{f=1;next} /^## /{f=0} f && /^- /' "$M/TASK.md" | wc -l | tr -d ' '; }
+eq "TASK.md keeps the newest 8 Log entries" "$(logn)" "8"
+check "the newest entry is last in the Log" bash -c "awk '/^## Log/{f=1;next} /^## /{f=0} f && /^- /' '$M/TASK.md' | tail -1 | grep -q 'entry thirteen'"
+check "stray dated lines under the repos block moved into the Log" bash -c "! awk '/repos:end/{f=1;next} f' '$M/TASK.md' | grep -q stray"
+eq "nothing lost: 15 entries across TASK.md and LOG.md" "$(cat "$M/TASK.md" "$M/LOG.md" | grep -c '^- 2026-\|^- [0-9]\{4\}-')" "15"
+check "a continuation line moves with its entry" grep -q '^  continuation of 12' "$M/TASK.md" "$M/LOG.md"
+check "the Log points to LOG.md" grep -q '^Older entries: LOG.md' "$M/TASK.md"
+(cd "$M/sub" && "$TASK" log "from a subfolder") >/dev/null 2>&1
+check "task log from a subfolder finds the TASK.md above" grep -q 'from a subfolder' "$M/TASK.md"
+for i in $(seq 1 10); do "$TASK" log "$M" "parallel $i" >/dev/null 2>&1 & done
+wait
+eq "10 parallel task log calls lose nothing" "$(cat "$M/TASK.md" "$M/LOG.md" | grep -c ' parallel [0-9]*$')" "10"
+check "LOG.md is never imported" bash -c "! grep -rq '@LOG.md' '$DOT/task/templates'"
+check "task lint: a small TASK.md passes" "$TASK" lint "$M"
+{ printf '\n## Review notes\n'; head -c 14000 /dev/zero | tr '\0' 'x'; printf '\n'; } >>"$M/TASK.md"
+lint=$("$TASK" lint "$M" 2>&1) && bad "task lint fails over 12 KB" || ok "task lint fails over 12 KB"
+check "task lint names the biggest section" grep -q 'biggest: Review notes' <<<"$lint"
 echo "S2: the short help"
 check "task help: the everyday commands only" bash -c "o=\$('$TASK' help); grep -q 'task approve' <<<\"\$o\" && ! grep -q 'migrate-stage' <<<\"\$o\""
 check "task help --all: everything" grep -q 'migrate-stage' <<<"$("$TASK" help --all)"

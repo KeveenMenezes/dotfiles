@@ -61,6 +61,10 @@
 #   task new-from-issue <owner/repo> <issue> new task from an issue
 #   task pick                                picker (tasks, projects, zoxide) for a herdr popup
 #   task capture [text]                      notes in the current task's log (or the Inbox); without text, prompts
+#   task log [<dir|id>] "text"               a Log entry in TASK.md / EPIC.md; the newest 8 stay, older ones move to
+#                                            LOG.md in the same folder (never imported into a session)
+#   task lint [<dir|id>…] [--all]            TASK.md over 12 KB / EPIC.md over 10 KB, naming the biggest sections
+#   task compact-memory [--dry-run] [--include-busy] [id…]   rotates every Log into LOG.md (skips busy agents)
 #   task new-wizard                          new task, prompting for ticket, title and repositories
 #
 # TASK.md status: new tasks are written as "active"/"closed"; the older "ativa"/"encerrada"
@@ -399,7 +403,7 @@ cmd_close() {
     done < <(task_repos "$id")
     fm_set "$d/TASK.md" status closed
     fm_set "$d/TASK.md" closed "$(date +%F)"
-    printf -- '- %s task closed\n' "$(date '+%F %H:%M')" >>"$d/TASK.md"
+    mem_log "$d/TASK.md" "task closed"
     refresh_epic_block "$(fm_get "$d/TASK.md" epic)"
     visual_wip "$(fm_get "$d/TASK.md" epic)"
     info "task closed: $id"
@@ -569,7 +573,7 @@ cmd_review() { # owner/repo number [--review]
         have=$rname${variant:+-$variant}
         refresh_repos_block "$id"
     fi
-    printf -- '- %s PR #%s opened for %s (%s)\n' "$(date '+%F %H:%M')" "$number" "$( ((review)) && echo review || echo work)" "$have" >>"$d/TASK.md"
+    mem_log "$d/TASK.md" "PR #$number opened for $( ((review)) && echo review || echo work) ($have)"
     if ((review)); then
         cmd_open "$id" --no-agent
         name=$(role_up task "$id" reviewer --focus)
@@ -689,7 +693,7 @@ cmd_capture() { # [text…] — without text, prompts (herdr popup: prefix+ctrl+
     if [[ -n $id && -f $(task_dir "$id")/TASK.md ]]; then
         file="$(task_dir "$id")/TASK.md"
         b=$(git -C "$dir" branch --show-current 2>/dev/null || true)
-        printf -- '- %s %s%s\n' "$stamp" "${b:+[$b] }" "$text" >>"$file"
+        mem_log "$file" "${b:+[$b] }$text"
         info "noted in the log of $(task_label "$id")"
         return
     fi
@@ -698,6 +702,93 @@ cmd_capture() { # [text…] — without text, prompts (herdr popup: prefix+ctrl+
     ctx=${dir/#$HOME/\~}
     printf -- '- [ ] %s %s  _(%s)_\n' "$stamp" "$text" "$ctx" >>"$file"
     info "noted in ${file/#$HOME/\~}"
+}
+
+# ── memory files: Log rotation and size limits (task/memory.py) ─────────────
+mem_file_of() { # dir|task id|epic id -> its TASK.md / EPIC.md (a dir: the nearest one above it)
+    local x=$1 s
+    if [[ -d $x ]]; then
+        x=$(cd "$x" && pwd -L)
+        while [[ $x == /* && $x != / ]]; do
+            [[ -f $x/TASK.md ]] && { echo "$x/TASK.md"; return; }
+            [[ -f $x/EPIC.md ]] && { echo "$x/EPIC.md"; return; }
+            x=$(dirname "$x")
+        done
+        return 1
+    fi
+    for s in $(all_spaces); do
+        [[ -f $(space_root "$s")/$x/TASK.md ]] && { echo "$(space_root "$s")/$x/TASK.md"; return; }
+        [[ -f $(space_root "$s")/_epics/$x/EPIC.md ]] && { echo "$(space_root "$s")/_epics/$x/EPIC.md"; return; }
+    done
+    return 1
+}
+
+cmd_log() { # [dir|id] text: a Log entry in TASK.md / EPIC.md; older entries move to LOG.md (never imported)
+    local where=. f
+    (($# >= 1)) || die "usage: task log [<dir|id>] \"<text>\""
+    (($# >= 2)) && { where=$1; shift; }
+    f=$(mem_file_of "$where") || die "no TASK.md or EPIC.md for $where"
+    python3 -I "$TASK_MEMORY_PY" log "$f" "$*"
+}
+
+mem_files_all() { # every task and epic memory file of both trees (symlinked old task names skipped)
+    local s r d
+    for s in $(all_spaces); do
+        r=$(space_root "$s")
+        for d in "$r"/*/ "$r"/_epics/*/; do
+            d=${d%/}
+            [[ -L $d ]] && continue
+            [[ -f $d/TASK.md ]] && echo "$d/TASK.md"
+            [[ -f $d/EPIC.md ]] && echo "$d/EPIC.md"
+        done
+    done
+    return 0
+}
+
+cmd_lint() { # [dir|id…] [--all]: TASK.md over TASK_MD_MAX_KB (12) / EPIC.md over EPIC_MD_MAX_KB (10), biggest sections
+    local files=() a f
+    for a in "$@"; do
+        case $a in
+        --all) mapfile -t files < <(mem_files_all) ;;
+        *) f=$(mem_file_of "$a") || die "no TASK.md or EPIC.md for $a"; files+=("$f") ;;
+        esac
+    done
+    if ((${#files[@]} == 0)); then f=$(mem_file_of .) || die "no TASK.md or EPIC.md here (task lint --all)"; files=("$f"); fi
+    python3 -I "$TASK_MEMORY_PY" lint "${files[@]}"
+}
+
+mem_busy() { # memory file, agent list JSON -> "role status" of its session_* agents that are working or blocked
+    local u r st
+    while IFS=': ' read -r r u; do
+        st=$(jq -r --arg s "$u" '[.result.agents[]? | select(.agent_session.value == $s)][0].agent_status // empty' <<<"$2")
+        [[ $st == working || $st == blocked ]] && echo "${r#session_} $st"
+    done < <(awk 'NR==1 && $0=="---"{f=1; next} f && $0=="---"{exit} f && /^session_[a-z]+: /' "$1")
+    return 0
+}
+
+cmd_compact_memory() { # [--dry-run] [--include-busy] [id…]: one-shot Log rotation of every task and epic
+    local dry=0 busy_ok=0 files=() a f agents b ta=0 tb=0 n=0 skipped=() x y m
+    for a in "$@"; do
+        case $a in
+        --dry-run) dry=1 ;;
+        --include-busy) busy_ok=1 ;;
+        *) f=$(mem_file_of "$a") || die "no TASK.md or EPIC.md for $a"; files+=("$f") ;;
+        esac
+    done
+    ((${#files[@]})) || mapfile -t files < <(mem_files_all)
+    agents=$(hj agent list || echo '{}')
+    printf '%-8s %-8s %5s  %s\n' before after moved file
+    for f in "${files[@]}"; do
+        b=$(mem_busy "$f" "$agents" | paste -sd, -)
+        if [[ -n $b ]] && ((!busy_ok)); then skipped+=("${f/#$HOME/\~} ($b)"); continue; fi
+        IFS=$'\t' read -r _ x y m < <(python3 -I "$TASK_MEMORY_PY" rotate "$f" $( ((dry)) && echo --dry-run))
+        ((ta += x, tb += y, n += m)) || true
+        printf '%6.1fK  %6.1fK  %5d  %s\n' "$(bc -l <<<"$x/1024")" "$(bc -l <<<"$y/1024")" "$m" "${f/#$HOME/\~}"
+    done
+    printf '%6.1fK  %6.1fK  %5d  total (%d files)%s\n' "$(bc -l <<<"$ta/1024")" "$(bc -l <<<"$tb/1024")" "$n" "${#files[@]}" \
+        "$( ((dry)) && echo ' — dry run: task compact-memory to apply')"
+    ((${#skipped[@]})) && { warn "skipped (agent working or blocked; run again later or name it with --include-busy):"; printf '  %s\n' "${skipped[@]}" >&2; }
+    return 0
 }
 
 # an old task name left by `task relink --rename` (a symlink to the new folder) means the new task
@@ -750,6 +841,9 @@ new-from-issue) shift; cmd_new_from_issue "$@" ;;
 pick | hub) shift; cmd_hub "$@" ;;
 new-wizard) shift; cmd_new_wizard "$@" ;;
 capture) shift; cmd_capture "$@" ;;
+log) shift; cmd_log "$@" ;;
+lint) shift; cmd_lint "$@" ;;
+compact-memory) shift; cmd_compact_memory "$@" ;;
 __pick-preview) shift; pick_preview "$@" ;;
 help | -h | --help)
     if [[ ${2:-} == --all ]]; then awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$SELF"
@@ -767,6 +861,7 @@ task — work by epic and task; the everyday commands (task help --all: everythi
   task close <id>                          checks, removes the worktrees, closes it on screen
   task status [epic] [--pr]                per epic: tasks, stages, roles, Next step (and PRs)
   task capture "text"                      a note for later (into the task or the inbox)
+  task log "text"                          (agents) a Log entry in this folder's TASK.md / EPIC.md
 HELP
     fi ;;
 *) die "unknown command: $1 (task help)" ;;

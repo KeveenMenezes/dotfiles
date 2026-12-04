@@ -83,3 +83,9 @@ slugify() { # "Ação de Teste" -> acao-de-teste (NFD + strips marks; macOS icon
         my $s = NFD(lc join(" ", @ARGV)); $s =~ s/\pM//g; $s =~ s/[^a-z0-9]+/-/g; $s =~ s/^-+|-+$//g;
         $s = substr($s, 0, 40); $s =~ s/-+$//; print $s' -- "$1"
 }
+
+# ── memory files ─────────────────────────────────────────────────────────────
+TASK_MEMORY_PY="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/memory.py"
+mem_log() { # TASK.md|EPIC.md text: a Log entry (the newest TASK_LOG_KEEP stay, older ones move to LOG.md)
+    python3 -I "$TASK_MEMORY_PY" log "$1" "$2" || warn "could not write the log of $1"
+}

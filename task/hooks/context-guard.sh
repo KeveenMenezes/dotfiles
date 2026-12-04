@@ -50,7 +50,7 @@ fi
 if [[ -f $dir/TASK.md ]]; then
     cat <<MSG
 [context guard] This conversation is at ~${k}k tokens of context (limit $((limit / 1000))k); every message re-reads all of it.
-Do this first, before answering: update $dir/TASK.md (Decisions, Log and a complete "Next step") so the task
+Do this first, before answering: update $dir/TASK.md (Decisions, a complete "Next step"; milestones with task log) so the task
 can continue from the file alone. Then answer, and end your reply with one line telling the user that this
 task's context is large and they can run /clear here (the same agent continues from TASK.md and EPIC.md).
 MSG

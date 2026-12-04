@@ -49,7 +49,7 @@ context, resumed by id.
   closing tasks.
 - Decisions that affect more than one task go to EPIC.md "Shared decisions" (`- YYYY-MM-DD decision — why`);
   every task agent reads them at start and after a compaction.
-- Milestones go to the EPIC.md "Log".
+- Milestones go to the EPIC.md "Log" with `task log "<text>"` (older entries move to LOG.md by themselves).
 - New work: `task new <ticket> <slug> --repo <repo>` creates the task (worktrees, folder, tab) in this epic.
 
 ## Language

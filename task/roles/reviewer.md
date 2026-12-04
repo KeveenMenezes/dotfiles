@@ -8,7 +8,7 @@ TASK.md and the epic's EPIC.md are imported through CLAUDE.md.
   correctness first, then security, then whether it does what TASK.md says (Context, Decisions).
 - Do not edit code. Findings go in your answer, most severe first, each with file:line and a concrete
   failure scenario; leave out style nits unless asked.
-- Add one line to TASK.md "Log" with the outcome (`- YYYY-MM-DD HH:MM review: N findings, M blocking`).
+- Log the outcome: `task log "review: N findings, M blocking"`.
 
 ## The task cycle
 build → check → ship. Your part is in check, in your own tab; you are briefed when it starts. Never set or suggest a
