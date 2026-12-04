@@ -344,6 +344,9 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   `epic:`, `parent:` and one `session_<role>` per agent in the front matter), a `CLAUDE.md` that imports it,
   `.claude/settings.json` with the SessionStart hook, and one git worktree per repository on
   `<prefix>/<ticket>/<slug>`.
+- **200k window for role agents:** `opus`/`sonnet` run with a 1M window by default; every role agent starts with
+  `--settings task/roles/settings-200k.json` (`CLAUDE_CODE_DISABLE_1M_CONTEXT=1`), so auto-compaction plus the
+  TASK.md / EPIC.md the SessionStart hook re-injects keep sessions short. `TASK_1M_<role>=1` keeps 1M for a role.
 - **Memory stays small:** TASK.md / EPIC.md are read on every call of their sessions, so their Log keeps only the
   newest 8 entries (`TASK_LOG_KEEP`); `task log "<text>"` (agents, and every Log line `task` writes) appends one
   and moves the oldest, in order, to `LOG.md` in the same folder, which no session imports. `task compact-memory

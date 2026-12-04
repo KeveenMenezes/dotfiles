@@ -202,6 +202,7 @@ eq "asking again reuses the agent" "$(tk pane list --workspace "$WS" | jq --arg 
 eq "tester" "$("$TASK" agent 100-alpha tester 2>/dev/null)" "t100-test"
 test_sid=$(fm "$A/TASK.md" session_tester)
 check "tester runs with its model and effort" bash -c "ps -axo command | grep -v grep | grep -- '--session-id $test_sid' | grep -q -- '--effort low'"
+check "role agents run with the 200k window (settings-200k.json)" bash -c "ps -axo command | grep -v grep | grep -- '--session-id $test_sid' | grep -q -- '--settings .*settings-200k.json'"
 TTAB=$(tk tab list --workspace "$WS" | jq -r '.result.tabs[] | select(.label == "100 · alpha · test") | .tab_id')
 check "the tester has its own tab (100 · alpha · test), not a split" test -n "$TTAB"
 eq "holding only the tester's pane" "$(tk pane list --workspace "$WS" | jq -r --arg t "$TTAB" '[.result.panes[] | select(.tab_id == $t) | .label] | join(",")')" "tester"

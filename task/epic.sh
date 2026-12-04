@@ -465,6 +465,10 @@ role_up() { # kind(task|epic) id role [--focus] -> prints the herdr agent name o
     [[ -n $model ]] && args+=(--model "$model")
     model_var="TASK_EFFORT_$role"
     [[ -n ${!model_var:-} ]] && args+=(--effort "${!model_var}")
+    # the standard 200k window (opus/sonnet run with 1M by default): auto-compaction + the TASK.md/EPIC.md the
+    # SessionStart hook re-injects do the /clear's job. TASK_1M_<role>=1 keeps the 1M window for that role.
+    model_var="TASK_1M_$role"
+    [[ ${!model_var:-0} == 1 ]] || args+=(--settings "$ROLES_DIR/settings-200k.json")
     if session_exists "$uuid"; then
         args+=(--resume "$uuid")
         info "$name: resuming session $uuid" >&2
