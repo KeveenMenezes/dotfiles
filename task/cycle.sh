@@ -775,7 +775,7 @@ cycle_drafts_key_run() { # a, in the panel's own shell (PANEL_PENDING must survi
 
 cycle_comments_key() { pr_comments "$1" --send 2>&1 | tail -1; } # c: the new PR comments to the implementer
 
-cmd_hooks() { # [--apply]: brings every task, epic and desk folder to the current templates — .claude/settings.json
+cmd_hooks() { # [--apply]: brings every task and epic folder to the current templates — .claude/settings.json
     # (SessionStart, Stop hooks) and CLAUDE.md; running agents are not touched (they read them on their next session)
     local apply=0 s md d e id n=0
     [[ ${1:-} == --apply ]] && apply=1
@@ -806,12 +806,8 @@ cmd_hooks() { # [--apply]: brings every task, epic and desk folder to the curren
             tmp=$(mktemp); render "$TEMPLATES/CLAUDE-epic.md" "LABEL=$(epic_label "$e")" >"$tmp"
             hooks_sync "$(dirname "$md")/CLAUDE.md" "$tmp" claude
         done
-        if [[ -f $(desk_dir)/DESK.md ]]; then
-            tmp=$(mktemp); render "$TEMPLATES/CLAUDE-desk.md" "LABEL=$(desk_label)" >"$tmp"
-            hooks_sync "$(desk_dir)/CLAUDE.md" "$tmp" claude
-        fi
     done
-    if ((n == 0)); then info "every task, epic and desk folder is current"
+    if ((n == 0)); then info "every task and epic folder is current"
     elif ((apply)); then info "$n files updated (agents read them on their next session)"
     else info "dry run: $n files to update (task hooks --apply)"; fi
 }

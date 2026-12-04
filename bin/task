@@ -16,7 +16,6 @@
 #   task board [epic] [--json|--once]        epic board from Azure/GitHub: planned / in progress / review / test / done
 #   task board <epic> --restart              restarts the running board of the epic with the current code
 #   task bg [id]                             root pane of the task's bg tab (background-task panes)
-#   task desk [personal|<work name>] [--no-agent]   the account desk: standing triage / docs / infra agents
 #   task epic list|open <epic> [--no-agent] [--no-focus] [--no-board]|sync [--all|ids]|new --github owner/repo "title"|pick
 #   task epic new [--github owner/repo "title" | --local "title" | --azure <id>]   (no arguments: a wizard)
 #   task epic close <epic> [--close-issue] [--yes]   archives an epic whose tasks are closed or parked
@@ -46,7 +45,7 @@
 #   task cycle <id|.> [--watch|--json|--history]       cycle panel: stage strip, round, time in stage, what waits on you, Next step
 #   task pr <id|.> sync|comments [--send]|drafts [--post --yes]   PR rounds: comments as input, drafts posted by the user
 #   task pr-body <id|.> [--post]             PR description: summary + change map (Mermaid); posts only when confirmed
-#   task hooks [--apply]                     task, epic and desk folders to the current hooks and CLAUDE.md
+#   task hooks [--apply]                     task and epic folders to the current hooks and CLAUDE.md
 #   task panels <id|.> [--rearrange]         adds the cycle + map panels to a live task (idle implementer only);
 #                                            --rearrange moves an older tab's map under the cycle panel
 #   task map <id|.> add-node ID KIND LABEL [--summary S] [--link L] | add-edge FROM TO | set NODE STATUS
@@ -776,12 +775,14 @@ cmd_compact_memory() { # [--dry-run] [--include-busy] [id…]: one-shot Log rota
         esac
     done
     ((${#files[@]})) || mapfile -t files < <(mem_files_all)
+    local rargs=()
+    ((dry)) && rargs=(--dry-run)
     agents=$(hj agent list || echo '{}')
     printf '%-8s %-8s %5s  %s\n' before after moved file
     for f in "${files[@]}"; do
         b=$(mem_busy "$f" "$agents" | paste -sd, -)
         if [[ -n $b ]] && ((!busy_ok)); then skipped+=("${f/#$HOME/\~} ($b)"); continue; fi
-        IFS=$'\t' read -r _ x y m < <(python3 -I "$TASK_MEMORY_PY" rotate "$f" $( ((dry)) && echo --dry-run))
+        IFS=$'\t' read -r _ x y m < <(python3 -I "$TASK_MEMORY_PY" rotate "$f" "${rargs[@]}")
         ((ta += x, tb += y, n += m)) || true
         printf '%6.1fK  %6.1fK  %5d  %s\n' "$(bc -l <<<"$x/1024")" "$(bc -l <<<"$y/1024")" "$m" "${f/#$HOME/\~}"
     done
@@ -827,7 +828,6 @@ visual) shift; cmd_visual "$@" ;;
 map) shift; cmd_map "$@" ;;
 bg) shift; cmd_bg "$@" ;;
 run-tab) shift; cmd_run_tab "$@" ;;
-desk) shift; cmd_desk "$@" ;;
 epic) shift; cmd_epic "$@" ;;
 handoff) shift; cmd_handoff "$@" ;;
 stats) shift; TASK_ROOTS="$WORK_ROOT:${TASK_PERSONAL_ROOT:-}" exec python3 -I "$DOT/task/stats.py" "$@" ;;

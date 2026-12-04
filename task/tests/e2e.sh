@@ -537,15 +537,6 @@ check "relayout: dry run by default" grep -q 'Dry run' <<<"$rl"
 check "relayout: plans to keep the working agent" grep -q '^keep  *w5' <<<"$rl"
 check "relayout: open tasks stay in the tab layout" grep -q '^stay  *100-alpha' <<<"$rl"
 
-echo "desk"
-"$TASK" desk personal --no-agent --no-focus >/dev/null 2>&1
-DW=$(tk workspace list | jq -r '.result.workspaces[] | select(.label == "Desk · Personal") | .workspace_id')
-check "desk workspace per account" test -n "$DW"
-check "DESK.md and CLAUDE.md" test -f "$T/personal/tasks/_desk/DESK.md" -a -f "$T/personal/tasks/_desk/CLAUDE.md"
-eq "desk agent" "$("$TASK" agent personal triage 2>/dev/null)" "desk-personal-triage"
-eq "desk agent in the desk folder" "$(tk agent get desk-personal-triage | jq -r .result.agent.cwd)" "$T/personal/tasks/_desk"
-eq "desk agent session = DESK.md" "$(sid_of desk-personal-triage)" "$(fm "$T/personal/tasks/_desk/DESK.md" session_triage)"
-check "desk roles have their prompt" bash -c "ps -axo command | grep -v grep | grep -- '$(fm "$T/personal/tasks/_desk/DESK.md" session_triage)' | grep -q 'roles/triage.md'"
 for s in e2e herdr:claude; do tk pane report-agent "$(tabpane w5 implementer)" --source "$s" --agent claude --state idle >/dev/null 2>&1; done
 
 echo "task cycle: stage, ready, map"
@@ -955,6 +946,8 @@ check "transcripts of both accounts moved (the old names link to them)" bash -c 
 check "task open <old name> opens the renamed task" test -n "$(tabid "110 · rlk")"
 eq "listed once, under the new name" "$("$TASK" status --all --json 2>/dev/null | jq -r '[.[] | select(.id | test("rlk"))] | map(.id) | join(",")')" "110-rlk"
 check "EPIC.md lists the new name" grep -q '110-rlk' "$T/work/tasks/_epics/70-test-epic/EPIC.md"
+echo "desks removed (roles, templates, command)"
+check "no desk command, roles or templates" bash -c "! '$TASK' desk >/dev/null 2>&1 && ! ls '$DOT'/task/roles/{triage,docs,infra}.md '$DOT'/task/templates/{DESK.md,CLAUDE-desk.md} >/dev/null 2>&1"
 echo "memory: task log, LOG.md, lint, compact-memory"
 M="$T/mem-fixture"
 mkdir -p "$M/sub"
@@ -1060,8 +1053,6 @@ eq "relayout: w2 in its own workspace, in the group" "$(wsg w2)" "$EG"
 eq "with its pane moved into dev" "$(tg pane list --workspace "$(wsid w2)" | jq -r '[.result.panes[] | .label] | join(",")')" "implementer"
 check "the old tab is gone" test -z "$(tg tab list --workspace "$CW" | jq -r '.result.tabs[] | select(.label == "w2") | .tab_id')"
 check "the working agent's tab stays" test -n "$(tg tab list --workspace "$CW" | jq -r '.result.tabs[] | select(.label == "w5") | .tab_id')"
-"$TASK" desk personal --no-agent --no-focus >/dev/null 2>&1
-eq "desk workspace in the Desk group" "$(wsg "Desk · Personal")" "Desk"
 # the stage is sidebar metadata ($stage, $needs_you), never part of the name; the group gets its WIP
 W3=$(wsid w3)
 : >"$T/meta.log"

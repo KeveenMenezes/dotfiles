@@ -147,12 +147,6 @@ desc = "tasks"
 desc = "the task hub: every task and epic, its actions (? for the keys)"
 bind = "prefix+ctrl+t"
 
-[T.D]
-desc = "desk of this account (triage, docs, infra)"
-tool = 'task desk || read -rp "enter to close " _'
-width = "60%"
-height = "40%"
-
 [T.n]
 desc = "new task (ticket, title, repos)"
 tool = 'task new-wizard || read -rp "enter to close " _'

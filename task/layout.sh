@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Layout and lifecycle for bin/task (sourced after task/epic.sh): where a task lives in herdr, parking,
-# auto-park, the WIP limit, the per-task "bg" tab, the account desks and the relayout of an existing epic.
+# auto-park, the WIP limit, the per-task "bg" tab and the relayout of an existing epic.
 #
 # Only work in progress is on screen. A task is "open" while it has a place in herdr and "parked" when it has
 # none: its worktrees, TASK.md and role sessions stay (front matter `parked: <date time>`), and the next
@@ -16,7 +16,6 @@
 
 TASK_WIP_LIMIT=${TASK_WIP_LIMIT:-3}
 TASK_PARK_HOURS=${TASK_PARK_HOURS:-8}
-DESK_ROLES=(triage docs infra)
 
 herdr_groups() { # 0 when the running herdr has workspace groups (cached per process tree)
     if [[ -z ${HERDR_GROUPS:-} ]]; then
@@ -384,61 +383,6 @@ task_cmd() { # args… -> a command line that runs this `task` in a pane, valid 
     line+=" '$SELF'"
     for a in "$@"; do line+=" '$a'"; done
     echo "$line"
-}
-
-# ── account desks: standing triage / docs / infra agents ─────────────────────
-desk_space_of() { # name -> work|personal
-    case $1 in
-    personal) echo personal ;;
-    work | "${TASK_WORK_NAME:-work}") echo work ;;
-    *) die "unknown desk: $1 (personal or ${TASK_WORK_NAME:-work})" ;;
-    esac
-}
-
-desk_name() { if [[ $TASK_SPACE == personal ]]; then echo personal; else echo "${TASK_WORK_NAME:-work}"; fi; }
-desk_dir() { echo "$TASK_ROOT/_desk"; }
-desk_label() { local n; n=$(desk_name); printf 'Desk · %s' "${n^}"; }
-
-desk_create() { # -> desk folder (DESK.md, CLAUDE.md, hook settings) in the current space
-    local d
-    d=$(desk_dir)
-    mkdir -p "$d"
-    [[ -f $d/DESK.md ]] || render "$TEMPLATES/DESK.md" "LABEL=$(desk_label)" "NOW=$(date '+%F %H:%M')" >"$d/DESK.md"
-    render "$TEMPLATES/CLAUDE-desk.md" "LABEL=$(desk_label)" >"$d/CLAUDE.md"
-    write_claude_settings "$d"
-}
-
-desk_workspace() { # -> "ws tab" of the desk (created with its tab "desk")
-    local label ws tab pane
-    label=$(desk_label)
-    ws=$(ws_find "$label")
-    if [[ -z $ws ]]; then
-        if herdr_groups && [[ ${TASK_LAYOUT:-auto} != tabs ]]; then
-            read -r ws tab pane < <(ws_create "$(desk_dir)" "$label" Desk) || true
-        else
-            read -r ws tab pane < <(ws_create "$(desk_dir)" "$label") || true
-        fi
-        [[ -n $ws && $ws != null ]] || die "herdr did not create the desk workspace (is the server running?)"
-        hj tab rename "$tab" desk >/dev/null
-        pane_label "$pane" triage
-        info "workspace: $label"
-    fi
-    tab=$(tab_find "$ws" desk)
-    [[ -n $tab ]] || tab=$(hj tab list --workspace "$ws" | jq -r '.result.tabs[0].tab_id // empty')
-    echo "$ws $tab"
-}
-
-cmd_desk() { # [personal|<work name>] [--no-agent] [--no-focus]
-    local which="" agent=1 focus=1 a r ws tab name
-    for a in "$@"; do case $a in --no-agent) agent=0 ;; --no-focus) focus=0 ;; *) which=$a ;; esac; done
-    if [[ -n $which ]]; then use_space "$(desk_space_of "$which")"; fi
-    desk_create
-    read -r ws tab < <(desk_workspace) || true
-    if ((focus)); then hj workspace focus "$ws" >/dev/null || true; fi
-    ((agent)) || return 0
-    for r in "${DESK_ROLES[@]}"; do
-        name=$(role_up desk "$TASK_SPACE" "$r") && info "$r: $name"
-    done
 }
 
 # ── relayout of an existing epic ─────────────────────────────────────────────

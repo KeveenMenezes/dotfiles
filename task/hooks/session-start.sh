@@ -9,7 +9,7 @@ input=$(cat || true)
 cwd=$(jq -r '.cwd // empty' <<<"$input" 2>/dev/null || true)
 source=$(jq -r '.source // "startup"' <<<"$input" 2>/dev/null || echo startup)
 dir=${cwd:-$PWD}
-while [[ $dir != / && ! -f $dir/TASK.md && ! -f $dir/EPIC.md && ! -f $dir/DESK.md ]]; do dir=$(dirname "$dir"); done
+while [[ $dir != / && ! -f $dir/TASK.md && ! -f $dir/EPIC.md ]]; do dir=$(dirname "$dir"); done
 show() { printf '\n<file path="%s">\n%s\n</file>\n' "$1" "$(cat "$1")"; }
 epic_digest() { # EPIC.md -> its "# " title, the first paragraph of "## Goal" and the whole "## Shared decisions"
     awk '/^# / && !t {print; print ""; t=1; next}
@@ -34,8 +34,5 @@ if [[ -f $dir/TASK.md ]]; then
 elif [[ -f $dir/EPIC.md && $source == compact ]]; then
     printf 'The conversation was compacted. Current epic memory (EPIC.md; each task has its own TASK.md):\n'
     show "$dir/EPIC.md"
-elif [[ -f $dir/DESK.md && $source == compact ]]; then
-    printf 'The conversation was compacted. Current desk memory (DESK.md):\n'
-    show "$dir/DESK.md"
 fi
 exit 0

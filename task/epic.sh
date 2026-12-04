@@ -77,7 +77,7 @@ session_exists() { # uuid -> 0 if a Claude transcript with that id exists (sessi
     return 1
 }
 
-role_short() { case $1 in implementer) echo impl ;; tester) echo test ;; reviewer) echo rev ;; controller) echo ctl ;; triage | docs | infra) echo "$1" ;; *) return 1 ;; esac; }
+role_short() { case $1 in implementer) echo impl ;; tester) echo test ;; reviewer) echo rev ;; controller) echo ctl ;; *) return 1 ;; esac; }
 
 role_of() { # alias -> role
     case $1 in
@@ -85,8 +85,7 @@ role_of() { # alias -> role
     test | tester) echo tester ;;
     rev | review | reviewer) echo reviewer ;;
     ctl | controller) echo controller ;;
-    triage | docs | infra) echo "$1" ;;
-    *) die "unknown role: $1 (implementer, tester, reviewer; controller; desk: triage, docs, infra)" ;;
+    *) die "unknown role: $1 (implementer, tester, reviewer; controller)" ;;
     esac
 }
 
@@ -365,9 +364,7 @@ task_tab() { task_up "$@"; } # task id -> "ws tab" (task/layout.sh: on demand, e
 
 agent_name_for() { # kind(task|epic) id role -> herdr agent name ([a-z][a-z0-9_-]{0,31})
     local key md
-    if [[ $1 == desk ]]; then
-        printf 'desk-%s-%s' "$(slugify "$(desk_name)" | cut -c1-12)" "$3"
-    elif [[ $1 == epic ]]; then
+    if [[ $1 == epic ]]; then
         key=$(fm_get "$(epic_dir "$2")/EPIC.md" ref)
         key=${key##*/} # owner/repo#1 -> repo#1
         [[ $key == - || -z $key ]] && key=$2
@@ -411,12 +408,7 @@ role_pane() { # tab role -> pane for the role (existing, labeled, or a new split
 
 role_up() { # kind(task|epic) id role [--focus] -> prints the herdr agent name once it is ready
     local kind=$1 id=$2 role=$3 focus=${4:-} md dir ws tab name uuid live="" pane="" model model_var label args=() out
-    if [[ $kind == desk ]]; then # id = space; standing agents of the account desk
-        use_space "$id"
-        dir=$(desk_dir)
-        md="$dir/DESK.md"
-        read -r ws tab < <(desk_workspace) || true
-    elif [[ $kind == epic ]]; then
+    if [[ $kind == epic ]]; then
         dir=$(epic_dir "$id")
         md="$dir/EPIC.md"
         ws=$(epic_workspace "$id")
@@ -457,11 +449,10 @@ role_up() { # kind(task|epic) id role [--focus] -> prints the herdr agent name o
     PANE_CWD=$dir
     pane=$(role_pane "$tab" "$role")
     [[ -n $pane && $pane != null ]] || die "could not get a pane for $role in $tab"
-    case $kind in epic) label=$(epic_label "$id") ;; desk) label=$(desk_label) ;; *) label=$(task_label "$id") ;; esac
+    case $kind in epic) label=$(epic_label "$id") ;; *) label=$(task_label "$id") ;; esac
     args=(--append-system-prompt-file "$ROLES_DIR/$role.md" -n "$label · $role")
     model_var="TASK_MODEL_$role"
     model=${!model_var:-}
-    [[ -z $model && $kind == desk ]] && model=sonnet # standing desk agents: Sonnet unless the config says otherwise
     [[ -n $model ]] && args+=(--model "$model")
     model_var="TASK_EFFORT_$role"
     [[ -n ${!model_var:-} ]] && args+=(--effort "${!model_var}")
@@ -496,14 +487,12 @@ role_up() { # kind(task|epic) id role [--focus] -> prints the herdr agent name o
 
 # ── commands ─────────────────────────────────────────────────────────────────
 cmd_agent() { # task-id|epic-id role [--focus]
-    local id=${1:?usage: task agent <task-id|epic-id|desk> [role] [--focus]} role=${2:-implementer} focus=${3:-}
+    local id=${1:?usage: task agent <task-id|epic-id> [role] [--focus]} role=${2:-implementer} focus=${3:-}
     [[ $role == --focus ]] && { focus=--focus; role=implementer; }
     role=$(role_of "$role")
     if [[ $role == controller ]]; then
         require_epic "$id"
         role_up epic "$EPIC" controller "$focus"
-    elif [[ " ${DESK_ROLES[*]} " == *" $role "* ]]; then
-        role_up desk "$(desk_space_of "$id")" "$role" "$focus"
     else
         require_task "$id"
         role_up task "$id" "$role" "$focus"

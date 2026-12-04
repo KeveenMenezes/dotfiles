@@ -30,7 +30,7 @@ This repository contains configuration files and scripts for customizing your de
 
 - **claude/skills/** — Claude Code skills linked into `~/.claude/skills`: `background-panes` (live panes for background jobs), `run-panes` (apps the user asked to run by hand: each in its own pane of a `run` tab, `run-pool.sh up|wait|focus|status|read|restart|stop`; they keep running after the agent), `multi-agent-panes` (one monitor pane per subagent) and `stacked-branches` (the checks before rebasing a branch whose base PR was merged; moved out of the global CLAUDE.md, which keeps one line). The official `herdr` skill is generated from the installed binary, not versioned.
 
-- **bin/task** + **task/** — work organized as Epic → Task → role agents (see [Tasks](#tasks)). `task/lib.sh` holds the herdr/git helpers, `task/epic.sh` epics, spaces and role agents, `task/layout.sh` where tasks live in herdr (park, auto-park, WIP, bg tab, desks, relayout), `task/board.sh` the live board, `task/roles/` the role prompts, `task/templates/` TASK.md / EPIC.md / CLAUDE.md, `task/hooks/session-start.sh` the hook that brings EPIC.md (and TASK.md after a compaction) into the agents, `task/stats.py` the token report, `task/tests/e2e.sh` the end-to-end test, `task/config.sh.example` the template for `~/.config/task/config.sh`.
+- **bin/task** + **task/** — work organized as Epic → Task → role agents (see [Tasks](#tasks)). `task/lib.sh` holds the herdr/git helpers, `task/epic.sh` epics, spaces and role agents, `task/layout.sh` where tasks live in herdr (park, auto-park, WIP, bg tab, relayout), `task/board.sh` the live board, `task/roles/` the role prompts, `task/templates/` TASK.md / EPIC.md / CLAUDE.md, `task/memory.py` Log rotation and size limits, `task/hooks/session-start.sh` the hook that brings the epic's Goal and Shared decisions (and TASK.md after a compaction) into the agents, `task/stats.py` the token report, `task/tests/e2e.sh` the end-to-end test, `task/config.sh.example` the template for `~/.config/task/config.sh`.
 
 - **bin/pr-view** — PR panel for the terminal (fzf + delta): header with state, review, CI and size; Description, Checks, Comments and one entry per file with its diff in the preview; actions to open the task, review with Claude or open the browser. Used by Ctrl+click, `prefix ctrl+r` and gh-dash `V`.
 
@@ -159,7 +159,6 @@ below, `prefix` = `ctrl+b`.
 | `ctrl+a t p` | next tab |
 | `ctrl+a T` | **tasks** |
 | `ctrl+a T t` | the task hub: every task and epic, its actions (? for the keys) (`^b ^t`) |
-| `ctrl+a T D` | desk of this account (triage, docs, infra) |
 | `ctrl+a T n` | new task (ticket, title, repos) |
 | `ctrl+a T c` | capture to the task log (`^b ^n`) |
 | `ctrl+a T a` | add a repository to the task |
@@ -254,7 +253,7 @@ AeroSpace keeps only `alt-h/j/k/l` (window focus); its workspaces, modes and inf
 | `prefix w` / `prefix g` | Workspace picker / goto |
 | `prefix shift+n` | New workspace |
 | `prefix a` / `prefix shift+a` | Next / previous agent (sidebar is sorted by attention: blocked first) |
-| `alt+1..9` | Switch to herdr workspace N (epic control, open task or desk, in sidebar order) |
+| `alt+1..9` | Switch to herdr workspace N (epic control or open task, in sidebar order) |
 | `prefix shift+g` / `prefix ctrl+o` / `prefix ctrl+x` | New / open / remove git worktree (as a workspace) |
 | `prefix o` | Jump to the agent from the last notification |
 | `prefix b` | Toggle sidebar |
@@ -396,8 +395,6 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
 - **Run tab:** the `run-panes` skill puts the apps the user asked to run in the task's `run` tab (`task run-tab`
   prints the workspace and the tab label: `run`, or `<task> · run` in the tab layout), one pane per app; park and
   close count it like the other tabs (a running app keeps auto-park away).
-- **Desks:** `task desk [personal|<TASK_WORK_NAME>]` opens the account's desk (triage, docs, infra agents with
-  DESK.md as their memory) on demand; nothing keeps them running.
 - **Moving an existing epic:** `task epic relayout <epic>` prints the plan (park / move / keep / stay) and
   `--apply` runs it: idle and done tasks are parked, open ones move into their own workspace with
   `herdr pane move` (the agents keep running), and a task with a working or blocked agent is left as it is.
@@ -500,7 +497,6 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
 | `task migrate-stage [epic] [--apply]` / `--unset-inferred` / `--to-3 [--apply]` | Empty state for tasks without one / unsets stages inferred from upstream / rewrites older values (all dry run by default) |
 | `task cycle <id\|.> [--watch\|--json]` / `task map <id\|.> add-node\|add-edge\|set\|render [--watch]\|order\|mermaid\|show` | Cycle panel / change map |
 | `task bg [id]` | First pane of the task's `bg` tab (created on demand) |
-| `task desk [personal\|<work name>] [--no-agent]` | The account desk (triage / docs / infra agents), on demand |
 | `task epic relayout <epic> [--apply]` | Moves an existing epic to the current layout; dry run by default |
 | `task visual sync [--dry-run] [--names]` | Re-reports the sidebar metadata (stage, needs_you, group WIP); `--names` also renames and regroups live workspaces to the short names |
 | `task agent <id> [implementer\|tester\|reviewer] [--focus]` / `task agent <epic> controller` | Starts or finds a role agent (same session every time) and prints its herdr name |
@@ -519,7 +515,7 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
 
 Test: `task/tests/e2e.sh` (inside herdr) runs everything against an isolated herdr session with fake `az`/`gh`
 and real Claude agents (one Haiku prompt and one `/compact`), and checks sessions, resume, the hook, the
-layout, park / auto-park / WIP, the board (data and keys), the bg tab with the background-panes skill, desks
+layout, park / auto-park / WIP, the board (data and keys), the bg tab with the background-panes skill, memory rotation
 and the relayout plan. `E2E_GROUPS_BIN=<herdr with --group>` adds the workspace-per-task checks on a second
 isolated session (`tkg`); without it they are reported as skipped.
 
