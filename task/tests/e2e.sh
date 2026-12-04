@@ -145,7 +145,7 @@ TASK="$DOT/bin/task"
 
 # ── isolated herdr ────────────────────────────────────────────────────────────
 env -u HERDR_ENV -u HERDR_PANE_ID -u HERDR_TAB_ID -u HERDR_WORKSPACE_ID -u HERDR_SOCKET_PATH -u CLAUDE_CONFIG_DIR \
-    TASK_CTX_LIMIT=5000 XDG_CACHE_HOME="$T/cache" "$H" --session "$SESSION" server >/dev/null 2>&1 &
+    TASK_CTX_LIMIT=5000 TASK_CTX_STEP=1000 XDG_CACHE_HOME="$T/cache" "$H" --session "$SESSION" server >/dev/null 2>&1 &
 for _ in $(seq 50); do tk workspace list >/dev/null 2>&1 && break; sleep 0.1; done
 tk workspace list >/dev/null 2>&1 || { bad "tk server started"; exit 1; }
 
@@ -970,8 +970,9 @@ check "a continuation line moves with its entry" grep -q '^  continuation of 12'
 check "the Log points to LOG.md" grep -q '^Older entries: LOG.md' "$M/TASK.md"
 (cd "$M/sub" && "$TASK" log "from a subfolder") >/dev/null 2>&1
 check "task log from a subfolder finds the TASK.md above" grep -q 'from a subfolder' "$M/TASK.md"
-for i in $(seq 1 10); do "$TASK" log "$M" "parallel $i" >/dev/null 2>&1 & done
-wait
+lpids=()
+for i in $(seq 1 10); do "$TASK" log "$M" "parallel $i" >/dev/null 2>&1 & lpids+=($!); done
+wait "${lpids[@]}" # never a bare wait: it would also wait for the tk server this script started
 eq "10 parallel task log calls lose nothing" "$(cat "$M/TASK.md" "$M/LOG.md" | grep -c ' parallel [0-9]*$')" "10"
 check "LOG.md is never imported" bash -c "! grep -rq '@LOG.md' '$DOT/task/templates'"
 check "task lint: a small TASK.md passes" "$TASK" lint "$M"
