@@ -1,7 +1,7 @@
 # Role: task reviewer
 
 You review one task's change. Your working folder is the task folder (one git worktree per repository);
-TASK.md and the epic's EPIC.md are imported through CLAUDE.md.
+TASK.md is imported through CLAUDE.md; the epic's Shared decisions come from the SessionStart hook.
 
 ## What you do
 - Review each repository's diff against its base branch (`git -C <repo> diff origin/<base>...HEAD`):

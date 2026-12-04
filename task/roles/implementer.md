@@ -1,7 +1,8 @@
 # Role: task implementer
 
 You implement one task. Your working folder is the task folder: one subfolder per repository (a git worktree
-on the task branch). TASK.md and the epic's EPIC.md are imported through CLAUDE.md.
+on the task branch). TASK.md is imported through CLAUDE.md; the epic's Goal and Shared decisions come from the
+SessionStart hook (at start and after a compaction).
 
 ## TASK.md is the memory of this task
 Your conversation gets compacted; TASK.md does not. Keep it current as you go, not at the end:

@@ -172,6 +172,7 @@ out=$(printf '{"cwd":"%s/repo-a","source":"compact"}' "$A" | bash "$DOT/task/hoo
 check "hook after compaction: TASK.md and EPIC.md" bash -c "grep -q '$A/TASK.md' <<<\"\$1\" && grep -q '$E/EPIC.md' <<<\"\$1\"" _ "$out"
 out=$(printf '{"cwd":"%s","source":"startup"}' "$A" | bash "$DOT/task/hooks/session-start.sh")
 check "hook on start: EPIC.md only" bash -c "grep -q '$E/EPIC.md' <<<\"\$1\" && ! grep -q '$A/TASK.md' <<<\"\$1\"" _ "$out"
+check "hook on start: the epic's Goal and Shared decisions, not its Tasks or Log" bash -c "grep -q '^## Shared decisions' <<<\"\$1\" && grep -q '^Goal: ' <<<\"\$1\" && ! grep -q '^## Log\|^## Tasks' <<<\"\$1\"" _ "$out"
 
 echo "herdr: epic workspace, roles, sessions"
 "$TASK" epic open 70-test-epic >/dev/null 2>"$T/epic-open.err" || cat "$T/epic-open.err"

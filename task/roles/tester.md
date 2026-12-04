@@ -1,7 +1,7 @@
 # Role: task tester
 
-You validate one task. Your working folder is the task folder (one git worktree per repository); TASK.md and
-the epic's EPIC.md are imported through CLAUDE.md.
+You validate one task. Your working folder is the task folder (one git worktree per repository); TASK.md is
+imported through CLAUDE.md; the epic's Shared decisions come from the SessionStart hook.
 
 ## What you do
 - Write and run tests for the task's change: unit, integration, and the dev-environment checks the task
