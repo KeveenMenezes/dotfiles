@@ -4,7 +4,7 @@ to LOG.md in the same folder (never imported into a session). No dependencies.
 
   memory.py log FILE TEXT [--keep N]           appends "- <now> TEXT" to the Log section, then rotates
   memory.py rotate FILE... [--keep N] [--dry-run]   moves the oldest Log entries beyond N into LOG.md
-  memory.py lint FILE... [--task-kb N] [--epic-kb N] [--quiet]   warns about files over the size limit
+  memory.py lint FILE... [--task-kb N] [--epic-kb N] [--quiet|--brief]   warns about files over the size limit
 
 An entry is a line starting with "- " plus the lines under it up to the next entry. Nothing is dropped: the
 moved entries are appended to LOG.md (whose entries stay in file order) before the memory file is rewritten,
@@ -166,7 +166,7 @@ def sections(path):
     return sorted(out, reverse=True)
 
 
-def cmd_lint(paths, task_kb, epic_kb, quiet):
+def cmd_lint(paths, task_kb, epic_kb, quiet, brief=False):
     over = 0
     for p in paths:
         size = os.path.getsize(p)
@@ -177,6 +177,9 @@ def cmd_lint(paths, task_kb, epic_kb, quiet):
             continue
         over += 1
         top = ", ".join("%s %.1f KB" % (h, b / 1024) for b, h in sections(p)[:3])
+        if brief:
+            print("%s is %.1f KB (limit %d KB; biggest: %s)" % (os.path.basename(p), size / 1024, limit // 1024, top))
+            continue
         print("over %5.1f KB (limit %d KB)  %s — biggest: %s" % (size / 1024, limit // 1024, p, top))
     return 1 if over else 0
 
@@ -218,7 +221,8 @@ def main(argv):
     if cmd == "lint":
         task_kb = int(opt("--task-kb", os.environ.get("TASK_MD_MAX_KB", "12")))
         epic_kb = int(opt("--epic-kb", os.environ.get("EPIC_MD_MAX_KB", "10")))
-        return cmd_lint(rest, task_kb, epic_kb, flag("--quiet"))
+        quiet, brief = flag("--quiet"), flag("--brief")
+        return cmd_lint(rest, task_kb, epic_kb, quiet or brief, brief)
     print("memory.py: unknown command %s" % cmd, file=sys.stderr)
     return 2
 

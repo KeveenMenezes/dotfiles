@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Stop hook for task folders (bin/task writes it into <task>/.claude/settings.json): once per stage and round, before
 # the agent stops, it reminds it to bring TASK.md's Next step and the change map up to date and to call `task ready`
-# when the stage's work is done. Never loops: it does nothing while a Stop hook is already active, outside task
+# when the stage's work is done (and, past task lint's limit, to move long sections out of TASK.md). Never loops: it does nothing while a Stop hook is already active, outside task
 # folders, without a cycle state, on an exit (done / discarded / paused), or when this stage was already reminded.
 set -euo pipefail
 input=$(cat || true)
@@ -23,4 +23,7 @@ if [[ -z $stage ]]; then
 else
     reason="Task cycle (stage $stage, round $round): before you stop, bring TASK.md's Next step up to date (in English; talk to the user in their own language), set the statuses of the change map nodes you worked on (task map . set <node> doing|done|failed), and if the $stage work is done call task ready . <next> --note \"<what is done>\". If nothing changed, just stop."
 fi
+# memory over the size limit (task lint): one line, same once-per-stage marker; never moves anything itself
+lint=$(python3 -I "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../memory.py" lint --brief "$dir/TASK.md" 2>/dev/null | head -1 || true)
+[[ -n $lint ]] && reason+=" Also: $lint. Move long sections (PR reviews, inventories) to analises/*.md with a link; keep Next step short."
 jq -n --arg r "$reason" '{decision: "block", reason: $r}'

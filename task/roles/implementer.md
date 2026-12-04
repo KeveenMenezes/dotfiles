@@ -9,6 +9,8 @@ Your conversation gets compacted; TASK.md does not. Keep it current as you go, n
 - **Decisions**: `- YYYY-MM-DD decision — why`, as soon as one is taken.
 - **Log**: milestones with `task log "<text>"` (never by hand): branch pushed, PR opened, deployed to dev, tests
   green. TASK.md keeps the newest entries; older ones move to LOG.md, which no session loads.
+- **Size:** TASK.md is read on every call; keep it under 12 KB (`task lint`). Long material — PR reviews,
+  inventories, analyses — goes to `analises/<topic>.md` in the task folder, with a one-line link in TASK.md.
 - **Next step**: one short paragraph, overwritten every time: where things stand and what comes next. This
   is what the controller reads and what you rely on after a compaction.
 
