@@ -419,15 +419,23 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   imports in every new folder, so the SessionStart hook adds EPIC.md instead (on start, resume and clear), and
   after a compaction it adds the current TASK.md too.
 - **Task cycle:** build → check → ship; exits done / discarded / paused. The user is called at two gates: the
-  **plan** (the implementer writes `## Plan` and `## Acceptance` in TASK.md and asks with `task ready . build`; `y` in
+  **plan** (the implementer writes `## Plan` in TASK.md, adds the acceptance criteria with `task accept . add` and
+  asks with `task ready . build`; `y` in
   the hub or the cycle panel, or `task approve <id>`) and **ship**. After the approval the implementer codes, tests
   and documents, then `task ready . check` starts the **check** by itself: a fresh reviewer (effort high, the
   review skills) records findings with `task review-finding` (`.task/review.json`); an open blocking finding sends the
   task back to build (round + 1, the plan stays approved); otherwise `task preflight` (VPN, DB tunnel, GitHub; else
-  "blocked: env") and the tester runs the Acceptance scenarios; a failure goes back to build by itself, all clear
-  proposes ship. In ship, a colleague's PR round goes back to build and the plan is approved again. The state is
+  "blocked: env") and the tester runs the acceptance criteria, recording each with `task accept . pass|fail`; a
+  failure goes back to build by itself, all clear proposes ship. In ship, a colleague's PR round goes back to build and the plan is approved again. The state is
   `.task/state.json`, written only by `task` under a lock; the stage is never derived from Azure/GitHub; older
   6-stage values still read (`task migrate-stage --to-3` rewrites them).
+- **Acceptance criteria:** `.task/acceptance.json`, Anthropic's feature_list format (`[{id, description, steps,
+  passes}]`, plus the tester's note): JSON because an agent is less likely to rewrite it by accident than a Markdown
+  section. The implementer adds them at plan time (`task accept . add "<criterion>" --step "…"`), only the tester
+  flips them (`task accept . pass|fail <id> --note "<evidence>"`), only `task` writes the file (under a lock).
+  `task status`, the hub and the cycle panel show "N/M passing"; the ship gate warns when not all pass (never
+  refuses). TASK.md's `## Acceptance` is the line `task accept . list`; older tasks keep their Markdown list until
+  their next plan.
 - **Roles per stage:** build and ship belong to the implementer (one session, resumed); check to a fresh reviewer
   and then the tester (its own session), each briefed when its part starts and in its own tab. The previous role's
   pane is closed (its session kept) unless it is working or blocked. A Stop hook in each task folder reminds the agent

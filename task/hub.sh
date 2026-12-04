@@ -47,6 +47,7 @@ hub_lines() { # [--pr]: the rows (kind TAB key TAB display)
         def role($k; $v): (if $v == "blocked" then $RB elif $v == "working" then $G else $D end) + $k[0:4] + ":" + $v + $R;
         def row: ["task", .id, "   " + (if .open then $C + "●" elif .parked != "" then $D + "◌" else $D + "○" end) + $R + " " + .id +
             "  " + stage_tag +
+            (if .accept then " " + (if (.accept | split("/") | .[0] == .[1]) then $G else $D end) + .accept + " passing" + $R else "" end) +
             (if needs != "" then "  " + $Y + "⚑ " + needs + $R else "" end) +
             ([.roles | to_entries[] | " " + role(.key; .value)] | join("")) +
             (if badge != "" then "  " + $D + "[" + badge + "]" + $R else "" end) +

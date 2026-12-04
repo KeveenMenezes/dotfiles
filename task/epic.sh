@@ -803,7 +803,7 @@ cmd_status() { # [epic] [--pr] [--json] [--all]  (--all: done and parked tasks t
                 --arg idle "$(task_idle_s "$id")" --arg prs "$prs" --arg wts "$wts" --argjson ag "$agents" --argjson ws "$ws_json" --argjson tb "$tabs_json" \
                 --arg si "$(fm_get "$md" session_implementer)" --arg st "$(fm_get "$md" session_tester)" --arg sr "$(fm_get "$md" session_reviewer)" \
                 --arg source "$([[ $(fm_get "$md" ticket) == *'#'* ]] && echo github || echo azure)" \
-                --arg labels "$(fm_get "$md" upstream_labels)" --argjson cyc "$(state_read "$id" 2>/dev/null || echo '{}')" "
+                --arg labels "$(fm_get "$md" upstream_labels)" --arg acc "$(accept_count "$id")" --argjson cyc "$(state_read "$id" 2>/dev/null || echo '{}')" "
                 $STATUS_COLUMN_JQ $LABEL_JQ $TASK_WS_JQ"'
                 ($ag.result.agents // []) as $a |
                 def st($s): if $s == "" then null else ($a | map(select(.agent_session.value == $s)) | first | .agent_status // null) end;
@@ -812,7 +812,9 @@ cmd_status() { # [epic] [--pr] [--json] [--all]  (--all: done and parked tasks t
                  open: ((($ws.result.workspaces // []) | any(task_ws($label; $wslabel))) or (($tb.result.tabs // []) | any(.label == $label))),
                  roles: ({implementer: st($si), tester: st($st), reviewer: st($sr)} | with_entries(select(.value))),
                  source: $source, labels: $labels, stage: ($cyc.stage // null), rounds: ($cyc.rounds // 0),
-                 needs: ([(if ($cyc.ready.kind // "") == "plan" then "approve plan" elif ($cyc.ready.next // "") == "ship" then "ship?"
+                 accept: (if $acc == "" then null else $acc end),
+                 needs: ([(if ($cyc.ready.kind // "") == "plan" then "approve plan" elif ($cyc.ready.next // "") == "ship" then
+                              "ship?" + (if $acc != "" and ($acc | split("/") | .[0] != .[1]) then " (acceptance \($acc))" else "" end)
                            elif $cyc.ready != null then "confirm \($cyc.ready.next)" else empty end),
                           (if (($cyc.env_blocked // []) | length) > 0 then "blocked env" else empty end)] | join(", ")),
                  prs: ($prs | split("\n") | map(select(. != "")))} | prflags |
@@ -859,6 +861,7 @@ cmd_status() { # [epic] [--pr] [--json] [--all]  (--all: done and parked tasks t
         sort_by(.space, .epic, .id) | group_by(.epic)[] |
         ("\n" + $C + "▸ " + .[0].epic + $R + $D + "  (" + ([.[] | select(.open)] | length | tostring) + " open)" + $R),
         (.[] | "  " + (if .open then $C + "●" else $D + "○" end) + $R + " " + .id + "  " + $D + "cycle " + (.stage // "not set") + (if (.rounds // 0) > 0 then " r\(.rounds)" else "" end) +
+            (if .accept then " · acceptance " + .accept + " passing" else "" end) +
             (if (.state // "") != "" then " · " + .state else "" end) +
             (if .parked != "" then " parked " + .parked elif .status == "done" then " done" else "" end) + $R +
             ([.roles | to_entries[] | " " + (if .value == "working" then $RW elif .value == "blocked" then $RB elif .value == "done" then $RD else $D end) + .key[0:4] + ":" + .value + $R] | join("")),

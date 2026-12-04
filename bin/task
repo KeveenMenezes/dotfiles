@@ -37,6 +37,9 @@
 #                                            → back to build by itself (a new round)
 #   task approve <id|.>                      gate 1: the user approves the plan
 #   task review-finding <id|.> add <blocking|minor> <file[:line]> "summary" | set <fid> fixed|accepted|open | list
+#   task accept <id|.> add "<description>" [--step "…"]… | pass|fail <aid> [--note "…"] | rm <aid> | list [--json]
+#                                            acceptance criteria (.task/acceptance.json, Anthropic's feature_list
+#                                            format); the implementer adds them, only the tester flips pass/fail
 #   task preflight <id|.>                    VPN, DB tunnel, GitHub before the tester (blocked: env until fixed)
 #   task migrate-stage [epic] [--apply]      an empty state (stage not set) for active tasks without one; the stage
 #                                            is never derived from Azure/GitHub (dry run by default)
@@ -820,6 +823,7 @@ hooks) shift; cmd_hooks "$@" ;;
 pr) shift; cmd_pr "$@" ;;
 approve) shift; cmd_approve "$@" ;;
 review-finding) shift; cmd_review_finding "$@" ;;
+accept) shift; cmd_accept "$@" ;;
 preflight) shift; cmd_preflight "$@" ;;
 pr-body) shift; cmd_pr_body "$@" ;;
 move) shift; cmd_move "$@" ;;

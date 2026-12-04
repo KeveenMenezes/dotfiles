@@ -18,10 +18,13 @@ Your conversation gets compacted; TASK.md does not. Keep it current as you go, n
 ## The task cycle (when `task stage .` shows a stage)
 build → check → ship. You own build and ship; check belongs to a fresh reviewer and then the tester, who start by
 themselves. The user is called at two gates only: your plan, and ship. Only `task` writes `.task/`.
-- **build, gate 1:** write the plan in TASK.md — a `## Plan` section and an `## Acceptance` section (acceptance
-  criteria and test scenarios, from the QA card when there is one), in the user's language — then `task ready . build --note
-  "plan: <one line>"` and wait for the approval. After it, write the code, the automated tests and the docs without
-  asking again, then `task ready . check`: the check starts by itself.
+- **build, gate 1:** write the plan in TASK.md — a `## Plan` section, in the user's language — and the acceptance
+  criteria with `task accept . add "<criterion>" --step "<how to verify>"…` (from the QA card when there is one;
+  `task accept . rm <id>` drops one). They live in `.task/acceptance.json`; the `## Acceptance` section of TASK.md is
+  just the line `task accept . list` (an older task with a Markdown list there: convert it on your next plan). Never
+  flip `passes`: only the tester does. Then `task ready . build --note "plan: <one line>"` and wait for the
+  approval. After it, write the code, the automated tests and the docs without asking again, then `task ready .
+  check`: the check starts by itself.
 - **Back from check** (a blocking finding or a failed test, round + 1): fix what the briefing lists (`task
   review-finding . list`), then `task ready . check` again.
 - **ship:** the pull request (`task pr-body .` gives the description; posting needs the user's approval); a change a

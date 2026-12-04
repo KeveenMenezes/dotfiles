@@ -552,9 +552,26 @@ eq "no blocking finding: the tester's turn, after the preflight (blocked: env)" 
 check "the panel shows blocked: env" grep -q 'blocked: env VPN off' <<<"$(BOARD_COLS=120 "$TASK" cycle cyc 2>/dev/null | pl)"
 TASK_PREFLIGHT=off "$TASK" preflight cyc >/dev/null 2>&1
 eq "task preflight clears it (the tester starts)" "$("$TASK" stage cyc --json 2>/dev/null | jq -r '.env_blocked | length')" "0"
+# acceptance criteria (.task/acceptance.json): the implementer adds them, the tester flips them
+"$TASK" accept cyc add "login works" --step "open /login" --step "sign in" >/dev/null 2>&1
+(cd "$C/repo-a" && "$TASK" accept . add "logout works" >/dev/null 2>&1)
+eq "accept add: ids a1 a2, passes false, steps kept (also from inside the task)" "$(jq -c '[.[] | [.id, .passes, (.steps | length)]]' "$C/.task/acceptance.json")" '[["a1",false,2],["a2",false,0]]'
+"$TASK" accept cyc pass a1 --note "ok on dev" >/dev/null 2>&1
+eq "accept pass: passes true, with the note" "$(jq -r '.[0] | "\(.passes) \(.note)"' "$C/.task/acceptance.json")" "true ok on dev"
+"$TASK" accept cyc fail a2 --note "500 on logout" >/dev/null 2>&1
+check "accept list: each criterion and N/M passing" bash -c "grep -q '^a2  ✗ fail  logout works' <<<\"\$1\" && grep -q '^1/2 passing' <<<\"\$1\"" _ "$("$TASK" accept cyc list 2>/dev/null)"
+check "an unknown criterion is refused" bash -c "! '$TASK' accept cyc pass a9 2>/dev/null"
+eq "status --json: accept N/M" "$("$TASK" status 70-test-epic --json 2>/dev/null | jq -r '.[] | select(.id == "cyc") | .accept')" "1/2"
+check "status text: acceptance 1/2 passing" grep -q 'cyc .*acceptance 1/2 passing' <<<"$("$TASK" status 70-test-epic 2>/dev/null | pl)"
+check "the cycle panel: acceptance 1/2 passing" grep -q 'acceptance: 1/2 passing' <<<"$(BOARD_COLS=120 "$TASK" cycle cyc 2>/dev/null | pl)"
+check "the hub row: 1/2 passing" grep -q 'cyc .*1/2 passing' <<<"$("$TASK" hub --lines 2>/dev/null | pl)"
 r=$("$TASK" ready cyc ship --note "all pass" --json 2>/dev/null)
 eq "gate 2: ship waits for the user" "$(jq -r '"\(.stage) \(.ready.next)"' <<<"$r")" "check ship"
 check "the panel asks: ship?" grep -q 'ship? check all clear: all pass' <<<"$(BOARD_COLS=120 "$TASK" cycle cyc 2>/dev/null | pl)"
+check "the ship gate warns: not every criterion passes" grep -q 'acceptance only 1/2 passing' <<<"$(BOARD_COLS=120 "$TASK" cycle cyc 2>/dev/null | pl)"
+eq "the hub's needs-you tag says so too" "$("$TASK" status 70-test-epic --json 2>/dev/null | jq -r '.[] | select(.id == "cyc") | .needs')" "ship? (acceptance 1/2)"
+"$TASK" accept cyc pass a2 --note "fixed" >/dev/null 2>&1
+check "all pass: no warning" bash -c "! grep -q 'acceptance only' <<<\"\$1\"" _ "$(BOARD_COLS=120 "$TASK" cycle cyc 2>/dev/null | pl)"
 "$TASK" cycle cyc --key y >/dev/null 2>&1
 eq "y ships" "$("$TASK" stage cyc --json 2>/dev/null | jq -r .stage)" "ship"
 r=$("$TASK" ready cyc build --note "PR round: rename" --json 2>/dev/null)
@@ -573,7 +590,9 @@ eq "ready: one Log line per proposal" "$(grep -c 'ready: same proposal' "$C/TASK
 pids=() # (a bare wait would also wait for the tk server this script started)
 for i in $(seq 12); do "$TASK" map cyc add-node p$i service "par $i" >/dev/null 2>&1 & pids+=($!); done
 for i in $(seq 12); do "$TASK" ready cyc ship --note "n$i" >/dev/null 2>&1 & pids+=($!); done
+for i in $(seq 12); do "$TASK" accept cyc add "par $i" >/dev/null 2>&1 & pids+=($!); done
 wait "${pids[@]}"
+eq "12 parallel accept add: 14 criteria, 14 distinct ids" "$(jq -r '[length, (map(.id) | unique | length)] | join(" ")' "$C/.task/acceptance.json")" "14 14"
 eq "12 parallel add-node: 12 nodes" "$(jq '.nodes | length' "$C/.task/map.json")" "12"
 check "parallel ready: state.json still valid" jq -e '.ready.next == "ship"' "$C/.task/state.json"
 rm -f "$C/.task/map.json"

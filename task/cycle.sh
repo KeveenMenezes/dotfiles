@@ -141,6 +141,10 @@ cmd_stage() { # <id|.> [stage] [--yes] [--json]: show or set the stage (the user
             .stage_log = ((.stage_log // []) + [{stage: $s, from: .stage, at: $now, ts: (now | floor), by: $by}]) |
             .stage = $s | .ready = null'
         [[ $prev != "$s" ]] && task_log "$id" "stage: ${prev:-none} → $s"
+        if [[ $s == ship && $prev != ship ]] && ! accept_all_pass "$id"; then # the ship gate warns, never refuses
+            warn "$(task_label "$id"): acceptance $(accept_count "$id") passing (task accept $id list)"
+            task_log "$id" "ship with acceptance $(accept_count "$id") passing"
+        fi
         cycle_relabel "$id"
         [[ $prev != "$s" ]] && cycle_roles "$id" "$prev" "$s"
         cycle_exit "$id" "$s" "$yes"
@@ -160,11 +164,11 @@ cycle_briefing() { # id stage|plan-approved|test -> the message a role gets when
         if [[ $(state_read "$id" | jq -r '.plan_approved // false') == true ]]; then
             what="this round comes back from the check; the plan stays approved. Fix what came back${f:+ — these findings first: $f} (a failed test: its reproduction is in TASK.md's Log or LOG.md), then task ready . check: the check starts by itself."
         else
-            what="write the plan in TASK.md: a \"## Plan\" section and an \"## Acceptance\" section (acceptance criteria and test scenarios, from the QA card when there is one), in the user's language (usually Brazilian Portuguese). Then run task ready . build --note \"plan: <one line>\" and wait: the user approves the plan (gate 1). After the approval you code, test and document without asking again."
+            what="write the plan in TASK.md (a \"## Plan\" section, in the user's language, usually Brazilian Portuguese) and the acceptance criteria with task accept . add \"<criterion>\" --step \"<how to verify>\"… (from the QA card when there is one; the \"## Acceptance\" section of TASK.md is just the line: task accept . list — an older Markdown list there is converted now). Then run task ready . build --note \"plan: <one line>\" and wait: the user approves the plan (gate 1). After the approval you code, test and document without asking again."
         fi ;;
     plan-approved) what="the user approved the plan. Now write the code, the automated tests and the docs, without asking again. When it is done: task ready . check (the check starts by itself: a fresh reviewer, then the tester)." ;;
     check) what="fresh review, read-only. Use the skill agent-skills:code-review-and-quality, and agent-skills:security-and-hardening when the change touches money, auth or personal data. Scope: every repository and branch of the task (production ports too, checked against develop). In a new round first verify every open finding (task review-finding . list), then review the diff since its recorded sha. Record each finding: task review-finding . add <blocking|minor> <file[:line]> \"<summary>\"; mark fixed ones: task review-finding . set <id> fixed. When done: task ready . check --note \"review done\" (an open blocking finding sends the task back to build by itself; otherwise the tester starts)." ;;
-    test) what="run the Acceptance scenarios of TASK.md for real. Skills: agent-skills:test-driven-development (a bug = a failing test first), agent-skills:browser-testing-with-devtools (front ends), postman:api-testing (HTTP); in Wiipo also the swap agent, wsql (read-only DB) and the lookup agent. Write no feature code. All pass: task ready . ship --note \"<evidence>\" (the user decides to ship). A failure: task ready . build --note \"repro: <steps>\" (back to build by itself)." ;;
+    test) what="run every acceptance criterion (task accept . list; an older task without criteria: the ## Acceptance section of TASK.md) for real and record each one: task accept . pass|fail <id> --note \"<evidence>\" (only you flip them). Skills: agent-skills:test-driven-development (a bug = a failing test first), agent-skills:browser-testing-with-devtools (front ends), postman:api-testing (HTTP); in Wiipo also the swap agent, wsql (read-only DB) and the lookup agent. Write no feature code. All pass: task ready . ship --note \"<evidence>\" (the user decides to ship). A failure: task ready . build --note \"repro: <steps>\" (back to build by itself)." ;;
     ship) what="prepare the pull request: task pr-body . gives the description (posting needs the user's approval). Colleague comments come to you as input; a change they ask for: task ready . build --note \"PR round: <summary>\" (back to build by itself)." ;;
     esac
     printf 'Task %s, %s%s. Your part: %s Keep TASK.md Next step current, in English; talk to the user in their own language (usually Brazilian Portuguese).' "$id" "$s" "$( ((r > 0)) && echo " (round $r)" || true)" "$what"
@@ -286,7 +290,9 @@ cmd_ready() { # <id|.> <next> [--note text] [--json]: the agent says its part is
         cycle_ready_out "$id" "$json" "back to build (round $(state_read "$id" | jq -r '.rounds // 0'))"; return ;;
     esac
     cycle_set_ready "$id" "$next" "$note" ""
-    cycle_ready_out "$id" "$json" "ready for $next — the user confirms with: task stage $id $next"
+    local acc=""
+    [[ $next == ship ]] && ! accept_all_pass "$id" && acc=" (warning: acceptance $(accept_count "$id") passing)"
+    cycle_ready_out "$id" "$json" "ready for $next$acc — the user confirms with: task stage $id $next"
 }
 
 cycle_set_ready() { # id next note kind: records the proposal (one Log line per proposal)
@@ -364,6 +370,76 @@ cmd_review_finding() { # <id|.> add <blocking|minor> <file[:line]> "summary" | s
     list)
         if [[ ${1:-} == --json ]]; then cat "$f"; else jq -r '.[] | "\(.id)  \(.severity)  \(.status)  \(.file)\(if .line then ":\(.line)" else "" end)  \(.summary)"' "$f"; fi ;;
     *) die "task review-finding: unknown command '$sub'" ;;
+    esac
+}
+
+# ── acceptance criteria (.task/acceptance.json) ──────────────────────────────
+# Anthropic's feature_list format: [{id, description, steps: [..], passes}] (+ note, at once tested). JSON because a
+# model is less likely to rewrite it by accident than a Markdown section. The implementer adds them at plan time; only
+# the tester flips passes (its role says so); only `task` writes the file, under the same lock as state.json.
+accept_file() { printf '%s/.task/acceptance.json' "$(task_dir "$1")"; }
+
+accept_count() { # id -> "N/M" passing (empty when the task has no criteria)
+    local f
+    f=$(accept_file "$1")
+    [[ -s $f ]] || return 0
+    jq -r 'if length == 0 then empty else "\(map(select(.passes == true)) | length)/\(length)" end' "$f" 2>/dev/null || true
+}
+
+accept_all_pass() { # id -> 0 when every criterion passes (or there are none)
+    local c
+    c=$(accept_count "$1")
+    [[ -z $c || ${c%/*} == "${c#*/}" ]]
+}
+
+accept_write() { # file jq-args… filter: read-modify-write; call it under with_lock
+    local f=$1 tmp
+    shift
+    tmp=$(mktemp "${f%/*}/.acceptance.XXXXXX")
+    jq --arg now "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$@" "$f" >"$tmp" && mv -f "$tmp" "$f" || { rm -f "$tmp"; return 1; }
+}
+
+cmd_accept() { # <id|.> add "<description>" [--step "…"]… | pass|fail <aid> [--note "…"] | rm <aid> | list [--json]
+    local id=${1:-} sub=${2:-} f
+    [[ -n $sub ]] || die 'usage: task accept <id|.> add "<description>" [--step "…"]… | pass|fail <aid> [--note "…"] | rm <aid> | list [--json]'
+    shift 2
+    cycle_id "$id"
+    id=$CYCLE_ID
+    f=$(accept_file "$id")
+    mkdir -p "${f%/*}"
+    [[ -s $f ]] || echo '[]' >"$f"
+    case $sub in
+    add)
+        local desc="" steps=()
+        while (($#)); do
+            case $1 in
+            --step) [[ -n ${2:-} ]] || die "--step needs a text"; steps+=("$2"); shift 2 ;;
+            *) [[ -z $desc ]] || die "one description per criterion (quote it); steps go in --step"; desc=$1; shift ;;
+            esac
+        done
+        [[ -n $desc ]] || die 'usage: task accept <id|.> add "<description>" [--step "…"]…'
+        with_lock "$f" accept_write "$f" --arg d "$desc" --argjson s "$(jq -n '$ARGS.positional' --args "${steps[@]}")" \
+            '. + [{id: ("a\((map(.id | ltrimstr("a") | tonumber? // 0) | max // 0) + 1)"), description: $d, steps: $s, passes: false}]'
+        jq -r '.[-1].id' "$f" ;;
+    pass | fail)
+        local aid=${1:-} note=""
+        [[ -n $aid ]] || die "usage: task accept <id|.> $sub <aid> [--note \"…\"]"
+        [[ ${2:-} == --note ]] && note=${3:-}
+        jq -e --arg i "$aid" 'any(.[]; .id == $i)' "$f" >/dev/null || die "no criterion $aid (task accept $id list)"
+        with_lock "$f" accept_write "$f" --arg i "$aid" --argjson p "$([[ $sub == pass ]] && echo true || echo false)" --arg n "$note" \
+            'map(if .id == $i then .passes = $p | .at = $now | (if $n != "" then .note = $n else del(.note) end) else . end)'
+        info "$(task_label "$id"): $aid $([[ $sub == pass ]] && echo passes || echo fails) · $(accept_count "$id") passing" ;;
+    rm)
+        local aid=${1:-}
+        jq -e --arg i "$aid" 'any(.[]; .id == $i)' "$f" >/dev/null || die "no criterion $aid (task accept $id list)"
+        with_lock "$f" accept_write "$f" --arg i "$aid" 'map(select(.id != $i))' ;;
+    list)
+        if [[ ${1:-} == --json ]]; then cat "$f"; return; fi
+        if [[ $(jq length "$f") == 0 ]]; then info "$(task_label "$id"): no acceptance criteria yet (task accept $id add \"…\")"; return 0; fi
+        jq -r '.[] | "\(.id)  \(if .passes then "✓ pass" elif .at then "✗ fail" else "· todo" end)  \(.description)",
+            (.steps[] | "      - \(.)"), (if .note then "      note: \(.note)" else empty end)' "$f"
+        printf '%s passing\n' "$(accept_count "$id")" ;;
+    *) die "task accept: unknown command '$sub'" ;;
     esac
 }
 
@@ -549,7 +625,8 @@ space_tag() { # space -> the account cue: the work account in amber, personal in
 cycle_sig() { # id -> changes when the panel can change (its files; no clock: the panel shows "since HH:MM")
     local d
     d=$(task_dir "$1")
-    printf '%s %s %s %s %s %s' "$(mtime "$d/.task/state.json" 2>/dev/null)" "$(mtime "$d/TASK.md" 2>/dev/null)" \
+    printf '%s %s %s %s %s %s %s' "$(mtime "$d/.task/state.json" 2>/dev/null)" "$(mtime "$d/TASK.md" 2>/dev/null)" \
+        "$(mtime "$d/.task/acceptance.json" 2>/dev/null)" \
         "$(mtime "$d/.task/map.json" 2>/dev/null)" "$(mtime "$d/.task/pr.json" 2>/dev/null)" \
         "$(mtime "$d/.task/pr-seen.json" 2>/dev/null)" "$(ls "$d/.task/drafts" 2>/dev/null | paste -sd, -)"
 }
@@ -587,11 +664,18 @@ cycle_frame() { # id cols lines -> the cycle panel: stage strip, round, time in 
     next=$(jq -r 'if .ready == null then "" elif .ready.kind == "plan" then "plan" elif .ready.next == "ship" then "ship" else "other" end' <<<"$st")
     case $next in
     plan) waits+=("${Y}approve plan:$R $(jq -r '.ready.note // ""' <<<"$st")  ${D}(y)$R") ;;
-    ship) waits+=("${Y}ship?$R check all clear$(jq -r 'if (.ready.note // "") != "" then ": " + .ready.note else "" end' <<<"$st")  ${D}(y)$R") ;;
+    ship) waits+=("${Y}ship?$R check all clear$(jq -r 'if (.ready.note // "") != "" then ": " + .ready.note else "" end' <<<"$st")  ${D}(y)$R")
+        accept_all_pass "$id" || waits+=("${Y}acceptance only $(accept_count "$id") passing$R ${D}(task accept $id list)$R") ;;
     other) waits+=("${Y}confirm:$R $(jq -r '"\(.ready.from // "?") → \(.ready.next)\(if (.ready.note // "") != "" then ": " + .ready.note else "" end)"' <<<"$st")  ${D}(y)$R") ;;
     esac
     if [[ $(jq '(.env_blocked // []) | length' <<<"$st") -gt 0 ]]; then
         waits+=("${Y}blocked: env$R $(jq -r '.env_blocked | join("; ")' <<<"$st")  ${D}(task preflight $id when fixed)$R")
+    fi
+    local acc
+    acc=$(accept_count "$id")
+    if [[ -n $acc ]]; then
+        if accept_all_pass "$id"; then printf '%sacceptance: %s passing%s\n' "$D" "$acc" "$R"
+        else printf '%sacceptance: %s%s passing%s\n' "$D" "$([[ $s == ship ]] && printf '%s' "$Y")" "$acc" "$R"; fi
     fi
     if [[ -s $(review_file "$id") ]]; then
         local fb fm

@@ -10,4 +10,5 @@ Both come back after a compaction.
 - Keep TASK.md current: Context, Decisions and Next step; Log entries only with `task log "<text>"` (the newest
   stay in TASK.md, older ones move to LOG.md, which no session loads).
 - The task cycle: `task stage .` shows the stage; when yours is done, `task ready . <next> --note "…"` (the user
-  confirms). The change map: `task map . order|set <node> doing|done|failed`. Never edit `.task/` by hand.
+  confirms). Acceptance criteria: `task accept . list` (only the tester flips them). The change map: `task map .
+  order|set <node> doing|done|failed`. Never edit `.task/` by hand.
