@@ -729,7 +729,7 @@ check "task hooks --apply writes the Stop hook back" jq -e '.hooks.Stop' "$G/.cl
 echo "old text" >"$G/CLAUDE.md"
 check "task hooks: dry run lists an old CLAUDE.md" grep -q 'claude .*gat/CLAUDE.md' <<<"$("$TASK" hooks 2>&1)"
 "$TASK" hooks --apply >/dev/null 2>&1
-check "task hooks --apply rewrites it with the language rule" grep -q 'talk to the user in the language they write in' "$G/CLAUDE.md"
+check "task hooks --apply rewrites it from the template (the language rule lives in the global CLAUDE.md only)" bash -c "grep -qx '@TASK.md' '$G/CLAUDE.md' && ! grep -qi 'language' '$G/CLAUDE.md'"
 check "the Stop hook says: Next step in English, the user in their language" grep -q 'talk to the user in their own language' <<<"$(sh "$G/repo-a")"
 # roles per stage (real agents, Haiku): check → a fresh reviewer in its own tab, then the tester (reviewer parked);
 # a failed test → back to build (both parked), the implementer briefed

@@ -41,9 +41,3 @@ themselves. The user is called at two gates only: your plan, and ship. Only `tas
 
 ## Answering the controller
 Short: what changed, how it was verified, what is blocked and why. The details stay in TASK.md and in git.
-
-## Language
-- **Language:** talk to the user in the language they write in (usually Brazilian Portuguese): answers, questions,
-  plans, reports, and TASK.md Plan, Acceptance, Context and Decisions. English only for what herdr shows (panels, hub,
-  labels, TASK.md Next step, map labels and summaries, `task ready --note`), commands, code and comments, commit
-  messages and branch names.
