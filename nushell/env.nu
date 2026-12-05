@@ -25,11 +25,8 @@ $env.PATH = ($env.PATH | split row (char esep) | prepend [
     "/bin"
     "/usr/sbin"
     "/sbin"
-    "/usr/local/go/bin"
     "/usr/local/share/dotnet"
     ($env.HOME + "/.dotnet/tools")
-    ($env.HOME + "/.nvm/versions/node/v23.11.1/bin")
-    ($env.HOME + "/.aspire/bin")
     ($env.HOME + "/.local/bin")
     "/opt/homebrew/opt/mysql-client/bin"
     "/opt/homebrew/opt/ruby/bin"
@@ -42,7 +39,6 @@ $env.PATH = ($env.PATH | split row (char esep) | prepend [
 # Env vars
 # Variáveis de projeto/infra (hosts, usuários, endpoints) ficam em autoload/local.nu,
 # que não é versionado. Veja nushell/autoload/local.nu.example.
-$env.GOOGLE_APPLICATION_CREDENTIALS = ($env.HOME + "/.config/gcloud/application_default_credentials.json")
 $env.JAVA_HOME = "/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home"
 $env.ANDROID_HOME = ($env.HOME + "/Library/Android/sdk")
 

@@ -9,6 +9,8 @@ This repository contains configuration files and scripts for customizing your de
 - **aerospace/**
 	- `default-config.toml`: Configuration for the AeroSpace window manager, including workspace and focus change triggers, layout settings, and normalization options.
 
+- **android/** — `install-sdk.sh`: Android SDK without Android Studio in `~/Library/Android/sdk` (the path `env.nu` uses): command-line tools, `platform-tools` (adb), `build-tools;35.0.0` and `platforms;android-35`. Run it by hand; it asks you to accept the SDK licenses.
+
 - **desktop/** — wallpapers (`dragon.png`, `universe.png`). Set them in System Settings → Wallpaper.
 
 - **ghostty/**
@@ -97,6 +99,8 @@ The sidebar shows, for each Claude agent: state, where it runs, what it is doing
 1. Install [Homebrew](https://brew.sh).
 2. Clone this repository to `~/dotfiles` and run `./install.sh`: it installs the `Brewfile`, sets nushell as the login shell (asks for your password) and links every config into place (existing files are backed up as `*.backup.<date>`).
 3. Optional machine-only files: `~/.gitconfig.local` and `nushell/autoload/local.nu` (see the `.example` templates).
-4. Claude Code: see [Claude Code setup](#claude-code-setup).
+4. Android SDK (optional): `./android/install-sdk.sh`.
+5. Aspire CLI (after the .NET SDK): `dotnet tool install -g Aspire.Cli`.
+6. Claude Code: see [Claude Code setup](#claude-code-setup).
 
 `./uninstall.sh` removes the links and restores the most recent backups.
