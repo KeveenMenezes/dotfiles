@@ -1,0 +1,479 @@
+# Catppuccin Mocha — resterm theme (generated from prom-wiki by `theme generate`; the comments cite the Prometheus colors)
+# Segue a extensão VSCode keveenmenezes.prometheus (prom-wiki-2026-dark.json + prom-wiki-color-theme.json):
+# a interface é monocromática (cinzas, destaque cinza #a6adc8, seleção ciano a 20%) e a cor fica
+# no conteúdo, com as mesmas cores dos tokens de código do VS Code.
+#
+# Interface
+#   bg        #1e1e2e   input    #181825   widget   #2b2c3f   hover  #3b3d51   borda  #45475a
+#   texto     #c4cce9   texto+   #dde3f8   apagado  #9399b2   dim    #8a8fa8   faint  #6c7086
+#   destaque  #a6adc8   lista    #585b70 (#a6adc8 a 33%)   seleção #3e4566 (#89b4fa a 20%)
+# Código (tokens do VS Code)
+#   keyword   #fab387   tipo     #f9b77a   função   #89dceb   string #a6e3a1   const  #cba6f7
+#   variável  #dde3f8   operador #9399b2   comentário #8a8fa8
+# Estado
+#   erro      #f38ba8   sucesso  #a6e3a1   aviso    #f9e2af
+
+[metadata]
+name = "Catppuccin Mocha"
+description = "Grafite monocromático; cor só no conteúdo, como o Prometheus do VS Code"
+author = "Keveen Menezes"
+version = "2.0.0"
+tags = ["dark", "catppuccin"]
+
+# ── Estrutura / bordas ───────────────────────────────────────────────
+[styles.app_frame]
+border_color = "#45475a"
+border_style = "rounded"
+
+[styles.browser_border]
+border_color = "#45475a"
+border_style = "rounded"
+
+[styles.editor_border]
+border_color = "#45475a"
+border_style = "rounded"
+
+[styles.response_border]
+border_color = "#45475a"
+border_style = "rounded"
+
+[styles.pane_divider]
+foreground = "#45475a"
+
+[styles.command_divider]
+foreground = "#45475a"
+
+[styles.pane_title]
+foreground = "#9399b2"
+
+# ── Header ───────────────────────────────────────────────────────────
+[styles.header]
+foreground = "#c4cce9"
+
+[styles.header_brand]
+foreground = "#1e1e2e"
+background = "#a6adc8"
+bold = true
+
+[styles.header_title]
+foreground = "#dde3f8"
+bold = true
+
+[styles.header_icon]
+foreground = "#a6adc8"
+
+[styles.header_label]
+foreground = "#8a8fa8"
+
+[styles.header_value]
+foreground = "#c4cce9"
+
+[styles.header_help]
+foreground = "#a6adc8"
+bold = true
+
+[styles.header_warn]
+foreground = "#f9e2af"
+
+[styles.header_separator]
+foreground = "#6c7086"
+
+# ── Navegador / sidebar ──────────────────────────────────────────────
+[styles.navigator_title]
+foreground = "#c4cce9"
+
+[styles.navigator_title_selected]
+foreground = "#dde3f8"
+background = "#585b70"
+bold = true
+
+[styles.navigator_subtitle]
+foreground = "#8a8fa8"
+
+[styles.navigator_subtitle_selected]
+foreground = "#a6adc8"
+background = "#585b70"
+
+[styles.navigator_badge]
+foreground = "#9399b2"
+
+[styles.navigator_tag]
+foreground = "#cba6f7"
+
+# ── Listas (histórico, pickers) ──────────────────────────────────────
+[styles.list_item_title]
+foreground = "#c4cce9"
+
+[styles.list_item_description]
+foreground = "#8a8fa8"
+
+[styles.list_item_selected_title]
+foreground = "#dde3f8"
+background = "#585b70"
+bold = true
+
+[styles.list_item_selected_description]
+foreground = "#a6adc8"
+background = "#585b70"
+
+[styles.list_item_dimmed_title]
+foreground = "#6c7086"
+
+[styles.list_item_dimmed_description]
+foreground = "#4e5064"
+
+[styles.list_item_filter_match]
+foreground = "#89b4fa"
+underline = true
+
+[styles.cli_run_picker_selected]
+foreground = "#dde3f8"
+background = "#585b70"
+
+[styles.cli_run_picker_cursor]
+foreground = "#89b4fa"
+
+[styles.cli_run_picker_cursor_selected]
+foreground = "#89b4fa"
+background = "#585b70"
+
+# ── Abas ─────────────────────────────────────────────────────────────
+[styles.tab_active]
+foreground = "#dde3f8"
+background = "#45475a"
+bold = true
+
+[styles.tabs]
+foreground = "#9399b2"
+
+[styles.tab_inactive]
+foreground = "#8a8fa8"
+
+# ── Command bar / dicas ──────────────────────────────────────────────
+[styles.command_bar]
+foreground = "#c4cce9"
+
+[styles.command_bar_hint]
+foreground = "#a6adc8"
+bold = true
+
+[[command_segments]]
+key = "#dde3f8"
+text = "#8a8fa8"
+
+[[command_segments]]
+key = "#a6adc8"
+text = "#8a8fa8"
+
+# ── Notificações ─────────────────────────────────────────────────────
+[styles.notification]
+foreground = "#dde3f8"
+background = "#2b2c3f"
+
+[styles.error]
+foreground = "#1e1e2e"
+background = "#f38ba8"
+bold = true
+
+[styles.success]
+foreground = "#1e1e2e"
+background = "#a6e3a1"
+bold = true
+
+# ── Resposta ─────────────────────────────────────────────────────────
+[styles.response_content]
+foreground = "#c4cce9"
+
+[styles.response_content_raw]
+foreground = "#bac2de"
+
+[styles.response_content_headers]
+foreground = "#9399b2"
+
+[styles.response_selection]
+background = "#3e4566"
+
+[styles.response_cursor]
+foreground = "#89b4fa"
+bold = true
+
+[styles.response_search_highlight]
+foreground = "#dde3f8"
+background = "#585b70"
+
+[styles.response_search_highlight_active]
+foreground = "#1e1e2e"
+background = "#a6adc8"
+bold = true
+
+# ── Popup de autocomplete do editor ──────────────────────────────────
+[styles.editor_hint_box]
+background = "#2b2c3f"
+border_color = "#45475a"
+
+[styles.editor_hint_item]
+foreground = "#c4cce9"
+background = "#2b2c3f"
+
+[styles.editor_hint_selected]
+foreground = "#dde3f8"
+background = "#585b70"
+bold = true
+
+[styles.editor_hint_annotation]
+foreground = "#8a8fa8"
+background = "#2b2c3f"
+
+[styles.editor_diagnostic_warning]
+foreground = "#f9e2af"
+underline = true
+
+[styles.editor_diagnostic_error]
+foreground = "#f38ba8"
+underline = true
+
+# ── Explain ──────────────────────────────────────────────────────────
+[styles.explain_label]
+foreground = "#9399b2"
+
+[styles.explain_value]
+foreground = "#dde3f8"
+
+[styles.explain_muted]
+foreground = "#8a8fa8"
+
+[styles.explain_section_title]
+foreground = "#dde3f8"
+bold = true
+
+[styles.explain_section_border]
+foreground = "#45475a"
+
+[styles.explain_badge_ready]
+foreground = "#1e1e2e"
+background = "#a6e3a1"
+
+[styles.explain_badge_skipped]
+foreground = "#1e1e2e"
+background = "#9399b2"
+
+[styles.explain_badge_error]
+foreground = "#1e1e2e"
+background = "#f38ba8"
+
+[styles.explain_stage_ok]
+foreground = "#a6e3a1"
+
+[styles.explain_stage_skipped]
+foreground = "#8a8fa8"
+
+[styles.explain_stage_error]
+foreground = "#f38ba8"
+
+[styles.explain_change_add]
+foreground = "#a6e3a1"
+
+[styles.explain_change_remove]
+foreground = "#f38ba8"
+
+[styles.explain_change_update]
+foreground = "#f9b77a"
+
+[styles.explain_warning]
+foreground = "#f9e2af"
+
+# ── Streams (SSE / WebSocket) ────────────────────────────────────────
+[styles.stream_content]
+foreground = "#c4cce9"
+
+[styles.stream_timestamp]
+foreground = "#8a8fa8"
+
+[styles.stream_direction_send]
+foreground = "#fab387"
+bold = true
+
+[styles.stream_direction_receive]
+foreground = "#89dceb"
+bold = true
+
+[styles.stream_direction_info]
+foreground = "#9399b2"
+
+[styles.stream_event_name]
+foreground = "#cba6f7"
+
+[styles.stream_data]
+foreground = "#c4cce9"
+
+[styles.stream_binary]
+foreground = "#9399b2"
+italic = true
+
+[styles.stream_summary]
+foreground = "#9399b2"
+
+[styles.stream_error]
+foreground = "#f38ba8"
+
+[styles.stream_console_title]
+foreground = "#dde3f8"
+bold = true
+
+[styles.stream_console_mode]
+foreground = "#a6adc8"
+
+[styles.stream_console_status]
+foreground = "#9399b2"
+
+[styles.stream_console_prompt]
+foreground = "#a6adc8"
+bold = true
+
+[styles.stream_console_input]
+foreground = "#c4cce9"
+background = "#181825"
+
+[styles.stream_console_input_focused]
+foreground = "#dde3f8"
+background = "#11111b"
+
+# ── Cores compartilhadas ─────────────────────────────────────────────
+[colors]
+# foco dos painéis em cinza, como no VS Code (a cor fica só no conteúdo)
+pane_border_focus_file = "#a6adc8"
+pane_border_focus_requests = "#a6adc8"
+pane_border_focus_editor = "#a6adc8"
+pane_border_focus_response = "#a6adc8"
+pane_active_foreground = "#dde3f8"
+modal_backdrop = "#0c0c14"
+modal_input_background = "#181825"
+modal_option = "#6c7086"
+git_branch = "#c4cce9"
+git_modified = "#f9b77a"
+git_added = "#a6e3a1"
+git_untracked = "#c0edbb"
+git_deleted = "#f38ba8"
+git_renamed = "#89dceb"
+git_conflict = "#fab387"
+method_get = "#a6e3a1"
+method_post = "#f9b77a"
+method_put = "#89dceb"
+method_patch = "#cba6f7"
+method_delete = "#f38ba8"
+method_head = "#9399b2"
+method_options = "#9399b2"
+method_grpc = "#89dceb"
+method_ws = "#cba6f7"
+method_default = "#c4cce9"
+
+# ── Highlight do editor (.http / .rts), com as cores dos tokens do VS Code ──
+[editor_metadata]
+comment_marker = "#8a8fa8"
+directive_default = "#fab387"
+value = "#a6e3a1"
+setting_key = "#9399b2"
+setting_value = "#a6e3a1"
+request_line = "#89dceb"
+request_separator = "#6c7086"
+rts_keyword_default = "#fab387"
+rts_keyword_decl = "#fab387"
+rts_keyword_control = "#fab387"
+rts_keyword_literal = "#cba6f7"
+rts_keyword_logical = "#f9b77a"
+rts_function = "#89dceb"
+
+[editor_metadata.directive_colors]
+graphql = "#cba6f7"
+workflow = "#f9b77a"
+assert = "#a6e3a1"
+capture = "#89dceb"
+
+# ── Status bar (rodapé segmentado) ───────────────────────────────────
+[styles.status_bar]
+foreground = "#9399b2"
+
+[styles.status_bar_info]
+foreground = "#c4cce9"
+
+[styles.status_bar_key]
+foreground = "#a6adc8"
+bold = true
+
+[styles.status_bar_value]
+foreground = "#dde3f8"
+
+[status_bar]
+# sem "base": células vazias ficam transparentes (respeita background-opacity do Ghostty)
+
+[status_bar.info]
+foreground = "#1e1e2e"
+background = "#a6adc8"
+
+[status_bar.warn]
+foreground = "#1e1e2e"
+background = "#f9e2af"
+
+[status_bar.error]
+foreground = "#1e1e2e"
+background = "#f38ba8"
+
+[status_bar.success]
+foreground = "#1e1e2e"
+background = "#a6e3a1"
+
+[status_bar.tests_pass]
+foreground = "#1e1e2e"
+background = "#a6e3a1"
+
+[status_bar.tests_fail]
+foreground = "#1e1e2e"
+background = "#f38ba8"
+
+[status_bar.tests_error]
+foreground = "#1e1e2e"
+background = "#fab387"
+
+[status_bar.file]
+foreground = "#c4cce9"
+background = "#3b3d51"
+
+[status_bar.focus]
+foreground = "#dde3f8"
+background = "#45475a"
+
+[status_bar.mode]
+foreground = "#1e1e2e"
+background = "#a6adc8"
+
+[status_bar.editor]
+foreground = "#9399b2"
+background = "#11111b"
+
+[status_bar.mock]
+foreground = "#1e1e2e"
+background = "#cba6f7"
+
+[status_bar.record]
+foreground = "#1e1e2e"
+background = "#f38ba8"
+
+[status_bar.zoom]
+foreground = "#1e1e2e"
+background = "#a6adc8"
+
+[status_bar.minimized]
+foreground = "#c4cce9"
+background = "#45475a"
+
+[status_bar.version]
+foreground = "#8a8fa8"
+background = "#181825"
+
+[status_bar.user]
+foreground = "#c4cce9"
+background = "#2b2c3f"
+
+[status_bar.host]
+foreground = "#9399b2"
+background = "#11111b"

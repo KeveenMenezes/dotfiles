@@ -70,23 +70,16 @@ if.app-name-regex-substring = 'Ghostty'
 run = 'move-node-to-workspace code'
 
 [[on-window-detected]]
+if.app-id = 'com.google.Chrome'
+run = 'move-node-to-workspace web'
+
+[[on-window-detected]]
 if.app-name-regex-substring = 'Obsidian'
 run = 'move-node-to-workspace obsidian'
 
 [[on-window-detected]]
 if.app-id = 'com.spotify.client'
 run = 'move-node-to-workspace music'
-
-[workspace-to-monitor-force-assignment]
-1 = 'main'
-2 = 'main'
-3 = 'main'
-4 = 'secondary'
-5 = 'secondary'
-6 = 'secondary'
-7 = 'main'
-8 = 'main'
-9 = 'main'
 
 [mode.main.binding]
 
@@ -97,27 +90,33 @@ alt-k = 'focus up'
 alt-l = 'focus right'
 
 # See: https://nikitabobko.github.io/AeroSpace/commands#workspace
-alt-0 = 'workspace web'
-alt-1 = 'workspace code'
-alt-2 = 'workspace infra'
-alt-3 = 'workspace term'
-alt-4 = 'workspace chat'
-alt-5 = 'workspace devops'
-alt-6 = 'workspace music'
-alt-7 = 'workspace observability'
-alt-8 = 'workspace obsidian'
-alt-9 = 'workspace scratch'
+# Workspaces, modes and the infra script use ctrl+alt+⌘ (sent by the keyboard's Fluxo layer);
+# alt+1..9 stays free for herdr (workspace/task N). alt-h/j/k/l stays here.
+ctrl-alt-cmd-0 = 'workspace web'
+ctrl-alt-cmd-1 = 'workspace code'
+ctrl-alt-cmd-2 = 'workspace infra'
+ctrl-alt-cmd-3 = 'workspace term'
+ctrl-alt-cmd-4 = 'workspace chat'
+ctrl-alt-cmd-5 = 'workspace devops'
+ctrl-alt-cmd-6 = 'workspace music'
+ctrl-alt-cmd-7 = 'workspace observability'
+ctrl-alt-cmd-8 = 'workspace obsidian'
+ctrl-alt-cmd-9 = 'workspace scratch'
 
-alt-s = 'mode service'
-alt-r = 'mode resize'
-alt-w = 'mode windows'
-alt-m = 'mode move'
+ctrl-alt-cmd-s = 'mode service'
+ctrl-alt-cmd-r = 'mode resize'
+ctrl-alt-cmd-w = 'mode windows'
+ctrl-alt-cmd-m = 'mode move'
+
+# microphone mute/unmute ("mic" key of the keyboard's Func layer)
+ctrl-alt-cmd-shift-m = 'exec-and-forget ~/dotfiles/aerospace/scripts/mic-toggle.sh'
 
 [mode.service.binding]
 esc = 'mode main'
 r = ['reload-config', 'mode main']
 t = ['exec-and-forget open -a /Applications/Ghostty.app', 'mode main']
 o = ['exec-and-forget open -a Obsidian', 'mode main']
+a = ['exec-and-forget open -a "Google Chrome"', 'mode main']
 f = ['exec-and-forget open -a Finder', 'mode main']
 
 [mode.resize.binding]

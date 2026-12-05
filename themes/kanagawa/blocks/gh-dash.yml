@@ -1,0 +1,16 @@
+theme:
+  colors:
+    text:
+      primary: "#d0caa6"
+      secondary: "#9b988a"
+      inverted: "#1f1f28"
+      faint: "#727169"
+      warning: "#e6c384"
+      success: "#98bb6c"
+      error: "#ff5d62"
+    background:
+      selected: "#454559"
+    border:
+      primary: "#9b988a"
+      secondary: "#363646"
+      faint: "#252530"

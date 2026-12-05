@@ -1,0 +1,28 @@
+# minimal herdr config.toml for the which-key tests
+[keys]
+prefix = "ctrl+b"
+
+[[keys.command]]
+key = "prefix+ctrl+g"
+type = "popup"
+command = "/opt/homebrew/bin/lazygit"
+description = "lazygit"
+width = "90%"
+height = "90%"
+
+[[keys.command]]
+key = "prefix+shift+h"
+type = "plugin_action"
+command = "keveen.workflow.attention"
+description = "agent that needs you"
+
+[[keys.command]]
+key = "prefix+x"
+type = "plugin_action"
+command = "other.plugin.action"
+description = "another plugin's action"
+
+[[keys.command]]
+key = "prefix+y"
+type = "shell"
+command = "true"

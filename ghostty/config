@@ -1,4 +1,4 @@
-font-family = JetBrainsMono Nerd Font
+font-family = JetBrainsMono Nerd Font Mono
 font-size = 12
 window-padding-x = 10
 window-padding-y = 10
@@ -7,9 +7,17 @@ background-opacity = 0.96
 theme = prom-wiki
 foreground = #b6b6b6
 
-# herdr como "shell" do Ghostty: anexa (ou cria) a sessão persistente padrão.
-# O shell dos painéis (nushell) é definido no config.toml do herdr (default_shell).
+# herdr as Ghostty's "shell": attaches to (or creates) the default persistent session.
+# The panes' shell (nushell) is set in herdr's config.toml (default_shell).
 command = /usr/bin/env EDITOR=/opt/homebrew/bin/nvim /opt/homebrew/bin/herdr
 
-# Fechar a janela só desanexa do herdr; a sessão e os agents continuam rodando.
+# Left Option works as Alt (fzf Alt+C in nushell); the right one still types symbols.
+# Accents don't depend on it with the Brazilian – Pro layout (dead keys). AeroSpace's alt-* keys
+# still take priority: it grabs the key before Ghostty does.
+macos-option-as-alt = left
+
+# Closing the window only detaches from herdr; the session and the agents keep running.
 confirm-close-surface = false
+
+# Selecting with the mouse copies to the macOS clipboard (1.4.0 changed the default to "none").
+copy-on-select = clipboard

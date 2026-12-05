@@ -1,0 +1,22 @@
+#!/bin/bash
+# wsql-write — a write on the DEV SQL Server (INSERT / UPDATE / DELETE / DDL…). A separate command name so a
+# Claude Code permission rule asks the user every time (ask: Bash(wsql-write:*)); reads go through wsql.
+#
+#   wsql-write "UPDATE …"      wsql-write -f change.sql      [--conn NAME] [--max-rows N]
+#
+# Same connection and secret handling as wsql. It prints the target (connection, server, database, user) before
+# running, runs the batch all-or-nothing (SET XACT_ABORT ON; BEGIN TRAN … COMMIT) and prints the rows affected.
+set -euo pipefail
+WSQL_NAME=wsql-write
+DOT=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)
+# shellcheck source=../sql/wsql-common.sh
+source "$DOT/sql/wsql-common.sh"
+
+wsql_args "$@"
+wsql_connection
+wsql_preflight
+printf "wsql-write: target '%s' — %s on %s:%s as %s\n" "$WSQL_TITLE" "$WSQL_DB" "$WSQL_HOST" "$WSQL_PORT" "$WSQL_USER" >&2
+tmp=$(mktemp "${TMPDIR:-/tmp}/wsql-write.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+printf 'SET XACT_ABORT ON;\nBEGIN TRAN;\n%s\n;\nGO\nIF @@TRANCOUNT > 0 COMMIT;\n' "$WSQL_SQL" >"$tmp"
+wsql_run "$tmp" | wsql_cap "$WSQL_MAX"

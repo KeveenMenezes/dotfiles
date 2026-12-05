@@ -37,13 +37,13 @@ $env.PATH = ($env.PATH | split row (char esep) | prepend [
 ] | uniq)
 
 # Env vars
-# Variáveis de projeto/infra (hosts, usuários, endpoints) ficam em autoload/local.nu,
-# que não é versionado. Veja nushell/autoload/local.nu.example.
+# Project/infra variables (hosts, users, endpoints) live in autoload/local.nu,
+# which is not versioned. See nushell/autoload/local.nu.example.
 $env.JAVA_HOME = "/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home"
 $env.ANDROID_HOME = ($env.HOME + "/Library/Android/sdk")
 
 # Disable Aspire CLI update check (was causing dotnet run/build to hang indefinitely)
 $env.ASPIRE_VERSION_CHECK_DISABLED = "true"
 
-# Ctrl+R fica com o atuin (histórico por pasta/repo); "" desliga o Ctrl+R do fzf.
+# Ctrl+R belongs to atuin (history per folder/repo); "" turns off fzf's Ctrl+R.
 $env.FZF_CTRL_R_COMMAND = ""

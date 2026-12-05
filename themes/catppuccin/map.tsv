@@ -1,0 +1,51 @@
+# Prometheus → Catppuccin Mocha (https://catppuccin.com/palette)
+# Diferente do lilás, aqui os cinzas também mudam: fundo base/mantle/crust, superfícies surface0-2,
+# overlays e textos subtext/text. Onde o Prometheus tem mais tons do que a paleta, entra um tom
+# intermediário. A tabela é bijetora e nenhum destino aparece nos arquivos originais (o `tema` desfaz).
+# Colunas: prometheus<TAB>catppuccin<TAB>papel
+#070707	#0c0c14	mais escuro que o crust
+#101010	#1e1e2e	fundo (base)
+#151515	#181825	mantle
+#1a1a1a	#11111b	crust (texto escuro sobre cor)
+#1d1d1d	#313244	surface0
+#212121	#2b2c3f	entre base e surface0
+#232323	#363749	surface0+
+#252525	#3b3d51	surface0++
+#2b2b2b	#45475a	surface1 (bordas)
+#333333	#4e5064	entre surface1 e surface2
+#3a3a3a	#585b70	surface2 (linha selecionada)
+#444444	#6c7086	overlay0
+#494949	#737891	overlay0+
+#666666	#7f849c	overlay1
+#6b6b6b	#8a8fa8	overlay1+ (texto apagado)
+#888888	#9399b2	overlay2
+#949494	#a6adc8	subtext0
+#aaaaaa	#b0b7d3	subtext0+
+#b6b6b6	#bac2de	subtext1
+#bfbfbf	#c4cce9	subtext1+
+#cccccc	#cdd6f4	text
+#e0e0e0	#dde3f8	texto claro
+#ffffff	#fafbff	branco
+#153239	#3e4566	seleção
+#1f2e1a	#2b3a2f	fundo verde (diff)
+#33281a	#3d3530	fundo amarelo (diff)
+#3a1a1a	#3e2a35	fundo vermelho (diff)
+#1a6080	#4d6fae	azul escuro (starship)
+#1a9898	#5fa8a0	aqua escuro (starship)
+#23d18b	#94e2d5	teal (string do nushell)
+#23d8ea	#89dceb	sky
+#29b8db	#89b4fa	blue (destaque)
+#57e6f5	#a3e9f5	ciano claro (ansi 14)
+#83a598	#8fb5ad	aqua acinzentado (starship)
+#98c379	#a6e3a1	green
+#a579c3	#cba6f7	mauve
+#b5e890	#c0edbb	verde claro (ansi 10)
+#b88018	#d4a870	amarelo escuro (starship)
+#c05520	#d98a5e	laranja escuro (starship)
+#c89ee0	#b4befe	lavender
+#e05555	#eba0ac	maroon
+#f44747	#f38ba8	red
+#f47272	#f2a5b5	vermelho claro (nushell)
+#ff7d4d	#fab387	peach
+#ff9e3b	#f9b77a	laranja
+#ffc066	#f9e2af	yellow

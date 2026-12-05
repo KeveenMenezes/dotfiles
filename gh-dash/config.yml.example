@@ -1,0 +1,56 @@
+# gh-dash — template for ~/.config/gh-dash/config.yml
+#
+# The real file is not versioned (it has the work org and paths; this repository is
+# public). install.sh copies this template when there is no config yet; replace YOUR_ORG
+# and the paths. Colors come in through the `# >>> tema` block (run `theme prometheus`, `theme catppuccin`, `theme kanagawa`, `theme gruvbox` or `theme zenwritten`).
+# In herdr: prefix+ctrl+p opens gh-dash in a popup.
+# Reference: https://www.gh-dash.dev/configuration/
+
+
+prSections:
+  - title: My PRs
+    filters: is:open author:@me org:YOUR_ORG
+  - title: Review requested
+    filters: is:open review-requested:@me org:YOUR_ORG
+  - title: Involved
+    filters: is:open involves:@me -author:@me org:YOUR_ORG
+  - title: Merged (7 days)
+    filters: is:merged author:@me org:YOUR_ORG merged:>={{ nowModify "-1w" }}
+
+issuesSections:
+  - title: Assigned to me
+    filters: is:open assignee:@me org:YOUR_ORG
+
+# Without this, when opened inside a repo it filters to that repo only; here we want the whole org
+smartFilteringAtLaunch: false
+
+defaults:
+  view: prs
+  prsLimit: 20
+  issuesLimit: 20
+  refetchIntervalMinutes: 5
+  preview:
+    open: true
+    width: 70
+
+# Where each repo's local clone lives (used for checkout from the dashboard)
+repoPaths:
+  YOUR_ORG/*: ~/code/YOUR_ORG/*
+
+# Keys that connect gh-dash to tasks (bin/task) and the PR panel (bin/pr-view).
+# They only pass repo and number; the rest (branch, title) is read via gh, without interpolating free text into the shell.
+keybindings:
+  prs:
+    - key: T
+      name: open task
+      command: ~/.local/bin/task review {{.RepoName}} {{.PrNumber}}
+    - key: I
+      name: review with Claude
+      command: ~/.local/bin/task review {{.RepoName}} {{.PrNumber}} --review
+    - key: V
+      name: PR panel
+      command: ~/.local/bin/pr-view {{.RepoName}} {{.PrNumber}}
+  issues:
+    - key: N
+      name: new task
+      command: ~/.local/bin/task new-from-issue {{.RepoName}} {{.IssueNumber}}

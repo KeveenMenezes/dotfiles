@@ -1,0 +1,477 @@
+# herdr which-key tree (ctrl+a). Read on every open; validate it with `whichkey.py check`
+# (also runs at herdr startup) and update the README with `whichkey.py doc --write`.
+#
+# A table with subtables = group (desc, sticky); a table with one of these keys = action:
+#   bind   = "prefix+ctrl+g"          reuses a [[keys.command]] from config.toml (popup or plugin_action):
+#                                     the command lives in one place and the panel shows the native shortcut
+#   api    = "method" + params = {}   herdr socket (fast); "" in params becomes null
+#   herdr  = [CLI args]               only for what has no socket method (e.g. worktree create)
+#   popup  = "entrypoint" + env = {}  opens a plugin popup pane (herdr-plugin.toml, [[panes]])
+#   tool   = "bash command"           large popup in the pane's cwd (optional width/height)
+#   sh     = "bash command"           runs in the background (bash -o pipefail)
+#   script = [plugin file, args…]     .py/.sh from the plugin folder (detach = true if it opens a popup)
+#   pick   = "workspace|tab|agent|worktree-open|worktree-remove"   fzf picker with preview
+#   fn     = "name" (+ arg)           internal whichkey.py action
+#   info   = [lines]                  just shows some text
+#   native = "copy_mode"              native herdr action by its name in [keys] (client.action.invoke,
+#                                     local herdr build); runs after the menu closes
+# Optional: desc, prompt (+ default, pattern regex, allow_empty) asks for text, confirm asks s/N,
+# stay = true keeps the menu open; sticky = true on a group keeps it open (arrows become h/j/k/l).
+# after = true (api/herdr) runs the action only after the menu closes — automatic for anything that
+# changes focus (workspace/tab/agent/pane.focus, create with focus).
+#
+# Placeholders {pane} {tab} {workspace} {cwd} {input} {pane_label} {tab_label} {workspace_label} {dir}
+# work in api/params, herdr, script, popup/env, prompt, default, confirm and info.
+# NEVER in tool/sh (they would become shell code): there, use the variables $WK_PANE, $WK_INPUT, $WK_CWD, $WK_DIR…
+
+# ── workspaces ────────────────────────────────────────────────────────────────
+[w]
+desc = "workspaces"
+
+[w.w]
+desc = "switch workspace"
+pick = "workspace"
+
+[w.n]
+desc = "new workspace"
+prompt = "New workspace name:"
+api = "workspace.create"
+params = { label = "{input}", cwd = "{cwd}", focus = true }
+
+[w.r]
+desc = "rename workspace"
+prompt = "New name for the workspace:"
+default = "{workspace_label}"
+api = "workspace.rename"
+params = { workspace_id = "{workspace}", label = "{input}" }
+
+[w.x]
+desc = "close workspace"
+confirm = "Close workspace '{workspace_label}' and everything running in it?"
+api = "workspace.close"
+params = { workspace_id = "{workspace}" }
+
+[w.j]
+desc = "next workspace (menu stays open)"
+fn = "workspace_step"
+arg = 1
+
+[w.k]
+desc = "previous workspace (menu stays open)"
+fn = "workspace_step"
+arg = -1
+[w.g]
+desc = "herdr navigator"
+native = "goto"
+[w.p]
+desc = "sidebar picker"
+native = "workspace_picker"
+[w.f]
+desc = "sidebar focus mode (only what needs you)"
+native = "toggle_sidebar_focus"
+
+# ── tabs ──────────────────────────────────────────────────────────────────────
+[t]
+desc = "tabs"
+
+[t.t]
+desc = "switch tab"
+pick = "tab"
+
+[t.n]
+desc = "new tab"
+prompt = "New tab name (empty = no name):"
+allow_empty = true
+api = "tab.create"
+params = { workspace_id = "{workspace}", cwd = "{cwd}", label = "{input}", focus = true }
+
+[t.r]
+desc = "rename tab"
+prompt = "New name for the tab:"
+default = "{tab_label}"
+api = "tab.rename"
+params = { tab_id = "{tab}", label = "{input}" }
+
+[t.x]
+desc = "close tab"
+confirm = "Close tab '{tab_label}' and its panes?"
+api = "tab.close"
+params = { tab_id = "{tab}" }
+
+[t.h]
+desc = "move tab left"
+fn = "tab_move"
+arg = -1
+stay = true
+
+[t.l]
+desc = "move tab right"
+fn = "tab_move"
+arg = 1
+stay = true
+
+[t.1]
+desc = "tab 1"
+fn = "tab_goto"
+arg = 1
+[t.2]
+desc = "tab 2"
+fn = "tab_goto"
+arg = 2
+[t.3]
+desc = "tab 3"
+fn = "tab_goto"
+arg = 3
+[t.4]
+desc = "tab 4"
+fn = "tab_goto"
+arg = 4
+[t.5]
+desc = "tab 5"
+fn = "tab_goto"
+arg = 5
+[t.a]
+desc = "previous tab"
+native = "previous_tab"
+[t.p]
+desc = "next tab"
+native = "next_tab"
+
+# ── tasks (bin/task: Epic → Task → role agents) ───────────────────────────────
+# One workspace per epic: a "control" tab (controller agent) and one tab per task with its role agents.
+# The "current task" is the focused pane's: by folder or tab name (task-current.sh).
+[T]
+desc = "tasks"
+
+[T.t]
+desc = "the task hub: every task and epic, its actions (? for the keys)"
+bind = "prefix+ctrl+t"
+
+[T.n]
+desc = "new task (ticket, title, repos)"
+tool = 'task new-wizard || read -rp "enter to close " _'
+width = "80%"
+height = "70%"
+
+[T.c]
+desc = "capture to the task log"
+bind = "prefix+ctrl+n"
+
+[T.a]
+desc = "add a repository to the task"
+tool = 'if id=$("$WK_DIR/task-current.sh") && r=$("$WK_DIR/task-current.sh" repos "$id" | fzf --layout=reverse --prompt "repository for $id › "); then task add-repo "$id" "$r"; fi; read -rp "enter to close " _'
+width = "80%"
+height = "70%"
+
+[T.i]
+desc = "new task from an issue"
+prompt = "Issue (owner/repo number):"
+pattern = '[\w.-]+/[\w.-]+ +\d+'
+tool = 'set -f; task new-from-issue $WK_INPUT || read -rp "enter to close " _'
+width = "80%"
+height = "70%"
+
+[T.r]
+desc = "review a PR (task's reviewer agent)"
+prompt = "PR (owner/repo number):"
+pattern = '[\w.-]+/[\w.-]+ +\d+'
+tool = 'set -f; task review $WK_INPUT --review || read -rp "enter to close " _'
+width = "80%"
+height = "60%"
+
+[p]
+desc = "panes"
+
+[p.v]
+desc = "split right"
+api = "pane.split"
+params = { target_pane_id = "{pane}", direction = "right", cwd = "{cwd}", focus = true }
+
+[p.s]
+desc = "split down"
+api = "pane.split"
+params = { target_pane_id = "{pane}", direction = "down", cwd = "{cwd}", focus = true }
+
+[p.z]
+desc = "zoom"
+api = "pane.zoom"
+params = { pane_id = "{pane}", mode = "toggle" }
+
+[p.r]
+desc = "rename pane"
+prompt = "New name for the pane:"
+default = "{pane_label}"
+api = "pane.rename"
+params = { pane_id = "{pane}", label = "{input}" }
+
+[p.x]
+desc = "close pane"
+confirm = "Close pane '{pane_label}' ({pane})?"
+api = "pane.close"
+params = { pane_id = "{pane}" }
+
+[p.b]
+desc = "bring a pane from another tab"
+popup = "bring"
+env = { BRING_TARGET = "{pane}" }
+
+[p.e]
+desc = "copy mode (v selects, y copies)"
+native = "copy_mode"
+
+[p.o]
+desc = "scrollback in the editor"
+api = "pane.edit_scrollback"
+params = { pane_id = "{pane}" }
+
+[p.h]
+desc = "move to the left edge"
+native = "move_pane_left"
+[p.j]
+desc = "move to the bottom edge"
+native = "move_pane_down"
+[p.k]
+desc = "move to the top edge"
+native = "move_pane_up"
+[p.l]
+desc = "move to the right edge"
+native = "move_pane_right"
+
+[p.c]
+desc = "clear the pane screen"
+native = "clear_pane"
+
+[p.w]
+desc = "swap with a neighbor"
+[p.w.h]
+desc = "left"
+native = "swap_pane_left"
+[p.w.j]
+desc = "down"
+native = "swap_pane_down"
+[p.w.k]
+desc = "up"
+native = "swap_pane_up"
+[p.w.l]
+desc = "right"
+native = "swap_pane_right"
+
+[p.f]
+desc = "focus (h/j/k/l, stays open)"
+sticky = true
+[p.f.h]
+desc = "left"
+api = "pane.focus_direction"
+params = { pane_id = "{pane}", direction = "left" }
+[p.f.j]
+desc = "down"
+api = "pane.focus_direction"
+params = { pane_id = "{pane}", direction = "down" }
+[p.f.k]
+desc = "up"
+api = "pane.focus_direction"
+params = { pane_id = "{pane}", direction = "up" }
+[p.f.l]
+desc = "right"
+api = "pane.focus_direction"
+params = { pane_id = "{pane}", direction = "right" }
+[p.f.n]
+desc = "next pane"
+native = "cycle_pane_next"
+[p.f.p]
+desc = "previous pane"
+native = "cycle_pane_previous"
+[p.f.u]
+desc = "last used pane"
+native = "last_pane"
+
+[p.R]
+desc = "resize (h/j/k/l, stays open)"
+sticky = true
+[p.R.h]
+desc = "divider ←"
+api = "pane.resize"
+params = { pane_id = "{pane}", direction = "left", amount = 0.05 }
+[p.R.j]
+desc = "divider ↓"
+api = "pane.resize"
+params = { pane_id = "{pane}", direction = "down", amount = 0.05 }
+[p.R.k]
+desc = "divider ↑"
+api = "pane.resize"
+params = { pane_id = "{pane}", direction = "up", amount = 0.05 }
+[p.R.l]
+desc = "divider →"
+api = "pane.resize"
+params = { pane_id = "{pane}", direction = "right", amount = 0.05 }
+[p.R.m]
+desc = "herdr resize mode"
+native = "resize_mode"
+
+# ── agents ────────────────────────────────────────────────────────────────────
+[a]
+desc = "agents"
+
+[a.a]
+desc = "what needs you"
+bind = "prefix+o"
+
+[a.l]
+desc = "list / jump to agent"
+pick = "agent"
+
+[a.n]
+desc = "new claude alongside"
+sh = 'h=${HERDR_BIN_PATH:-herdr}; p=$("$h" pane split "$WK_PANE" --direction right --cwd "$WK_CWD" --focus | jq -er .result.pane.pane_id) && "$h" pane run "$p" claude >/dev/null'
+[a.j]
+desc = "next agent"
+native = "next_agent"
+[a.k]
+desc = "previous agent"
+native = "previous_agent"
+[a.o]
+desc = "go to the last notification"
+native = "open_notification_target"
+
+# ── git ───────────────────────────────────────────────────────────────────────
+[g]
+desc = "git"
+
+[g.g]
+desc = "lazygit"
+bind = "prefix+ctrl+g"
+
+[g.p]
+desc = "current branch PR"
+bind = "prefix+ctrl+r"
+
+[g.d]
+desc = "gh dash (PRs)"
+bind = "prefix+ctrl+p"
+
+[g.w]
+desc = "worktrees"
+
+[g.w.n]
+desc = "new worktree"
+prompt = "Branch for the new worktree:"
+pattern = '[\w./-]+'
+herdr = ["worktree", "create", "--workspace", "{workspace}", "--branch", "{input}", "--focus"]
+after = true
+
+[g.w.o]
+desc = "open worktree"
+pick = "worktree-open"
+
+[g.w.x]
+desc = "remove worktree"
+pick = "worktree-remove"
+[g.w.c]
+desc = "create (herdr dialog)"
+native = "new_worktree"
+[g.w.a]
+desc = "open (herdr dialog)"
+native = "open_worktree"
+[g.w.r]
+desc = "remove (herdr dialog)"
+native = "remove_worktree"
+
+# ── open ──────────────────────────────────────────────────────────────────────
+[o]
+desc = "open"
+
+[o.y]
+desc = "yazi (files)"
+bind = "prefix+ctrl+e"
+
+[o.d]
+desc = "lazydocker"
+bind = "prefix+ctrl+d"
+
+[o.s]
+desc = "lazysql"
+bind = "prefix+ctrl+s"
+
+[o.p]
+desc = "wiipo-pulse (q hides, Q quits)"
+bind = "prefix+ctrl+w"
+
+[o.k]
+desc = "keyboard map"
+bind = "prefix+ctrl+k"
+
+[o.f]
+desc = "floating shell"
+bind = "prefix+f"
+
+# ── system ────────────────────────────────────────────────────────────────────
+[s]
+desc = "system"
+
+[s.r]
+desc = "reload config"
+api = "server.reload_config"
+
+[s.c]
+desc = "edit config.toml"
+tool = 'exec nvim ~/.config/herdr/config.toml'
+
+[s.m]
+desc = "edit this menu"
+tool = 'exec nvim "$WK_DIR/whichkey.toml"'
+
+[s.h]
+desc = "help: every herdr shortcut"
+native = "help"
+[s.s]
+desc = "herdr settings"
+native = "settings"
+[s.b]
+desc = "show/hide the sidebar"
+native = "toggle_sidebar"
+[s.q]
+desc = "detach (closes the window)"
+native = "detach"
+
+[s.t]
+desc = "terminal theme"
+
+[s.t.p]
+desc = "Prometheus"
+sh = "theme prometheus"
+
+[s.t.c]
+desc = "Catppuccin Mocha"
+sh = "theme catppuccin"
+
+[s.t.k]
+desc = "Kanagawa Wave"
+sh = "theme kanagawa"
+
+[s.t.g]
+desc = "Gruvbox Dark"
+sh = "theme gruvbox"
+
+[s.t.z]
+desc = "Zenwritten Dark (gray)"
+sh = "theme zenwritten"
+
+# ── loose ─────────────────────────────────────────────────────────────────────
+["ctrl+a"]
+desc = "send ctrl+a to the pane (start of line)"
+fn = "send_prefix"
+
+["?"]
+desc = "what only the native prefix has (ctrl+b)"
+info = [
+  "No API for these; they stay on the native prefix ctrl+b:",
+  "",
+  "  ctrl+b q  detach         ctrl+b s  settings",
+  "  ctrl+b ?  native help    ctrl+b g  goto",
+  "  ctrl+b r  resize mode    ctrl+b [  copy mode",
+  "",
+  "The old shortcuts (ctrl+b + key) still work:",
+  "that is what the keyboard's Fluxo layer sends.",
+  "",
+  "/ searches any command · ctrl+a s m edits the menu",
+]

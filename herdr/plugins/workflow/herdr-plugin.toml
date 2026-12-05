@@ -1,0 +1,98 @@
+# Local herdr plugin (linked by install.sh: herdr plugin link <this directory>)
+#   - Ctrl+click on a GitHub PR/issue link: opens the preview in a popup (gh) instead of the browser
+#   - prefix+ctrl+r: PR of the current pane's branch, in the same popup
+#   - prefix+o: focuses the agent blocked (or done and unseen) the longest
+#   - worktree.created: copies the ignored local files (.env, .envrc, *.local…) from the main
+#     worktree into the new one and runs direnv allow
+#   - ctrl+a: herdr which-key — panel with mnemonic groups (w workspaces, t tabs, p panes,
+#     a agents, g git, o open, s system); the tree lives in whichkey.toml (whichkey.py)
+#   - ctrl+a p b: finder for panes across all workspaces, with a live preview, to bring one
+#     into the current tab (enter to the right, ctrl-j below, ctrl-o just goes to it) (bring.py)
+#   - startup: keeps ~/.claude/skills/herdr/SKILL.md identical to the installed version's `herdr --skill`
+id = "keveen.workflow"
+name = "Workflow"
+version = "0.1.0"
+min_herdr_version = "0.9.0"
+description = "GitHub link preview, worktree bootstrap and herdr skill sync"
+platforms = ["macos"]
+
+[[startup]]
+command = ["bash", "sync-skill.sh"]
+
+# validates whichkey.toml (and the binds against config.toml); an error becomes a notification
+[[startup]]
+command = ["/opt/homebrew/bin/python3", "-I", "-S", "whichkey.py", "check", "--notify"]
+
+[[events]]
+on = "worktree.created"
+command = ["bash", "worktree-bootstrap.sh"]
+
+[[actions]]
+id = "github-preview"
+title = "GitHub link preview"
+command = ["bash", "github-open.sh"]
+
+[[actions]]
+id = "current-pr"
+title = "Current branch PR"
+contexts = ["workspace"]
+command = ["bash", "github-open.sh", "--current"]
+
+[[actions]]
+id = "attention"
+title = "Agent that needs you (blocked, then done)"
+command = ["bash", "attention.sh"]
+
+[[actions]]
+id = "whichkey"
+title = "Command menu (which-key)"
+command = ["bash", "whichkey-open.sh"]
+
+[[actions]]
+id = "bring"
+title = "Bring a pane here from another tab/workspace"
+command = ["/opt/homebrew/bin/python3", "-I", "-S", "bring.py", "open"]
+
+[[actions]]
+id = "sync-skill"
+title = "Update the herdr skill in Claude Code"
+command = ["bash", "sync-skill.sh"]
+
+[[panes]]
+id = "github"
+title = "GitHub"
+placement = "popup"
+width = "92%"
+height = "90%"
+command = ["bash", "github-preview.sh"]
+
+[[link_handlers]]
+id = "github-pr-issue"
+title = "GitHub PR/issue preview"
+pattern = "^https://github\\.com/[^/]+/[^/]+/(issues|pull)/[0-9]+(/.*)?([?#].*)?$"
+action = "github-preview"
+
+[[panes]]
+id = "bring"
+title = "Bring pane"
+placement = "popup"
+width = "88%"
+height = "85%"
+command = ["/opt/homebrew/bin/python3", "-I", "-S", "bring.py", "menu"]
+
+[[panes]]
+id = "whichkey"
+title = "herdr"
+placement = "popup"
+width = 62
+height = 22
+position = "bottom_right"
+command = ["/opt/homebrew/bin/python3", "-I", "-S", "whichkey.py", "menu"]
+
+[[panes]]
+id = "tool"
+title = "herdr"
+placement = "popup"
+width = "90%"
+height = "90%"
+command = ["bash", "tool.sh"]

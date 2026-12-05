@@ -1,0 +1,70 @@
+#!/bin/bash
+# lazysql with secrets from the macOS Keychain.
+#
+# The lazysql config keeps ${env:NAME} placeholders instead of passwords. This wrapper finds
+# those names in the global config (and in the project's .lazysql.toml, if any), reads each one
+# from the Keychain (service "lazysql", account = NAME) and only then opens lazysql.
+#
+#   lazysql-kc [lazysql args]        opens lazysql (e.g. lazysql-kc -read-only)
+#   lazysql-kc set NAME              stores/updates the NAME secret in the Keychain (prompts for the value)
+#   lazysql-kc list                  lists the config placeholders and whether each one is in the Keychain
+set -euo pipefail
+
+SERVICE=lazysql
+CONFIG="${XDG_CONFIG_HOME:-$HOME/Library/Application Support}/lazysql/config.toml"
+
+configs() {
+    [[ -f $CONFIG ]] && printf '%s\n' "$CONFIG"
+    # same rule as lazysql: walks up from the current directory to the repository root
+    local dir=$PWD
+    while :; do
+        [[ -f $dir/.lazysql.toml ]] && { printf '%s\n' "$dir/.lazysql.toml"; break; }
+        [[ -e $dir/.git || $dir == / ]] && break
+        dir=$(dirname "$dir")
+    done
+}
+
+placeholders() {
+    local files=()
+    while IFS= read -r f; do files+=("$f"); done < <(configs)
+    ((${#files[@]})) || return 0
+    grep -ho '\${env:[A-Za-z_][A-Za-z0-9_]*}' "${files[@]}" | sed 's/^\${env://; s/}$//' | sort -u || true
+}
+
+keychain_get() { security find-generic-password -s "$SERVICE" -a "$1" -w 2>/dev/null; }
+
+case "${1:-}" in
+set)
+    name="${2:?usage: lazysql-kc set NAME}"
+    read -rsp "value for $name: " value
+    echo
+    security add-generic-password -U -s "$SERVICE" -a "$name" -l "lazysql: $name" -w "$value"
+    echo "stored in the Keychain (service $SERVICE, account $name)"
+    exit 0
+    ;;
+list)
+    while read -r name; do
+        [[ -n $name ]] || continue
+        if keychain_get "$name" >/dev/null; then echo "ok       $name"; else echo "missing  $name"; fi
+    done < <(placeholders)
+    exit 0
+    ;;
+esac
+
+missing=()
+while read -r name; do
+    [[ -n $name ]] || continue
+    [[ -n ${!name:-} ]] && continue # already came from the environment (direnv, for example)
+    if value=$(keychain_get "$name"); then
+        export "$name=$value"
+    else
+        missing+=("$name")
+    fi
+done < <(placeholders)
+
+if ((${#missing[@]})); then
+    printf 'warning: no Keychain value for: %s (store it with: lazysql-kc set NAME)\n' "${missing[*]}" >&2
+    sleep 2
+fi
+
+exec /opt/homebrew/bin/lazysql "$@"

@@ -1,0 +1,30 @@
+# Gruvbox Dark (gruvbox) — Ghostty
+# Generated from prom-wiki through the table themes/gruvbox/map.tsv
+
+background = #282828
+foreground = #d5c4a1
+cursor-color = #84a598
+cursor-text = #282828
+selection-background = #344241
+selection-foreground = #d5c4a1
+split-divider-color = #f5a142
+
+# Normal colors (0-7)
+palette = 0=#181a1b
+palette = 1=#fb4934
+palette = 2=#b8bb26
+palette = 3=#f5a142
+palette = 4=#84a598
+palette = 5=#d3869b
+palette = 6=#8ec07c
+palette = 7=#928374
+
+# Bright colors (8-15)
+palette = 8=#665c54
+palette = 9=#fe8019
+palette = 10=#c6c93a
+palette = 11=#fabd2f
+palette = 12=#84a598
+palette = 13=#e0a3b4
+palette = 14=#9fcfc0
+palette = 15=#ebdbb2

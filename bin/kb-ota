@@ -1,0 +1,379 @@
+#!/usr/bin/env python3
+"""kb-ota — keyboard firmware (ZMK / nice!nano) over Bluetooth, no cable.
+
+Converts the CI .uf2 into the Nordic "legacy" DFU package that the Adafruit nRF52 Bootloader
+accepts over Bluetooth (the same format as `adafruit-nrfutil dfu genpkg`), using only the Python
+standard library. The upload is done with the nRF Connect app (iPhone/Android), DFU function.
+
+  kb-ota package [left|right|both] [--uf2 FILE] [--out DIR]     builds crosses_<side>-ota.zip
+  kb-ota verify PACKAGE.zip                                      checks manifest, header and CRC
+  kb-ota info FILE.uf2                                           shows addresses and size
+  kb-ota send left|right [--latest] [--zip PACKAGE] [--scan SEC] sends over the Mac's Bluetooth (CoreBluetooth)
+  kb-ota send both [--latest] [--scan SEC]                       both halves; one Func + OTA once both are known
+  kb-ota learn [--scan SEC]                                      tells which half is in OTA mode and remembers it
+  kb-ota fetch [--branch 36]                                     downloads the latest green CI build
+
+Flow: `kb-ota send right` (or left) → press Func + OTA (outer top corner of that side) → the
+bootloader comes up in Bluetooth DFU mode and the upload starts on its own. Alternative: nRF Connect app → DFU.
+
+Bootloader rules (Adafruit_nRF52_Bootloader, src/dfu_init.c): device_type 0x0052,
+SoftDevice list containing 0xFFFE ("any"), init packet extension ≥ 2 bytes and, at the end,
+CRC16 (CCITT, init 0xFFFF — Nordic's crc16_compute) equal to the received image's.
+"""
+import argparse
+import os
+import subprocess
+import tempfile
+import binascii
+import json
+import pathlib
+import struct
+import sys
+import zipfile
+
+UF2_MAGIC_START0 = 0x0A324655
+UF2_MAGIC_START1 = 0x9E5D5157
+UF2_MAGIC_END = 0x0AB16F30
+UF2_FLAG_NOT_MAIN_FLASH = 0x00000001
+APP_START = 0x26000  # nice_nano on ZMK: the app starts after the SoftDevice (0x0–0x26000)
+APP_END = 0xEC000  # start of the storage partition
+DEVICE_TYPE = 0x0052  # ADAFRUIT_DEVICE_TYPE
+DEVICE_REV = 0xFFFF
+APP_VERSION = 0xFFFFFFFF
+SD_ANY = 0xFFFE
+
+DEFAULT_DIR = pathlib.Path.home() / "Downloads" / "firmware-crosses"
+REPO = os.environ.get("KB_OTA_REPO", "KeveenMenezes/zmk-for-crosses")
+
+
+def die(msg):
+    sys.exit(f"kb-ota: {msg}")
+
+
+def crc16_nordic(data: bytes) -> int:
+    """crc16_compute from the Nordic SDK (what the bootloader uses); equivalent to CRC-16/CCITT-FALSE."""
+    crc = 0xFFFF
+    for b in data:
+        crc = ((crc >> 8) & 0xFF) | ((crc << 8) & 0xFFFF)
+        crc ^= b
+        crc ^= (crc & 0xFF) >> 4
+        crc ^= (crc << 12) & 0xFFFF
+        crc ^= ((crc & 0xFF) << 5) & 0xFFFF
+    return crc
+
+
+def uf2_to_bin(path: pathlib.Path):
+    """Reassembles the contiguous image (gaps = 0xFF) from the UF2's 512-byte blocks."""
+    raw = path.read_bytes()
+    if len(raw) % 512:
+        die(f"{path.name}: size {len(raw)} is not a multiple of 512 (does not look like UF2)")
+    chunks, family = {}, None
+    for off in range(0, len(raw), 512):
+        blk = raw[off : off + 512]
+        m0, m1, flags, addr, size, _bno, _nblocks, fam = struct.unpack_from("<8I", blk, 0)
+        (mend,) = struct.unpack_from("<I", blk, 508)
+        if (m0, m1, mend) != (UF2_MAGIC_START0, UF2_MAGIC_START1, UF2_MAGIC_END):
+            die(f"{path.name}: block {off // 512} has an invalid UF2 signature")
+        if flags & UF2_FLAG_NOT_MAIN_FLASH:
+            continue
+        if size > 476:
+            die(f"{path.name}: block {off // 512} has payload {size} > 476")
+        family = fam if flags & 0x2000 else family
+        chunks[addr] = blk[32 : 32 + size]
+    if not chunks:
+        die(f"{path.name}: no flash blocks")
+    start = min(chunks)
+    end = max(a + len(d) for a, d in chunks.items())
+    image = bytearray(b"\xff" * (end - start))
+    for a, d in chunks.items():
+        image[a - start : a - start + len(d)] = d
+    return start, bytes(image), family
+
+
+def sanity_check(start: int, image: bytes, label: str):
+    if start != APP_START:
+        die(f"{label}: starts at {start:#x}, expected {APP_START:#x} (ZMK app on the nice!nano)")
+    if start + len(image) > APP_END:
+        die(f"{label}: ends at {start + len(image):#x}, past the end of the app area ({APP_END:#x})")
+    sp, reset = struct.unpack_from("<II", image, 0)
+    if not (0x20000000 <= sp <= 0x20040000):
+        die(f"{label}: initial stack pointer {sp:#x} outside RAM — image assembled wrong")
+    if not (start <= (reset & ~1) < start + len(image)):
+        die(f"{label}: reset handler {reset:#x} outside the image — image assembled wrong")
+    return sp, reset
+
+
+def init_packet(crc: int) -> bytes:
+    # dfu_init_packet_t: device_type, device_rev, app_version, softdevice_len, softdevice[], + extension (CRC16)
+    return struct.pack("<HHIHH", DEVICE_TYPE, DEVICE_REV, APP_VERSION, 1, SD_ANY) + struct.pack("<H", crc)
+
+
+def build_package(uf2: pathlib.Path, out: pathlib.Path) -> dict:
+    start, image, family = uf2_to_bin(uf2)
+    sp, reset = sanity_check(start, image, uf2.name)
+    crc = crc16_nordic(image)
+    manifest = {
+        "manifest": {
+            "application": {
+                "bin_file": "application.bin",
+                "dat_file": "application.dat",
+                "init_packet_data": {
+                    "application_version": APP_VERSION,
+                    "device_revision": DEVICE_REV,
+                    "device_type": DEVICE_TYPE,
+                    "firmware_crc16": crc,
+                    "softdevice_req": [SD_ANY],
+                },
+            },
+            "dfu_version": 0.5,
+        }
+    }
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("manifest.json", json.dumps(manifest, indent=4))
+        z.writestr("application.bin", image)
+        z.writestr("application.dat", init_packet(crc))
+    return {"start": start, "size": len(image), "crc": crc, "sp": sp, "reset": reset, "family": family}
+
+
+def verify(pkg: pathlib.Path) -> dict:
+    with zipfile.ZipFile(pkg) as z:
+        man = json.loads(z.read("manifest.json"))["manifest"]["application"]
+        image = z.read(man["bin_file"])
+        dat = z.read(man["dat_file"])
+    dev_type, dev_rev, app_ver, sd_len = struct.unpack_from("<HHIH", dat, 0)
+    sds = list(struct.unpack_from(f"<{sd_len}H", dat, 10))
+    ext = dat[10 + 2 * sd_len :]
+    problems = []
+    if dev_type != DEVICE_TYPE:
+        problems.append(f"device_type {dev_type:#06x} ≠ {DEVICE_TYPE:#06x}")
+    if SD_ANY not in sds:
+        problems.append(f"SoftDevice list {sds} without {SD_ANY:#06x}")
+    if len(ext) < 2:
+        problems.append("init packet extension shorter than 2 bytes (no CRC16)")
+    else:
+        (crc_dat,) = struct.unpack_from("<H", ext, 0)
+        crc_img = crc16_nordic(image)
+        if crc_dat != crc_img:
+            problems.append(f"header CRC16 {crc_dat:#06x} ≠ image CRC16 {crc_img:#06x}")
+        if man.get("init_packet_data", {}).get("firmware_crc16") not in (None, crc_img):
+            problems.append("manifest firmware_crc16 differs from the image CRC")
+    if problems:
+        die(f"{pkg.name}: " + "; ".join(problems))
+    return {"size": len(image), "crc": crc16_nordic(image), "sds": sds, "dev_type": dev_type}
+
+
+SWIFT_SRC = pathlib.Path(os.path.realpath(__file__)).with_name("kb-ota-ble.swift")
+SWIFT_BIN = pathlib.Path.home() / ".cache" / "kb-ota" / "kb-ota-ble"
+
+
+def ble_helper() -> pathlib.Path:
+    """Compiles the Swift (CoreBluetooth) sender once; recompiles when the source changes."""
+    if not SWIFT_SRC.exists():
+        die(f"could not find {SWIFT_SRC}")
+    if SWIFT_BIN.exists() and SWIFT_BIN.stat().st_mtime >= SWIFT_SRC.stat().st_mtime:
+        return SWIFT_BIN
+    SWIFT_BIN.parent.mkdir(parents=True, exist_ok=True)
+    print("compiling the Bluetooth sender (first time only)…", file=sys.stderr)
+    r = subprocess.run(["swiftc", "-O", "-o", str(SWIFT_BIN), str(SWIFT_SRC)], capture_output=True, text=True)
+    if r.returncode != 0:
+        die("failed to compile kb-ota-ble.swift:\n" + r.stderr[-2000:])
+    return SWIFT_BIN
+
+
+def fetch(branch: str):
+    """Downloads the latest green build of the build.yml workflow to DEFAULT_DIR (replaces the previous one)."""
+    import shutil
+    if not shutil.which("gh"):
+        die("gh not found (brew install gh)")
+    q = subprocess.run(["gh", "run", "list", "--repo", REPO, "--branch", branch, "--workflow", "build.yml",
+                        "--status", "success", "--limit", "1", "--json", "databaseId,headSha,createdAt,displayTitle"],
+                       capture_output=True, text=True)
+    runs = json.loads(q.stdout or "[]") if q.returncode == 0 else []
+    if not runs:
+        die(f"no green build in {REPO}@{branch} ({q.stderr.strip()[:200]})")
+    run = runs[0]
+    with tempfile.TemporaryDirectory() as tmp:
+        d = subprocess.run(["gh", "run", "download", str(run["databaseId"]), "--repo", REPO, "-D", tmp],
+                           capture_output=True, text=True)
+        if d.returncode != 0:
+            die("failed to download the artifacts: " + d.stderr.strip()[:300])
+        uf2s = list(pathlib.Path(tmp).rglob("*.uf2"))
+        if not uf2s:
+            die("the build has no .uf2")
+        dest = DEFAULT_DIR / "firmware"
+        if dest.exists():
+            shutil.rmtree(dest)
+        dest.mkdir(parents=True)
+        for f in uf2s:
+            shutil.copy2(f, dest / f.name)
+    shutil.rmtree(DEFAULT_DIR / "ota", ignore_errors=True)  # old packages are no longer valid
+    print(f"build {run['headSha'][:7]} ({run['createdAt'][:16].replace('T', ' ')} UTC) — {run['displayTitle'][:70]}",
+          file=sys.stderr)
+    print(f"  {len(uf2s)} file(s) in {dest}", file=sys.stderr)
+
+
+def preparar(side: str, pkg=None) -> pathlib.Path:
+    """The side's package, built from the .uf2 if missing or older than it."""
+    if pkg is None:
+        pkg = DEFAULT_DIR / "ota" / f"crosses_{side}-ota.zip"
+        uf2 = DEFAULT_DIR / "firmware" / f"crosses_{side}-nice_nano_v2-zmk.uf2"
+        if not uf2.exists():
+            die(f"could not find {uf2} (kb-ota fetch, or send --latest)")
+        if not pkg.exists() or pkg.stat().st_mtime < uf2.stat().st_mtime:
+            build_package(uf2, pkg)  # package missing or older than the .uf2
+    elif not pkg.exists():
+        die(f"could not find {pkg}")
+    return pkg
+
+
+HALVES = pathlib.Path.home() / ".config" / "kb-ota" / "halves.json"
+
+
+def halves() -> dict:
+    """Bluetooth identity (CoreBluetooth identifier on this Mac) of each half's bootloader."""
+    try:
+        return json.loads(HALVES.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def run_helper(argv: list) -> int:
+    """Runs the Bluetooth helper with the known identities and stores the ones it works out."""
+    known = halves()
+    env = {**os.environ, **{f"KB_OTA_{s.upper()}_ID": known[s] for s in ("left", "right") if s in known}}
+    with tempfile.TemporaryDirectory() as tmp:
+        learned_file = pathlib.Path(tmp) / "learned"
+        env["KB_OTA_LEARN_FILE"] = str(learned_file)
+        rc = subprocess.run([str(ble_helper()), *argv], env=env).returncode
+        if learned_file.exists():
+            pairs = [l.split() for l in learned_file.read_text().splitlines() if l.strip()]
+            for side, ident in pairs:
+                if known.get(side) not in (None, ident):
+                    print(f"note: the {side} half's identity changed ({known[side][:8]}… → {ident[:8]}…)", file=sys.stderr)
+                known[side] = ident
+            HALVES.parent.mkdir(parents=True, exist_ok=True)
+            HALVES.write_text(json.dumps(known, indent=2) + "\n")
+            print(f"remembered: {', '.join(s for s, _ in pairs)} ({HALVES})", file=sys.stderr)
+    return rc
+
+
+def learn(scan: int):
+    sys.exit(run_helper(["--learn", str(scan)]))
+
+
+def enviar(side: str, pkg: pathlib.Path, scan: int) -> int:
+    r = verify(pkg)
+    print(f"{pkg.name}: {r['size']} bytes, CRC16 {r['crc']:#06x}", file=sys.stderr)
+    with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(pkg) as z:
+        man = json.loads(z.read("manifest.json"))["manifest"]["application"]
+        bin_path, dat_path = pathlib.Path(tmp) / "app.bin", pathlib.Path(tmp) / "app.dat"
+        bin_path.write_bytes(z.read(man["bin_file"]))
+        dat_path.write_bytes(z.read(man["dat_file"]))
+        return run_helper([str(bin_path), str(dat_path), str(scan), side])
+
+
+def send(side: str, pkg, scan: int):
+    sys.exit(enviar(side, preparar(side, pkg), scan))
+
+
+def send_both(scan: int):
+    """Both halves, one after the other, never mixing their firmwares.
+
+    Once both identities are known (kb-ota learn, or any single-side send), one Func + the RIGHT top
+    outer key (&otaall) puts both halves into OTA mode and each one gets its own firmware by identity.
+    Until then: left first with the LEFT corner (only the left goes into OTA mode; the right, the
+    central, stays connected and confirms it), then the right."""
+    pkgs = {side: preparar(side) for side in ("left", "right")}
+    for pkg in pkgs.values():
+        verify(pkg)  # both packages checked before touching the keyboard
+    if all(s in halves() for s in ("left", "right")):
+        print("press Func + the RIGHT top outer key once: both halves go into OTA mode.", file=sys.stderr)
+        if enviar("left", pkgs["left"], scan) != 0:
+            die("the left did not finish and the right was not written; run kb-ota send both again")
+        print("left done; now the right (it has been waiting in OTA mode).", file=sys.stderr)
+        if enviar("right", pkgs["right"], scan) != 0:
+            die("the right did not finish; kb-ota send right (press Func + the RIGHT top outer key if it left OTA mode)")
+        print("both halves were updated", file=sys.stderr)
+        return
+    if not sys.stdin.isatty():
+        die("the halves are not known yet, so this asks for confirmation between them; run it in a terminal")
+    print("1/2 left: when \"searching\" shows up, press Func + the LEFT top outer key (only the left half).",
+          file=sys.stderr)
+    if enviar("left", pkgs["left"], scan) != 0:
+        die("the left did not finish and the right was not touched; try again with kb-ota send left")
+    try:
+        input("2/2 right: wait for the left to come back (type something on it) and press Enter… ")
+    except (EOFError, KeyboardInterrupt):
+        die("\nstopped before the right; the left is already updated (kb-ota send right whenever you want)")
+    print("when \"searching\" shows up, press Func + the RIGHT top outer key.", file=sys.stderr)
+    if enviar("right", pkgs["right"], scan) != 0:
+        die("the right did not finish; try again with kb-ota send right")
+    print("both halves were updated", file=sys.stderr)
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="kb-ota", description=__doc__.split("\n\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("package")
+    p.add_argument("side", nargs="?", default="both", choices=["left", "right", "both"])
+    p.add_argument("--uf2", type=pathlib.Path)
+    p.add_argument("--out", type=pathlib.Path, default=DEFAULT_DIR / "ota")
+    v = sub.add_parser("verify")
+    v.add_argument("pkg", type=pathlib.Path)
+    i = sub.add_parser("info")
+    i.add_argument("uf2", type=pathlib.Path)
+    sd = sub.add_parser("send")
+    sd.add_argument("side", choices=["left", "right", "both"])
+    sd.add_argument("--zip", type=pathlib.Path)
+    sd.add_argument("--latest", action="store_true", help="download the latest green CI build before sending")
+    sd.add_argument("--branch", default="36", help="CI branch for --latest (default: 36)")
+    le = sub.add_parser("learn")
+    le.add_argument("--scan", type=int, default=90, help="seconds searching for a half in OTA mode")
+    fe = sub.add_parser("fetch")
+    fe.add_argument("--branch", default="36")
+    sd.add_argument("--scan", type=int, default=90, help="seconds spent searching for the keyboard in OTA mode")
+    a = ap.parse_args()
+
+    # CRC self-test with the standard CCITT-FALSE vector ("123456789" → 0x29B1)
+    assert crc16_nordic(b"123456789") == 0x29B1 == binascii.crc_hqx(b"123456789", 0xFFFF)
+
+    if a.cmd == "learn":
+        learn(a.scan)
+    elif a.cmd == "fetch":
+        fetch(a.branch)
+    elif a.cmd == "send":
+        if a.latest:
+            if a.zip:
+                die("--latest and --zip do not go together")
+            fetch(a.branch)
+        if a.side == "both":
+            if a.zip:
+                die("--zip applies to one side only: kb-ota send left --zip PACKAGE")
+            send_both(a.scan)
+        else:
+            send(a.side, a.zip, a.scan)
+    elif a.cmd == "info":
+        start, image, family = uf2_to_bin(a.uf2)
+        sp, reset = sanity_check(start, image, a.uf2.name)
+        print(f"{a.uf2.name}: {start:#x}–{start + len(image):#x} ({len(image)} bytes), family {family:#x}, "
+              f"SP {sp:#x}, reset {reset:#x}, CRC16 {crc16_nordic(image):#06x}")
+    elif a.cmd == "verify":
+        r = verify(a.pkg)
+        print(f"{a.pkg.name}: ok — {r['size']} bytes, CRC16 {r['crc']:#06x}, device_type {r['dev_type']:#06x}, SoftDevices {r['sds']}")
+    else:
+        sides = ["left", "right"] if a.side == "both" else [a.side]
+        if a.uf2 and len(sides) > 1:
+            die("--uf2 applies to one side only: kb-ota package right --uf2 FILE")
+        for side in sides:
+            uf2 = a.uf2 or DEFAULT_DIR / "firmware" / f"crosses_{side}-nice_nano_v2-zmk.uf2"
+            if not uf2.exists():
+                die(f"could not find {uf2} (download the firmware from CI or use --uf2)")
+            out = a.out / f"crosses_{side}-ota.zip"
+            r = build_package(uf2, out)
+            verify(out)
+            print(f"{side:5}: {out}  ({r['size']} bytes at {r['start']:#x}, CRC16 {r['crc']:#06x})")
+
+
+if __name__ == "__main__":
+    main()

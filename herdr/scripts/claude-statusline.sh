@@ -1,8 +1,9 @@
 #!/bin/sh
-# statusLine do Claude Code (recebe o JSON oficial no stdin):
-#   - publica modelo e contexto do agent na sidebar do herdr (tokens $model / $ctx_*)
-#   - guarda a cota do plano (rate_limits 5h / 7d) para a barra do herdr (claude-quota.sh)
-#   - imprime uma linha compacta para o próprio Claude Code
+# Claude Code statusLine (receives the official JSON on stdin):
+#   - publishes the agent's model and context to the herdr sidebar (tokens $model / $ctx_* and the bar
+#     $ctx_bar_ok|warn|high: "▰▰▰▱▱", one fifth per cell, one token per color band)
+#   - stores the plan quota (rate_limits 5h / 7d) for the herdr bar (claude-quota.sh)
+#   - prints a compact line for Claude Code itself
 export PATH="/opt/homebrew/bin:$PATH"
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/claude-quota"
 
@@ -16,25 +17,29 @@ $(jq -r '[
   ] | @tsv')
 EOF
 
-# a cota é da conta inteira: grava mesmo fora do herdr (ex.: outro terminal)
+# the quota covers the whole account: save it even outside herdr (e.g. another terminal)
 if [ "$h5" != - ]; then
     mkdir -p "$(dirname "$CACHE")"
     printf '%s %s %s\n' "$h5" "$h5r" "$d7" > "$CACHE.tmp" && mv "$CACHE.tmp" "$CACHE"
 fi
 
-# contexto vira um de três tokens, cada um com cor fixa na sidebar (o herdr não aceita cor vinda de script)
+# context becomes one of three tokens, each with a fixed color in the sidebar (herdr does not accept colors from scripts)
 if [ -n "$HERDR_PANE_ID" ]; then
     if [ "$ctx" -ge 80 ]; then lvl=high; elif [ "$ctx" -ge 50 ]; then lvl=warn; else lvl=ok; fi
     set -- --token "model=$model"
+    n=$(( (ctx + 19) / 20 )); [ "$n" -gt 5 ] && n=5
+    bar=""; i=0
+    while [ $i -lt 5 ]; do if [ $i -lt "$n" ]; then bar="${bar}▰"; else bar="${bar}▱"; fi; i=$((i + 1)); done
     for l in ok warn high; do
-        if [ "$l" = "$lvl" ]; then set -- "$@" --token "ctx_$l=ctx $ctx%"; else set -- "$@" --clear-token "ctx_$l"; fi
+        if [ "$l" = "$lvl" ]; then set -- "$@" --token "ctx_$l=ctx $ctx%" --token "ctx_bar_$l=$bar"
+        else set -- "$@" --clear-token "ctx_$l" --clear-token "ctx_bar_$l"; fi
     done
     "${HERDR_BIN_PATH:-herdr}" pane report-metadata "$HERDR_PANE_ID" --source claude-statusline "$@" >/dev/null 2>&1 &
 fi
 
-# linha do Claude Code nas cores Prometheus (verde < 60% <= laranja < 85% <= vermelho)
+# Claude Code line in Prometheus colors (green < 60% <= orange < 85% <= red)
 c() { if [ "$1" -ge 85 ]; then printf '\033[38;2;244;71;71m'; elif [ "$1" -ge 60 ]; then printf '\033[38;2;255;158;59m'; else printf '\033[38;2;152;195;121m'; fi; }
-DIM='\033[38;2;107;107;107m'; SKY='\033[38;2;0;208;255m'; R='\033[0m'
+DIM='\033[38;2;107;107;107m'; SKY='\033[38;2;41;184;219m'; R='\033[0m'
 
 line=$(printf "${SKY}%s${R} ${DIM}ctx${R} $(c "$ctx")%s%%${R}" "$model" "$ctx")
 if [ "$h5" != - ]; then

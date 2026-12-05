@@ -1,0 +1,21 @@
+# lazysql — template for ~/Library/Application Support/lazysql/config.toml
+#
+# The real file is NOT versioned or linked: lazysql writes the connections you save
+# through the UI into it, and this repository is public. Copy this template once:
+#
+#   cp lazysql/config.toml.example ~/Library/Application\ Support/lazysql/config.toml
+#
+# Passwords never go into the file: use ${env:NAME} and store the value in the Keychain with
+# `lazysql-kc set NAME`. `lazysql-kc` (bin/) reads from the Keychain and opens lazysql; herdr
+# opens it in a popup with prefix+ctrl+s. When saving a connection, lazysql 0.7+ keeps
+# the ${env:...} placeholders you didn't change.
+
+[[database]]
+Name = 'Example DEV (tunnel 15432)'
+Provider = 'postgres'
+DBName = 'app'
+URL = 'postgres://app_user:${env:LAZYSQL_EXAMPLE_DEV_PASSWORD}@127.0.0.1:15432/app?sslmode=disable'
+ReadOnly = true
+
+[theme]
+Preset = 'solarized-light'

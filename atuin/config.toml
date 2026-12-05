@@ -152,14 +152,14 @@
 
 ## Defaults to true. If enabled, upon hitting enter Atuin will immediately execute the command. Press tab to return to the shell and edit.
 # This applies for new installs. Old installs will keep the old behaviour unless configured otherwise.
-## Ajustes (13/11/2026): busca parecida com o fzf e filtro pelo repositório. Grava tudo, inclusive senhas e tokens.
+## Tweaks (2026-11-13): fzf-like search and a per-repository filter. Records everything, including passwords and tokens.
 search_mode = "fuzzy"
-filter_mode = "global"          # Ctrl+R alterna: global / host / sessão / pasta / workspace
-workspaces = true               # filtro "workspace" = repositório git atual
+filter_mode = "global"          # Ctrl+R cycles: global / host / session / directory / workspace
+workspaces = true               # "workspace" filter = current git repository
 style = "compact"
 inline_height = 25
 show_preview = true
-secrets_filter = false          # não descarta chaves AWS, tokens do GitHub etc.
+secrets_filter = false          # doesn't drop AWS keys, GitHub tokens, etc.
 history_filter = []
 
 enter_accept = true
@@ -288,3 +288,7 @@ records = true
 ## The "workspace" mode is skipped when not in a workspace or workspaces = false.
 ## Default filter mode can be overridden with the filter_mode setting.
 # filters = [ "global", "host", "session", "workspace", "directory" ]
+# >>> tema
+[theme]
+name = "prom-wiki"
+# <<< tema

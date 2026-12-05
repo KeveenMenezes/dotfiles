@@ -1,0 +1,79 @@
+# Prometheus (prom-wiki) no yazi.
+[mgr]
+cwd             = { fg = "#23d8ea", bold = true }
+find_keyword    = { fg = "#ffc066", bold = true, underline = true }
+find_position   = { fg = "#a579c3", bold = true }
+marker_copied   = { fg = "#98c379", bg = "#98c379" }
+marker_cut      = { fg = "#f44747", bg = "#f44747" }
+marker_marked   = { fg = "#23d8ea", bg = "#23d8ea" }
+marker_selected = { fg = "#ffc066", bg = "#ffc066" }
+count_copied    = { fg = "#101010", bg = "#98c379" }
+count_cut       = { fg = "#101010", bg = "#f44747" }
+count_selected  = { fg = "#101010", bg = "#ffc066" }
+border_style    = { fg = "#444444" }
+
+[tabs]
+active   = { fg = "#101010", bg = "#29b8db", bold = true }
+inactive = { fg = "#29b8db", bg = "#1d1d1d" }
+
+[mode]
+normal_main = { fg = "#101010", bg = "#29b8db", bold = true }
+normal_alt  = { fg = "#29b8db", bg = "#1d1d1d" }
+select_main = { fg = "#101010", bg = "#a579c3", bold = true }
+select_alt  = { fg = "#a579c3", bg = "#1d1d1d" }
+unset_main  = { fg = "#101010", bg = "#f44747", bold = true }
+unset_alt   = { fg = "#f44747", bg = "#1d1d1d" }
+
+[indicator]
+parent  = { bg = "#232323" }
+current = { bg = "#153239", bold = true }
+preview = { underline = true }
+
+[status]
+perm_sep        = { fg = "#444444" }
+perm_type       = { fg = "#98c379" }
+perm_read       = { fg = "#ffc066" }
+perm_write      = { fg = "#f44747" }
+perm_exec       = { fg = "#23d8ea" }
+progress_normal = { fg = "#29b8db", bg = "#1d1d1d" }
+progress_error  = { fg = "#ffc066", bg = "#f44747" }
+
+[which]
+border          = { fg = "#29b8db" }
+cand            = { fg = "#23d8ea" }
+rest            = { fg = "#888888" }
+desc            = { fg = "#c89ee0" }
+separator_style = { fg = "#444444" }
+
+[confirm]
+border = { fg = "#29b8db" }
+title  = { fg = "#29b8db" }
+
+[spot]
+border   = { fg = "#29b8db" }
+title    = { fg = "#29b8db" }
+tbl_col  = { fg = "#29b8db" }
+tbl_cell = { fg = "#ffc066", reversed = true }
+
+[notify]
+title_info  = { fg = "#98c379" }
+title_warn  = { fg = "#ffc066" }
+title_error = { fg = "#f44747" }
+
+[pick]
+border = { fg = "#29b8db" }
+active = { fg = "#a579c3", bold = true }
+
+[input]
+border = { fg = "#29b8db" }
+
+[cmp]
+border = { fg = "#29b8db" }
+
+[tasks]
+border  = { fg = "#29b8db" }
+hovered = { fg = "#a579c3", bold = true }
+
+[help]
+border = { fg = "#29b8db" }
+chord  = { fg = "#23d8ea" }

@@ -1,0 +1,874 @@
+#!/opt/homebrew/bin/bash
+# task — work organized as Epic → Task → role agents. A task is a folder (TASK.md + one worktree per
+# repository); an epic is TASK_ROOT/_epics/<id>/EPIC.md. Only work in progress is on screen: the epic's control
+# (controller + hub pane) and its open tasks (at most TASK_WIP_LIMIT, 3, before a warning); a task is parked when
+# done upstream or idle >= 8h. With herdr workspace groups, each open task is its own workspace (dev / review /
+# bg tabs) in the epic's group; otherwise a tab in the epic workspace (task/layout.sh). Every agent keeps one
+# Claude session per stage (id in the front matter, resumed by id). Config: ~/.config/task/config.sh
+#
+#   task list [--all] [--json]               tasks (active ones by default), with their epic
+#   task open <id> [--no-agent] [--no-focus] brings the task up (tab or workspace) + the implementer; unparks it
+#   task agent <id> [implementer|tester|reviewer] [--focus]   starts or finds a role agent, prints its name
+#                                            (reviewer / tester: always their own tab, review / test)
+#   task agent <epic> controller             the epic's controller
+#   task park <id> [--force] [--reason T]    closes its tab/workspace, keeps worktrees, TASK.md and sessions
+#   task autopark [epic…] [--dry-run]        parks open tasks done upstream or idle >= 8h (with a Next step)
+#   task board [epic] [--json|--once]        epic board from Azure/GitHub: planned / in progress / review / test / done
+#   task board <epic> --restart              restarts the running board of the epic with the current code
+#   task bg [id]                             root pane of the task's bg tab (background-task panes)
+#   task epic list|open <epic> [--no-agent] [--no-focus] [--no-board]|sync [--all|ids]|new --github owner/repo "title"|pick
+#   task epic new [--github owner/repo "title" | --local "title" | --azure <id>]   (no arguments: a wizard)
+#   task epic close <epic> [--close-issue] [--yes]   archives an epic whose tasks are closed or parked
+#   task move <task> <epic> [--relink] [--yes]       moves a task to another epic (upstream only with --relink)
+#   task relink <id> <ticket> [--rename] [--slug S] [--yes]   links a task to an Azure work item / GitHub issue;
+#                                            --rename: the standard <ticket>-<slug> folder (worktrees, transcripts,
+#                                            label; branches unchanged); dry run without --yes
+#   task visual sync [--dry-run] [--names]   re-reports the sidebar metadata (stage, needs_you, group WIP);
+#                                            --names also moves live workspaces to the short names and groups
+#   task visual trail [dir]                  the tab bar's cycle trail and ⚑ count (herdr/scripts/task-trail.sh)
+#   task epic relayout <epic> [--apply]      moves an epic to the current layout (dry run by default)
+#   task new <ticket|-> <slug> [--repo R…] [--epic E] [--personal] [--base B] [--variant V] [--title T] [--no-open]
+#   task add-repo <id> <repo> [--base B] [--variant V] [--branch EXISTING]
+#   task close <id>                          checks (clean + merged), confirms, removes the worktrees and the tab
+#   task stage <id|.> [stage] [--check yes|no] [--json]   shows / sets the cycle stage: build check ship, or an exit
+#                                            done discarded paused (state in .task/state.json; the user can jump to any
+#                                            stage); --check overrides the plan's check decision
+#   task ready <id|.> <next> [--note T] [--check "yes|no: why"]   the agent's signal: build → plan for approval (gate
+#                                            1, with its check decision); check → the check starts by itself (check no:
+#                                            straight to ship); ship → proposed to the user (gate 2); build from
+#                                            check/ship → back to build by itself (a new round)
+#   task approve <id|.> [--check yes|no]     gate 1: the user approves the plan (and its check decision)
+#   task review-finding <id|.> add <blocking|minor> <file[:line]> "summary" | set <fid> fixed|accepted|open | list
+#   task accept <id|.> add "<description>" [--step "…"]… | pass|fail <aid> [--note "…"] | rm <aid> | list [--json]
+#                                            acceptance criteria (.task/acceptance.json, Anthropic's feature_list
+#                                            format); the implementer adds them, only the tester flips pass/fail
+#   task preflight <id|.>                    VPN, DB tunnel, GitHub before the tester (blocked: env until fixed)
+#   task migrate-stage [epic] [--apply]      an empty state (stage not set) for active tasks without one; the stage
+#                                            is never derived from Azure/GitHub (dry run by default)
+#   task migrate-stage --unset-inferred [--apply]   unsets stages an older migrate-stage inferred from upstream
+#   task migrate-stage --to-3 [--apply]      rewrites older values (the 6-stage cycle, Portuguese) as build / check / ship (dry run)
+#   task cycle <id|.> [--watch|--json|--history]       cycle panel: stage strip, round, time in stage, what waits on you, Next step
+#   task pr <id|.> sync|comments [--send]|drafts [--post --yes]   PR rounds: comments as input, drafts posted by the user
+#   task pr-body <id|.> [--post]             PR description: summary + change map (Mermaid); posts only when confirmed
+#   task hooks [--apply]                     task and epic folders to the current hooks and CLAUDE.md
+#   task panels <id|.> [--rearrange]         adds the cycle + map panels to a live task (idle implementer only);
+#                                            --rearrange moves an older tab's map under the cycle panel
+#   task map <id|.> add-node ID KIND LABEL [--summary S] [--link L] | add-edge FROM TO | set NODE STATUS
+#                   | render [--watch] | order | mermaid | show   change map (.task/map.json): FROM depends on TO
+#   task status [epic] [--pr] [--json]      the board: per epic, active tasks with upstream state, live roles,
+#                                            Next step and (with --pr) each worktree's PR / checks / review
+#   task handoff <id> <pane|agent>           asks an existing conversation to write what it knows into TASK.md
+#   task stats [--days N] [--json] [--save]  token use per session (context size, compactions, subagents)
+#   task migrate [--apply [file]] [--include-busy] [--drop-links]
+#   task path <id>                           path of the task folder
+#   task review <owner/repo> <pr> [--review] opens the PR's task (creates it if needed); --review opens Claude reviewing
+#   task new-from-issue <owner/repo> <issue> new task from an issue
+#   task pick                                picker (tasks, projects, zoxide) for a herdr popup
+#   task capture [text]                      notes in the current task's log (or the Inbox); without text, prompts
+#   task log [<dir|id>] "text"               a Log entry in TASK.md / EPIC.md; the newest 8 stay, older ones move to
+#                                            LOG.md in the same folder (never imported into a session)
+#   task lint [<dir|id>…] [--all]            TASK.md over 12 KB / EPIC.md over 10 KB, naming the biggest sections
+#   task compact-memory [--dry-run] [--include-busy] [id…]   rotates every Log into LOG.md (skips busy agents)
+#   task new-wizard                          new task, prompting for ticket, title and repositories
+#
+# TASK.md status: new tasks are written as "active"/"closed"; the older "ativa"/"encerrada"
+# values are still read, so existing task folders keep working.
+set -euo pipefail
+export PATH="/opt/homebrew/bin:$HOME/.local/bin:$PATH"
+
+SELF=$(readlink -f "${BASH_SOURCE[0]}")
+DOT=$(cd "$(dirname "$SELF")/.." && pwd)
+# shellcheck source=../task/lib.sh
+source "$DOT/task/lib.sh"
+
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/task"
+CONFIG="${TASK_CONFIG:-$CONFIG_DIR/config.sh}"
+TASK_BRANCH_PREFIX=feature
+TASK_AGENT_KIND=claude
+TASK_PROJECT_DIRS=()
+# shellcheck disable=SC1090
+[[ -f $CONFIG ]] && source "$CONFIG"
+[[ -n ${TASK_ROOT:-} && -n ${TASK_REPOS_DIR:-} ]] ||
+    die "configure $CONFIG (template: $DOT/task/config.sh.example)"
+BOOTSTRAP="$DOT/herdr/plugins/workflow/worktree-bootstrap.sh"
+VARIANTS='dev|develop|main|master'
+# shellcheck source=../task/epic.sh
+source "$DOT/task/epic.sh"
+# shellcheck source=../task/layout.sh
+source "$DOT/task/layout.sh"
+# shellcheck source=../task/board.sh
+source "$DOT/task/board.sh"
+# shellcheck source=../task/cycle.sh
+source "$DOT/task/cycle.sh"
+# shellcheck source=../task/hub.sh
+source "$DOT/task/hub.sh"
+# shellcheck source=../task/relink.sh
+source "$DOT/task/relink.sh"
+# shellcheck source=../task/visual.sh
+source "$DOT/task/visual.sh"
+use_space "$(space_of_path "$PWD")"
+
+# ── TASK.md ──────────────────────────────────────────────────────────────────
+fm_get() { # file key
+    awk -v k="$2" 'NR==1 && $0=="---"{f=1; next} f && $0=="---"{exit} f && index($0, k": ")==1 {sub(k": *", ""); gsub(/^"|"$/, ""); print; exit}' "$1"
+}
+
+fm_set() { # file key value
+    local tmp
+    tmp=$(mktemp)
+    awk -v k="$2" -v v="$3" '
+        NR==1 && $0=="---" {f=1; print; next}
+        f && $0=="---" { if (!done) print k": "v; f=0; print; next }
+        f && index($0, k": ")==1 { print k": "v; done=1; next }
+        { print }' "$1" >"$tmp" && { cmp -s "$tmp" "$1" || cat "$tmp" >"$1"; } # unchanged: keep the mtime (idle clock)
+    rm -f "$tmp"
+}
+
+fm_del() { # file key
+    grep -q "^$2: " "$1" || return 0
+    local tmp
+    tmp=$(mktemp)
+    awk -v k="$2" 'NR==1 && $0=="---" {f=1; print; next} f && $0=="---" {f=0} f && index($0, k": ")==1 {next} {print}' "$1" >"$tmp" &&
+        cat "$tmp" >"$1"
+    rm -f "$tmp"
+}
+
+task_dir() { printf '%s/%s' "$TASK_ROOT" "$1"; }
+task_label() { [[ $1 =~ ^([0-9]+)-(.+)$ ]] && printf '%s · %s' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" || printf '%s' "$1"; }
+task_wslabel() { # id -> the task workspace's label: the id split after its number ("8880 migracao-plataforma",
+    # "dotfiles-2 organizacao-epics"); no stage in it (the sidebar shows the stage as a colored bar)
+    [[ $1 =~ ^([^0-9]*[0-9]+)-(.+)$ ]] && printf '%s %s' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" || printf '%s' "$1"
+}
+
+task_repos() { # id -> names of the subfolders that are repositories (worktree or link to the main clone)
+    local d e
+    d=$(task_dir "$1")
+    for e in "$d"/*; do
+        [[ -d $e && -e $e/.git ]] && basename "$e"
+    done
+}
+
+require_task() { # id -> switches to the task's space (main shell, not $(…))
+    local s
+    s=$(space_of_id "$1")
+    [[ -n $s ]] || die "task not found: $1 (task list --all)"
+    use_space "$s"
+}
+
+refresh_repos_block() { # id: rewrites the TASK.md repository list from the folders
+    local id=$1 md list r b
+    md="$(task_dir "$id")/TASK.md"
+    list=$(mktemp)
+    while read -r r; do
+        [[ -n $r ]] || continue
+        b=$(git -C "$(task_dir "$id")/$r" branch --show-current 2>/dev/null || true)
+        printf -- '- `%s` — %s\n' "$r" "${b:-?}" >>"$list"
+    done < <(task_repos "$id")
+    awk -v lf="$list" '
+        /<!-- repos:start -->/ {print; while ((getline l < lf) > 0) print l; skip=1; next}
+        /<!-- repos:end -->/ {skip=0}
+        !skip {print}' "$md" >"$md.tmp" && { cmp -s "$md.tmp" "$md" || cat "$md.tmp" >"$md"; }
+    rm -f "$md.tmp" "$list"
+}
+
+write_task_files() { # id ticket title [epic]
+    local id=$1 ticket=$2 title=$3 epic=${4:-} d
+    d=$(task_dir "$id")
+    mkdir -p "$d"
+    if [[ ! -f $d/TASK.md ]]; then
+        render "$TEMPLATES/TASK.md" "TICKET=$ticket" "TITLE=${title//\"/\'}" "EPIC=$epic" "LABEL=$(task_label "$id")" \
+            "DATE=$(date +%F)" "NOW=$(date '+%F %H:%M')" >"$d/TASK.md"
+    fi
+    write_task_claude_md "$id"
+    refresh_repos_block "$id"
+}
+
+# ── worktrees ────────────────────────────────────────────────────────────────
+add_worktree() { # id ticket slug repo base variant existing_branch
+    local id=$1 ticket=$2 slug=$3 repo=$4 base=$5 variant=$6 branch=$7 main path name
+    main="$TASK_REPOS_DIR/$repo"
+    [[ -d $main/.git ]] || die "main repository not found: $main"
+    name=$repo
+    [[ -n $variant ]] && name="$repo-$variant"
+    path="$(task_dir "$id")/$name"
+    [[ -e $path ]] && die "already exists: $path"
+    [[ -n $base ]] || base=$(git_default_base "$main")
+    if [[ -z $branch ]]; then
+        branch="$TASK_BRANCH_PREFIX/${ticket:+$ticket/}$slug${variant:+-$variant}"
+    fi
+    local existing
+    existing=$(git -C "$main" worktree list --porcelain | awk -v b="refs/heads/$branch" '/^worktree /{w=substr($0, 10)} $0 == "branch " b {print w; exit}')
+    if [[ -n $existing ]]; then
+        mkdir -p "$(task_dir "$id")"
+        ln -s "$existing" "$path"
+        info "$repo: $branch is already checked out at ${existing/#$HOME/\~}; the task gets a link to it"
+        return 0
+    fi
+    info "$repo: $branch (base $base)"
+    git -C "$main" fetch -q origin "$base" 2>/dev/null || warn "fetch of origin/$base failed; using what is available locally"
+    mkdir -p "$(task_dir "$id")"
+    if git -C "$main" show-ref --verify --quiet "refs/heads/$branch"; then
+        git -C "$main" worktree add -q "$path" "$branch"
+    elif git -C "$main" fetch -q origin "$branch" 2>/dev/null && git -C "$main" show-ref --verify --quiet "refs/remotes/origin/$branch"; then
+        git -C "$main" worktree add -q --track -b "$branch" "$path" "origin/$branch"
+    else
+        git -C "$main" worktree add -q --no-track -b "$branch" "$path" "origin/$base"
+    fi
+    bash "$BOOTSTRAP" "$path" 2>&1 | sed 's/^/  /' >&2 || true
+}
+
+# ── commands ─────────────────────────────────────────────────────────────────
+cmd_list() {
+    local all=0 json=0 sp md d id status tabs agents rows=()
+    for a in "$@"; do case $a in --all) all=1 ;; --json) json=1 ;; esac; done
+    tabs=$(hj tab list || echo '{}')
+    agents=$(hj agent list || echo '{}')
+    local wss
+    wss=$(hj workspace list || echo '{}')
+    for sp in $(all_spaces); do
+        use_space "$sp"
+        for md in "$TASK_ROOT"/*/TASK.md; do [[ -L ${md%/TASK.md} ]] && continue;
+            [[ -f $md ]] || continue
+            d=$(dirname "$md")
+            id=$(basename "$d")
+            status=$(fm_get "$md" status)
+            ((all)) || [[ $status == active || $status == ativa ]] || continue
+            rows+=("$(jq -n --arg id "$id" --arg ticket "$(fm_get "$md" ticket)" --arg title "$(fm_get "$md" title)" \
+                --arg status "$status" --arg label "$(task_label "$id")" --arg dir "$d" --arg space "$sp" \
+                --arg epic "$(fm_get "$md" epic)" --arg next "$(section_first_line "$md" "Next step")" \
+                --arg s_impl "$(fm_get "$md" session_implementer)" --arg s_test "$(fm_get "$md" session_tester)" \
+                --arg s_rev "$(fm_get "$md" session_reviewer)" \
+                --arg repos "$(task_repos "$id" | paste -sd, -)" --argjson tabs "$tabs" --argjson ag "$agents" \
+                --arg parked "$(fm_get "$md" parked)" --argjson wss "$wss" --arg wslabel "$(task_wslabel "$id")" "$LABEL_JQ$TASK_WS_JQ"'
+                ($tabs.result.tabs // [] | map(select(.label == $label)) | first) as $t |
+                ($wss.result.workspaces // [] | map(select(task_ws($label; $wslabel))) | first) as $w |
+                ($ag.result.agents // []) as $a |
+                def st($s): if $s == "" then null else ($a | map(select(.agent_session.value == $s)) | first | .agent_status // null) end;
+                {id: $id, ticket: $ticket, title: $title, status: $status, label: $label, wslabel: $wslabel, dir: $dir, space: $space,
+                 epic: $epic, next: $next, repos: ($repos | split(",") | map(select(. != ""))),
+                 tab: ($t.tab_id // null), workspace: ($w.workspace_id // $t.workspace_id // null),
+                 open: (($t != null) or ($w != null)), parked: $parked,
+                 roles: {implementer: st($s_impl), tester: st($s_test), reviewer: st($s_rev)},
+                 agents: ($t.agent_status // null)}')")
+        done
+    done
+    if ((json)); then
+        printf '%s\n' "${rows[@]}" | jq -s 'sort_by(.space, .epic, .id)'
+    else
+        printf '%s\n' "${rows[@]}" | jq -r -s 'sort_by(.space, .epic, .id) | .[] |
+            [(if .open then "●" elif .parked != "" then "◌" else "○" end), .epic, .id,
+             ([.roles | to_entries[] | select(.value) | "\(.key[0:4]):\(.value)"] | join(" ") | if . == "" then "-" else . end),
+             .title] | @tsv' |
+            column -t -s $'\t'
+    fi
+}
+
+cmd_open() {
+    local id="" agent=1 focus=1 ws tab
+    for a in "$@"; do
+        case $a in --no-agent) agent=0 ;; --no-focus) focus=0 ;; *) id=$a ;; esac
+    done
+    [[ -n $id ]] || die "usage: task open <id>"
+    require_task "$id"
+    read -r ws tab < <(task_tab "$id") || true
+    [[ -n $tab ]] || die "herdr did not create the task tab (is the server running?)"
+    if ((focus)); then
+        hj workspace focus "$ws" >/dev/null || true
+        hj tab focus "$tab" >/dev/null || true
+    fi
+    if ((agent)); then
+        role_up task "$id" implementer >/dev/null && info "implementer: $(agent_name_for task "$id" implementer)"
+    fi
+}
+
+cmd_new() {
+    local ticket="" slug="" base="" variant="" title="" open=1 repos=() id r epic="" space="" eref erepo enum n wt_ticket
+    while (($#)); do
+        case $1 in
+        --repo) repos+=("$2"); shift 2 ;;
+        --base) base=$2; shift 2 ;;
+        --variant) variant=$2; shift 2 ;;
+        --title) title=$2; shift 2 ;;
+        --epic) epic=$2; shift 2 ;;
+        --personal) space=personal; shift ;;
+        --work) space=work; shift ;;
+        --no-open) open=0; shift ;;
+        *) if [[ -z $ticket ]]; then ticket=$1; elif [[ -z $slug ]]; then slug=$1; else die "extra argument: $1"; fi; shift ;;
+        esac
+    done
+    [[ $ticket == - ]] && ticket=""
+    [[ -n $title ]] || title=$slug
+    slug=$(slugify "$slug")
+    [[ -n $slug ]] || die "usage: task new <ticket|-> <slug> --repo R [--repo R2] [--epic E]"
+    if [[ -n $epic ]]; then
+        if [[ $epic == gh:* ]]; then
+            use_space personal
+            r=$(epic_find_by_ref "${epic#gh:}")
+            [[ -n $r ]] || die "no epic with ref ${epic#gh:} (task epic list)"
+            epic=$r
+        else
+            require_epic "$epic"
+            epic=$EPIC
+        fi
+    elif [[ -n $space ]]; then
+        use_space "$space"
+    fi
+    wt_ticket=$ticket
+    if [[ $TASK_SPACE == personal && -n $epic && $(fm_get "$(epic_dir "$epic")/EPIC.md" source) == github ]]; then
+        # personal task = sub-issue of the epic issue (created when no issue number is given)
+        eref=$(fm_get "$(epic_dir "$epic")/EPIC.md" ref)
+        erepo=${eref%#*}
+        enum=${eref##*#}
+        n=${ticket##*#}
+        if [[ -z $n ]]; then
+            n=$(gh_issue_create "$erepo" "$title")
+            [[ -n $n ]] || die "could not create the issue in $erepo"
+            info "issue created: $erepo#$n"
+        fi
+        gh_add_sub_issue "$erepo" "$enum" "$erepo" "$n" 2>/dev/null || warn "could not link $erepo#$n as a sub-issue of $eref (already linked?)"
+        ticket="$erepo#$n"
+        wt_ticket=$n
+        id="${erepo#*/}-$n-$slug"
+    else
+        id="${ticket:+$ticket-}$slug"
+    fi
+    write_task_files "$id" "$ticket" "$title" "$epic"
+    for r in "${repos[@]}"; do add_worktree "$id" "$wt_ticket" "$slug" "$r" "$base" "$variant" ""; done
+    refresh_repos_block "$id"
+    if [[ -z $epic && $TASK_SPACE == work && $ticket =~ ^[0-9]+$ ]]; then
+        az_cache_init
+        epic=$(az_link_task "$id") || true
+        write_task_claude_md "$id"
+    fi
+    [[ -n $epic ]] || { epic=$(loose_epic); fm_set "$(task_dir "$id")/TASK.md" epic "$epic"; write_task_claude_md "$id"; }
+    refresh_epic_block "$epic"
+    info "task ready: $(task_dir "$id") (epic $epic)"
+    if ((open)); then cmd_open "$id"; fi
+    return 0
+}
+
+cmd_add_repo() {
+    local id=${1:?usage: task add-repo <id> <repo>} repo=${2:?usage: task add-repo <id> <repo>} base="" variant="" branch="" ticket slug
+    shift 2
+    while (($#)); do
+        case $1 in
+        --base) base=$2; shift 2 ;;
+        --variant) variant=$2; shift 2 ;;
+        --branch) branch=$2; shift 2 ;;
+        *) die "unknown option: $1" ;;
+        esac
+    done
+    require_task "$id"
+    ticket=$(fm_get "$(task_dir "$id")/TASK.md" ticket)
+    if [[ $ticket == *#* ]]; then # personal: owner/repo#n, id <repo>-<n>-<slug>
+        ticket=${ticket##*#}
+        slug=${id#*-"$ticket"-}
+    else
+        slug=${id#"$ticket"-}
+    fi
+    add_worktree "$id" "$ticket" "$slug" "$repo" "$base" "$variant" "$branch"
+    refresh_repos_block "$id"
+    info "repository added: $(task_dir "$id")/$repo${variant:+-$variant}"
+}
+
+cmd_close() {
+    local id=${1:?usage: task close <id>} d r path b dirty merged pr blockers=0 unmerged=0 answer
+    require_task "$id"
+    d=$(task_dir "$id")
+    printf '%-34s %-48s %-7s %s\n' REPO BRANCH CLEAN MERGED
+    while read -r r; do
+        [[ -n $r ]] || continue
+        path="$d/$r"
+        if [[ -L $path ]]; then printf '%-34s %-48s %-7s %s\n' "$r" "(link to the main clone)" - -; continue; fi
+        b=$(git -C "$path" branch --show-current)
+        dirty=$(git -C "$path" status --porcelain | wc -l | tr -d ' ')
+        pr=$(cd "$path" && gh pr view "$b" --json state -q .state 2>/dev/null || true)
+        merged=no
+        if [[ $pr == MERGED ]]; then merged=yes; else unmerged=$((unmerged + 1)); fi
+        [[ $dirty == 0 ]] || blockers=$((blockers + 1))
+        printf '%-34s %-48s %-7s %s\n' "$r" "$b" "$([[ $dirty == 0 ]] && echo yes || echo "no($dirty)")" "$merged${pr:+ ($pr)}"
+    done < <(task_repos "$id")
+    ((blockers == 0)) || die "some worktrees have pending changes; commit or discard them before closing"
+    ((unmerged == 0)) || warn "$unmerged branch(es) without a merged PR; the code stays in the branches, only the worktrees go away"
+    local busy kind ref
+    busy=$(task_busy "$id" agents)
+    [[ -z $busy ]] || die "an agent of this task is working or blocked ($(sed 's/^agent: //' <<<"$busy" | paste -sd';' -)); never closed"
+    printf '\nRemoves the worktrees above (the branches stay) and closes "%s" on screen (tab or workspace), ending its role agents (their sessions stay resumable). TASK.md stays in the vault.\n' "$(task_label "$id")"
+    read -rp "Type the task id to confirm: " answer
+    [[ $answer == "$id" ]] || die "cancelled"
+    while read -r kind ref; do
+        case $kind in workspace) hj workspace close "$ref" >/dev/null ;; tab) hj tab close "$ref" >/dev/null ;; esac
+    done < <(task_places "$id")
+    while read -r r; do
+        [[ -n $r ]] || continue
+        path="$d/$r"
+        if [[ -L $path ]]; then rm "$path"; continue; fi
+        git -C "$(git_main_of "$path")" worktree remove "$path" && info "removed: $r"
+    done < <(task_repos "$id")
+    fm_set "$d/TASK.md" status closed
+    fm_set "$d/TASK.md" closed "$(date +%F)"
+    mem_log "$d/TASK.md" "task closed"
+    refresh_epic_block "$(fm_get "$d/TASK.md" epic)"
+    visual_wip "$(fm_get "$d/TASK.md" epic)"
+    info "task closed: $id"
+}
+
+# ── migration of loose worktrees into task folders ───────────────────────────
+busy_paths() { lsof -a -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | sort -u; }
+
+migrate_plan() { # prints TSV: action repo source task name branch pending busy
+    local main repo wt b base name variant key ticket slug dirty busy
+    declare -A ids=() used=()
+    local busy_list
+    busy_list=$(busy_paths)
+    printf 'action\trepo\tsource\ttask\tname\tbranch\tpending\tbusy\n'
+    for main in "$TASK_REPOS_DIR"/*/; do
+        main=${main%/}
+        [[ -d $main/.git ]] || continue
+        repo=$(basename "$main")
+        while IFS=$'\t' read -r wt b; do
+            [[ -n $wt ]] || continue
+            if [[ $wt == "$main" ]]; then
+                # main repository on a task branch: added as a link
+                ticket=$(ticket_of "$b")
+                [[ -n $ticket ]] || continue
+                key=$ticket
+                slug=$(sed -E "s#^.*$ticket[/_-]?##; s#-($VARIANTS)\$##" <<<"$b")
+                [[ -n ${ids[$key]:-} ]] || ids[$key]="$ticket-$(slugify "$slug" | cut -c1-30)"
+                name=$repo
+                used[${ids[$key]}/$name]=1
+                printf 'link\t%s\t%s\t%s\t%s\t%s\t-\t-\n' "$repo" "$main" "${ids[$key]}" "$name" "$b"
+                continue
+            fi
+            if [[ $wt != "$TASK_REPOS_DIR"/* ]]; then
+                printf 'prune?\t%s\t%s\t-\t-\t%s\t-\t-\n' "$repo" "$wt" "${b:-detached}"
+                continue
+            fi
+            base=$(basename "$wt")
+            variant=""
+            if [[ $base =~ -($VARIANTS)$ ]]; then variant=${BASH_REMATCH[1]}
+            elif [[ $b =~ -($VARIANTS)$ ]]; then variant=${BASH_REMATCH[1]}; fi
+            ticket=$(ticket_of "$b")
+            if [[ -n $ticket ]]; then
+                key=$ticket
+                slug=$(sed -E "s#^.*$ticket[/_-]?##; s#-($VARIANTS)\$##" <<<"$b")
+            else
+                slug=${base#"$repo"-}
+                slug=$(sed -E "s#-($VARIANTS)\$##" <<<"$slug")
+                key=$slug
+            fi
+            [[ -n ${ids[$key]:-} ]] || ids[$key]="${ticket:+$ticket-}$(slugify "$slug" | cut -c1-30)"
+            name=$repo${variant:+-$variant}
+            if [[ -n ${used[${ids[$key]}/$name]:-} ]]; then name="$name-$(slugify "${base#"$repo"-}")"; fi
+            used[${ids[$key]}/$name]=1
+            dirty=$(git -C "$wt" status --porcelain 2>/dev/null | wc -l | tr -d ' ')
+            busy=-
+            grep -q -F "$wt" <<<"$busy_list" && busy=yes
+            printf 'move\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$repo" "$wt" "${ids[$key]}" "$name" "$b" "$dirty" "$busy"
+        done < <(git -C "$main" worktree list --porcelain | awk '
+            /^worktree /{w=substr($0, 10)} /^branch /{b=substr($0, 8); sub("refs/heads/", "", b)}
+            /^$/{if (w) print w "\t" b; w=""; b=""} END{if (w) print w "\t" b}')
+    done
+}
+
+cmd_migrate() {
+    local apply="" include_busy=0 drop=0 planfile="$CONFIG_DIR/migrate-plan.tsv"
+    while (($#)); do
+        case $1 in
+        --apply)
+            if [[ -n ${2:-} && ${2:-} != --* ]]; then apply=$2; shift 2; else apply=$planfile; shift; fi
+            ;;
+        --include-busy) include_busy=1; shift ;;
+        --drop-links) drop=1; shift ;;
+        *) die "unknown option: $1" ;;
+        esac
+    done
+    if ((drop)); then
+        find "$TASK_REPOS_DIR" -maxdepth 1 -type l | while read -r l; do
+            [[ $(readlink "$l") == "$TASK_ROOT"/* ]] && rm "$l" && info "link removed: $l"
+        done
+        return
+    fi
+    if [[ -z $apply ]]; then
+        mkdir -p "$CONFIG_DIR"
+        migrate_plan >"$planfile"
+        column -t -s $'\t' "$planfile"
+        printf '\nPlan saved to %s — edit task/name if you want and run: task migrate --apply\n' "$planfile" >&2
+        return
+    fi
+    [[ -f $apply ]] || die "plan not found: $apply"
+    local action repo src id name b dirty busy dst after
+    while IFS=$'\t' read -r action repo src id name b dirty busy; do
+        case $action in
+        move)
+            [[ -d $src && ! -L $src ]] || { warn "skipping (does not exist or is already a link): $src"; continue; }
+            if [[ ($busy == yes || $busy == sim) && $include_busy == 0 ]] && busy_paths | grep -q -F "$src"; then
+                warn "skipping (processes have their cwd inside): $src  → stop them or use --include-busy"
+                continue
+            fi
+            dst="$(task_dir "$id")/$name"
+            [[ -e $dst ]] && { warn "destination already exists, skipping: $dst"; continue; }
+            write_task_files "$id" "$(ticket_of "$b")" "$(sed -E "s#^[^/]*/##; s#^[0-9]+[/_-]##; s#-# #g" <<<"$b")"
+            git -C "$TASK_REPOS_DIR/$repo" worktree move "$src" "$dst"
+            ln -s "$dst" "$src"
+            after=$(git -C "$dst" status --porcelain | wc -l | tr -d ' ')
+            [[ $after == "$dirty" ]] || warn "$name: pending before $dirty, after $after — check it"
+            info "$src → $dst"
+            refresh_repos_block "$id"
+            ;;
+        link)
+            dst="$(task_dir "$id")/$name"
+            [[ -e $dst ]] && continue
+            write_task_files "$id" "$(ticket_of "$b")" "$(sed -E "s#^[^/]*/##; s#^[0-9]+[/_-]##; s#-# #g" <<<"$b")"
+            ln -s "$src" "$dst"
+            info "link: $dst → $src (main repository on the task branch)"
+            refresh_repos_block "$id"
+            ;;
+        prune?) warn "left alone: $src (worktree outside the repositories folder; consider git worktree prune)" ;;
+        esac
+    done < <(tail -n +2 "$apply")
+}
+
+cmd_path() { require_task "${1:?usage: task path <id>}"; task_dir "$1"; }
+
+# ── PR / issue → task ────────────────────────────────────────────────────────
+find_task_by_branch() { # branch -> id of the task that already has a worktree on that branch
+    local md d e
+    for md in "$TASK_ROOT"/*/TASK.md; do [[ -L ${md%/TASK.md} ]] && continue;
+        [[ -f $md ]] || continue
+        d=$(dirname "$md")
+        for e in "$d"/*; do
+            [[ -e $e/.git ]] || continue
+            [[ $(git -C "$e" branch --show-current 2>/dev/null) == "$1" ]] && { basename "$d"; return; }
+        done
+    done
+}
+
+cmd_review() { # owner/repo number [--review]
+    local repo=${1:?usage: task review <owner/repo> <pr> [--review]} number=${2:?usage: task review <owner/repo> <pr>} review=0
+    [[ ${3:-} == --review ]] && review=1
+    gh_use_account_for "$repo"
+    local json branch title rname ticket id slug d e have="" variant="" name
+    json=$(gh pr view "$number" --repo "$repo" --json headRefName,title) || die "could not read PR $repo#$number"
+    branch=$(jq -r .headRefName <<<"$json")
+    title=$(jq -r .title <<<"$json")
+    rname=${repo#*/}
+    [[ ! -d $WORK_REPOS/$rname/.git && -n ${TASK_PERSONAL_REPOS_DIR:-} && -d $TASK_PERSONAL_REPOS_DIR/$rname/.git ]] && use_space personal
+    ticket=$(ticket_of "$branch")
+    id=$(find_task_by_branch "$branch")
+    if [[ -z $id && -n $ticket ]]; then
+        id=$(find "$TASK_ROOT" -mindepth 1 -maxdepth 1 -type d -name "$ticket-*" -exec basename {} \; | head -1)
+    fi
+    if [[ -z $id ]]; then
+        slug=$(sed -E "s#^[^/]*/##; s#^${ticket:-NOTICKET}[/_-]?##" <<<"$branch")
+        id="${ticket:+$ticket-}$(slugify "$slug" | cut -c1-30)"
+        write_task_files "$id" "$ticket" "$title"
+        epic_sync "$id" >/dev/null 2>&1 || true
+        info "new task: $id"
+    fi
+    d=$(task_dir "$id")
+    for e in "$d"/*; do
+        [[ -e $e/.git && $(git -C "$e" branch --show-current 2>/dev/null) == "$branch" ]] && have=$(basename "$e")
+    done
+    if [[ -z $have ]]; then
+        [[ -d $TASK_REPOS_DIR/$rname/.git ]] || die "main clone not found: $TASK_REPOS_DIR/$rname"
+        [[ -e $d/$rname ]] && variant="pr$number"
+        add_worktree "$id" "$ticket" "" "$rname" "" "$variant" "$branch"
+        have=$rname${variant:+-$variant}
+        refresh_repos_block "$id"
+    fi
+    mem_log "$d/TASK.md" "PR #$number opened for $( ((review)) && echo review || echo work) ($have)"
+    if ((review)); then
+        cmd_open "$id" --no-agent
+        name=$(role_up task "$id" reviewer --focus)
+        "$TASK_HERDR" agent prompt "$name" "Review PR #$number ($repo, branch $branch, worktree ./$have): /code-review $number" >/dev/null 2>&1 ||
+            warn "the reviewer ($name) is waiting for you in the task tab"
+    else
+        cmd_open "$id"
+    fi
+}
+
+cmd_new_from_issue() { # owner/repo number
+    local repo=${1:?usage: task new-from-issue <owner/repo> <issue>} number=${2:?usage: task new-from-issue <owner/repo> <issue>} title rname repos=()
+    gh_use_account_for "$repo"
+    title=$(gh issue view "$number" --repo "$repo" --json title -q .title) || die "could not read issue $repo#$number"
+    rname=${repo#*/}
+    if [[ -d $TASK_REPOS_DIR/$rname/.git ]]; then
+        repos=(--repo "$rname")
+    else
+        while read -r r; do [[ -n $r ]] && repos+=(--repo "$r"); done < <(pick_repos "repositories for issue #$number")
+    fi
+    ((${#repos[@]})) || die "no repository chosen"
+    cmd_new "$number" "$(slugify "$title" | cut -c1-40)" --title "$title" "${repos[@]}"
+}
+
+# ── picker (popup) ───────────────────────────────────────────────────────────
+primary_repos() { local m; for m in "$TASK_REPOS_DIR"/*/; do [[ -d $m/.git ]] && basename "$m"; done; }
+
+pick_repos() { # prompt -> chosen names (multi)
+    primary_repos | fzf -m --prompt "$1 (tab marks) › " --height 60% --layout=reverse
+}
+
+cmd_new_wizard() {
+    local ticket title repos=()
+    read -rp "ticket (empty if none): " ticket
+    read -rp "title: " title
+    [[ -n $title ]] || die "empty title"
+    while read -r r; do [[ -n $r ]] && repos+=(--repo "$r"); done < <(pick_repos "repositories")
+    ((${#repos[@]})) || die "no repository chosen"
+    cmd_new "${ticket:--}" "$title" --title "$title" "${repos[@]}"
+}
+
+open_dir_workspace() { # dir: focuses the workspace named after the folder or creates one
+    local dir=$1 label ws
+    label=$(basename "$dir")
+    ws=$(ws_find "$label")
+    if [[ -z $ws ]]; then
+        ws=$(hj workspace create --cwd "$dir" --label "$label" --no-focus | jq -r '.result.workspace.workspace_id')
+    fi
+    hj workspace focus "$ws" >/dev/null
+}
+
+pick_lines_dirs() { # the hub's last rows: a new task, then project and zoxide folders
+    local C=$'\033[38;2;41;184;219m' D=$'\033[38;2;107;107;107m' R=$'\033[0m' seen="" p
+    printf 'new\t-\t%s+ new task%s\n' "$C" "$R"
+    local roots=("$WORK_REPOS" "${TASK_PERSONAL_REPOS_DIR:-}" "${TASK_PROJECT_DIRS[@]}") root
+    for root in "${roots[@]}"; do for p in "$root"/*/; do
+        p=${p%/}
+        [[ -d $p/.git ]] || continue
+        seen+="$p"$'\n'
+        printf 'dir\t%s\t%s◆%s %s  %s%s%s\n' "$p" "$C" "$R" "$(basename "$p")" "$D" "${p/#$HOME/\~}" "$R"
+    done; done
+    command -v zoxide >/dev/null && zoxide query -l 2>/dev/null | head -40 | while read -r p; do
+        [[ $p == "$WORK_ROOT"* || ( -n ${TASK_PERSONAL_ROOT:-} && $p == "$TASK_PERSONAL_ROOT"* ) || $p == "$HOME" ]] && continue
+        grep -qxF "$p" <<<"$seen" && continue
+        printf 'dir\t%s\t%s·%s %s\n' "$p" "$D" "$R" "${p/#$HOME/\~}"
+    done
+}
+
+pick_preview() { # kind key
+    case $1 in
+    epic)
+        require_epic "$2"
+        awk 'NR == 1 && $0 == "---" { fm = 1; next } fm && $0 == "---" { fm = 0; next } !fm' "$(epic_dir "$EPIC")/EPIC.md" |
+            bat -l md --style=plain --color=always --paging=never 2>/dev/null | sed -n '1,60p'
+        ;;
+    task)
+        require_task "$2"
+        local d
+        d=$(task_dir "$2")
+        awk 'NR == 1 && $0 == "---" { fm = 1; next } fm && $0 == "---" { fm = 0; next } !fm' "$d/TASK.md" |
+            bat -l md --style=plain --color=always --paging=never 2>/dev/null | sed -n '1,30p'
+        printf '\n'
+        for e in "$d"/*; do
+            [[ -e $e/.git ]] || continue
+            printf '\033[38;2;41;184;219m%s\033[0m %s  %s\n' "$(basename "$e")" "$(git -C "$e" branch --show-current)" \
+                "$(git -C "$e" status --porcelain | wc -l | tr -d ' ') pending"
+        done
+        ;;
+    new) echo "Creates a task: ticket, title and repositories (worktree + branch $TASK_BRANCH_PREFIX/<ticket>/<slug>)." ;;
+    dir)
+        if [[ -d $2/.git || -f $2/.git ]]; then
+            git -C "$2" log --oneline --color=always -8 2>/dev/null
+            printf '\n'
+            git -C "$2" -c color.status=always status -sb 2>/dev/null | head -15
+        else
+            eza -1 --icons --color=always "$2" 2>/dev/null | head -30 || ls "$2"
+        fi
+        ;;
+    esac
+}
+
+cmd_pick() { cmd_hub "$@"; } # ctrl+a T t: the hub (task/hub.sh)
+
+# ── quick capture ────────────────────────────────────────────────────────────
+cmd_capture() { # [text…] — without text, prompts (herdr popup: prefix+ctrl+n)
+    local text="$*" dir=${HERDR_ACTIVE_PANE_CWD:-$PWD} id="" file ctx b stamp
+    if [[ -z $text ]]; then
+        read -rep "capture › " text
+    fi
+    [[ -n ${text// /} ]] || exit 0
+    stamp=$(date '+%F %H:%M')
+    use_space "$(space_of_path "$dir")"
+    if [[ $dir == "$TASK_ROOT"/* ]]; then
+        id=${dir#"$TASK_ROOT"/}
+        id=${id%%/*}
+    fi
+    if [[ -n $id && -f $(task_dir "$id")/TASK.md ]]; then
+        file="$(task_dir "$id")/TASK.md"
+        b=$(git -C "$dir" branch --show-current 2>/dev/null || true)
+        mem_log "$file" "${b:+[$b] }$text"
+        info "noted in the log of $(task_label "$id")"
+        return
+    fi
+    if [[ -n ${TASK_INBOX:-} && $dir == "$(dirname "$TASK_INBOX")"* ]]; then file=$TASK_INBOX; else file=${TASK_PERSONAL_INBOX:-$HOME/Inbox.md}; fi
+    [[ -f $file ]] || printf '# Inbox\n\n' >"$file"
+    ctx=${dir/#$HOME/\~}
+    printf -- '- [ ] %s %s  _(%s)_\n' "$stamp" "$text" "$ctx" >>"$file"
+    info "noted in ${file/#$HOME/\~}"
+}
+
+# ── memory files: Log rotation and size limits (task/memory.py) ─────────────
+mem_file_of() { # dir|task id|epic id -> its TASK.md / EPIC.md (a dir: the nearest one above it)
+    local x=$1 s
+    if [[ -d $x ]]; then
+        x=$(cd "$x" && pwd -L)
+        while [[ $x == /* && $x != / ]]; do
+            [[ -f $x/TASK.md ]] && { echo "$x/TASK.md"; return; }
+            [[ -f $x/EPIC.md ]] && { echo "$x/EPIC.md"; return; }
+            x=$(dirname "$x")
+        done
+        return 1
+    fi
+    for s in $(all_spaces); do
+        [[ -f $(space_root "$s")/$x/TASK.md ]] && { echo "$(space_root "$s")/$x/TASK.md"; return; }
+        [[ -f $(space_root "$s")/_epics/$x/EPIC.md ]] && { echo "$(space_root "$s")/_epics/$x/EPIC.md"; return; }
+    done
+    return 1
+}
+
+cmd_log() { # [dir|id] text: a Log entry in TASK.md / EPIC.md; older entries move to LOG.md (never imported)
+    local where=. f
+    (($# >= 1)) || die "usage: task log [<dir|id>] \"<text>\""
+    (($# >= 2)) && { where=$1; shift; }
+    f=$(mem_file_of "$where") || die "no TASK.md or EPIC.md for $where"
+    python3 -I "$TASK_MEMORY_PY" log "$f" "$*"
+}
+
+mem_files_all() { # every task and epic memory file of both trees (symlinked old task names skipped)
+    local s r d
+    for s in $(all_spaces); do
+        r=$(space_root "$s")
+        for d in "$r"/*/ "$r"/_epics/*/; do
+            d=${d%/}
+            [[ -L $d ]] && continue
+            [[ -f $d/TASK.md ]] && echo "$d/TASK.md"
+            [[ -f $d/EPIC.md ]] && echo "$d/EPIC.md"
+        done
+    done
+    return 0
+}
+
+cmd_lint() { # [dir|id…] [--all]: TASK.md over TASK_MD_MAX_KB (12) / EPIC.md over EPIC_MD_MAX_KB (10), biggest sections
+    local files=() a f
+    for a in "$@"; do
+        case $a in
+        --all) mapfile -t files < <(mem_files_all) ;;
+        *) f=$(mem_file_of "$a") || die "no TASK.md or EPIC.md for $a"; files+=("$f") ;;
+        esac
+    done
+    if ((${#files[@]} == 0)); then f=$(mem_file_of .) || die "no TASK.md or EPIC.md here (task lint --all)"; files=("$f"); fi
+    python3 -I "$TASK_MEMORY_PY" lint "${files[@]}"
+}
+
+mem_busy() { # memory file, agent list JSON -> "role status" of its session_* agents that are working or blocked
+    local u r st
+    while IFS=': ' read -r r u; do
+        st=$(jq -r --arg s "$u" '[.result.agents[]? | select(.agent_session.value == $s)][0].agent_status // empty' <<<"$2")
+        [[ $st == working || $st == blocked ]] && echo "${r#session_} $st"
+    done < <(awk 'NR==1 && $0=="---"{f=1; next} f && $0=="---"{exit} f && /^session_[a-z]+: /' "$1")
+    return 0
+}
+
+cmd_compact_memory() { # [--dry-run] [--include-busy] [id…]: one-shot Log rotation of every task and epic
+    local dry=0 busy_ok=0 files=() a f agents b ta=0 tb=0 n=0 skipped=() x y m
+    for a in "$@"; do
+        case $a in
+        --dry-run) dry=1 ;;
+        --include-busy) busy_ok=1 ;;
+        *) f=$(mem_file_of "$a") || die "no TASK.md or EPIC.md for $a"; files+=("$f") ;;
+        esac
+    done
+    ((${#files[@]})) || mapfile -t files < <(mem_files_all)
+    local rargs=()
+    ((dry)) && rargs=(--dry-run)
+    agents=$(hj agent list || echo '{}')
+    printf '%-8s %-8s %5s  %s\n' before after moved file
+    for f in "${files[@]}"; do
+        b=$(mem_busy "$f" "$agents" | paste -sd, -)
+        if [[ -n $b ]] && ((!busy_ok)); then skipped+=("${f/#$HOME/\~} ($b)"); continue; fi
+        IFS=$'\t' read -r _ x y m < <(python3 -I "$TASK_MEMORY_PY" rotate "$f" "${rargs[@]}")
+        ((ta += x, tb += y, n += m)) || true
+        printf '%6.1fK  %6.1fK  %5d  %s\n' "$(bc -l <<<"$x/1024")" "$(bc -l <<<"$y/1024")" "$m" "${f/#$HOME/\~}"
+    done
+    printf '%6.1fK  %6.1fK  %5d  total (%d files)%s\n' "$(bc -l <<<"$ta/1024")" "$(bc -l <<<"$tb/1024")" "$n" "${#files[@]}" \
+        "$( ((dry)) && echo ' — dry run: task compact-memory to apply')"
+    ((${#skipped[@]})) && { warn "skipped (agent working or blocked; run again later or name it with --include-busy):"; printf '  %s\n' "${skipped[@]}" >&2; }
+    return 0
+}
+
+# an old task name left by `task relink --rename` (a symlink to the new folder) means the new task
+args=()
+for a in "$@"; do
+    if [[ $a =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+        for r in "$WORK_ROOT" "${TASK_PERSONAL_ROOT:-}"; do
+            [[ -n $r && -L $r/$a && -f $r/$a/TASK.md ]] && { a=$(basename "$(readlink "$r/$a")"); break; }
+        done
+    fi
+    args+=("$a")
+done
+set -- "${args[@]}"
+case ${1:-help} in
+list | ls) shift; cmd_list "$@" ;;
+open) shift; cmd_open "$@" ;;
+agent) shift; cmd_agent "$@" ;;
+status | st) shift; cmd_status "$@" ;;
+park) shift; cmd_park "$@" ;;
+autopark) shift; cmd_autopark "$@" ;;
+board) shift; cmd_board "$@" ;;
+stage) shift; cmd_stage "$@" ;;
+ready) shift; cmd_ready "$@" ;;
+migrate-stage) shift; cmd_migrate_stage "$@" ;;
+cycle) shift; cmd_cycle "$@" ;;
+panels) shift; cmd_panels "$@" ;;
+hooks) shift; cmd_hooks "$@" ;;
+pr) shift; cmd_pr "$@" ;;
+approve) shift; cmd_approve "$@" ;;
+review-finding) shift; cmd_review_finding "$@" ;;
+accept) shift; cmd_accept "$@" ;;
+preflight) shift; cmd_preflight "$@" ;;
+pr-body) shift; cmd_pr_body "$@" ;;
+move) shift; cmd_move "$@" ;;
+relink) shift; cmd_relink "$@" ;;
+visual) shift; cmd_visual "$@" ;;
+map) shift; cmd_map "$@" ;;
+bg) shift; cmd_bg "$@" ;;
+run-tab) shift; cmd_run_tab "$@" ;;
+epic) shift; cmd_epic "$@" ;;
+handoff) shift; cmd_handoff "$@" ;;
+stats) shift; TASK_ROOTS="$WORK_ROOT:${TASK_PERSONAL_ROOT:-}" exec python3 -I "$DOT/task/stats.py" "$@" ;;
+new) shift; cmd_new "$@" ;;
+add-repo) shift; cmd_add_repo "$@" ;;
+close) shift; cmd_close "$@" ;;
+migrate) shift; cmd_migrate "$@" ;;
+path) shift; cmd_path "$@" ;;
+review) shift; cmd_review "$@" ;;
+new-from-issue) shift; cmd_new_from_issue "$@" ;;
+pick | hub) shift; cmd_hub "$@" ;;
+new-wizard) shift; cmd_new_wizard "$@" ;;
+capture) shift; cmd_capture "$@" ;;
+log) shift; cmd_log "$@" ;;
+lint) shift; cmd_lint "$@" ;;
+compact-memory) shift; cmd_compact_memory "$@" ;;
+__pick-preview) shift; pick_preview "$@" ;;
+help | -h | --help)
+    if [[ ${2:-} == --all ]]; then awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$SELF"
+    else
+        cat <<'HELP'
+task — work by epic and task; the everyday commands (task help --all: everything)
+
+  task new <ticket|-> <slug> --repo R      a task: folder, worktrees, TASK.md (task new-wizard asks)
+  task open <id>                           brings the task up with its implementer
+  task pick                                the hub: every task and epic (ctrl+a T t)
+  task ready . <stage> [--note T]          (agents) build: plan for approval · check: starts the check · ship: proposed
+  task stage <id> [stage]                  shows / sets the stage: build check ship · done discarded paused
+  task approve <id> [--check yes|no]       approves the plan (gate 1) and whether it needs the check; ship is gate 2
+  task park <id>                           off screen, sessions kept (task open brings it back)
+  task close <id>                          checks, removes the worktrees, closes it on screen
+  task status [epic] [--pr]                per epic: tasks, stages, roles, Next step (and PRs)
+  task capture "text"                      a note for later (into the task or the inbox)
+  task log "text"                          (agents) a Log entry in this folder's TASK.md / EPIC.md
+HELP
+    fi ;;
+*) die "unknown command: $1 (task help)" ;;
+esac

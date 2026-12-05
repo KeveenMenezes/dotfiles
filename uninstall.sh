@@ -11,6 +11,9 @@ GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 NC='\033[0m' # No Color
 
+# Get the directory where this script is located
+DOTFILES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 echo -e "${RED}🗑️  Uninstalling dotfiles...${NC}"
 
 # Function to remove symlink and restore backup
@@ -41,13 +44,22 @@ remove_symlink "$HOME/.config/aerospace/aerospace.toml" "AeroSpace"
 echo -e "\n${RED}👻 Removing Ghostty configuration...${NC}"
 GHOSTTY_CONFIG_DIR="$HOME/.config/ghostty"
 remove_symlink "$GHOSTTY_CONFIG_DIR/config" "Ghostty config"
-remove_symlink "$GHOSTTY_CONFIG_DIR/themes/prom-wiki" "Ghostty prom-wiki theme"
+for t in prom-wiki catppuccin kanagawa gruvbox zenwritten; do
+    remove_symlink "$GHOSTTY_CONFIG_DIR/themes/$t" "Ghostty $t theme"
+done
 
 # Remove herdr configuration
 echo -e "\n${RED}🐑 Removing herdr configuration...${NC}"
 HERDR_CONFIG_DIR="$HOME/.config/herdr"
 remove_symlink "$HERDR_CONFIG_DIR/config.toml" "herdr config"
 remove_symlink "$HERDR_CONFIG_DIR/scripts" "herdr scripts"
+command -v herdr >/dev/null 2>&1 && herdr plugin unlink keveen.workflow >/dev/null 2>&1 || true
+
+# Remove Claude Code skills linked from this repo (the official herdr skill is not a link and stays)
+echo -e "\n${RED}🤖 Removing Claude Code skills...${NC}"
+for skill in "$DOTFILES_DIR"/claude/skills/*/; do
+    remove_symlink "$HOME/.claude/skills/$(basename "$skill")" "Claude skill $(basename "$skill")"
+done
 
 # Remove Nushell configuration
 echo -e "\n${RED}🐚 Removing Nushell configuration...${NC}"
@@ -62,6 +74,25 @@ echo -e "\n${RED}🚀 Removing Starship, atuin, lazygit, git and Colima configur
 remove_symlink "$HOME/.config/starship.toml" "Starship"
 remove_symlink "$HOME/.config/atuin/config.toml" "atuin"
 remove_symlink "$HOME/Library/Application Support/lazygit/config.yml" "lazygit"
+remove_symlink "$HOME/.local/bin/theme" "theme command"
+# Leftover link from before `tema` was renamed to `theme` (only if it points into this repo)
+if [ -L "$HOME/.local/bin/tema" ] && [[ "$(readlink "$HOME/.local/bin/tema")" == "$DOTFILES_DIR/"* ]]; then
+    echo -e "${YELLOW}🔗 Removing old symlink: $HOME/.local/bin/tema${NC}"
+    rm "$HOME/.local/bin/tema"
+fi
+for cmd in lazysql-kc wsql wsql-write resterm-pick; do
+    remove_symlink "$HOME/.local/bin/$cmd" "$cmd command"
+done
+remove_symlink "$HOME/.local/bin/task" "task command"
+remove_symlink "$HOME/.local/bin/pr-view" "pr-view command"
+remove_symlink "$HOME/.local/bin/keymap-view" "keymap-view command"
+remove_symlink "$HOME/.local/bin/kb-ota" "kb-ota command"
+remove_symlink "$HOME/.config/nvim" "Neovim config"
+for t in prom-wiki catppuccin kanagawa gruvbox zenwritten; do
+    remove_symlink "$HOME/.config/atuin/themes/$t.toml" "atuin $t theme"
+    remove_symlink "$HOME/.config/bat/themes/$t.tmTheme" "bat $t theme"
+    remove_symlink "$HOME/Library/Application Support/resterm/themes/$t.toml" "resterm $t theme"
+done
 remove_symlink "$HOME/.gitconfig" "git config"
 remove_symlink "$HOME/.config/git/ignore" "git global ignore"
 remove_symlink "$HOME/.colima/_templates/default.yaml" "Colima template"

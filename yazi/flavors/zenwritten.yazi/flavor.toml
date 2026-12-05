@@ -1,0 +1,79 @@
+# Zenwritten Dark for yazi. Generated from prom-wiki.yazi by `theme generate`: do not edit here.
+[mgr]
+cwd             = { fg = "#66a5ad", bold = true }
+find_keyword    = { fg = "#b77e64", bold = true, underline = true }
+find_position   = { fg = "#b279a7", bold = true }
+marker_copied   = { fg = "#819b69", bg = "#819b69" }
+marker_cut      = { fg = "#de6e7c", bg = "#de6e7c" }
+marker_marked   = { fg = "#66a5ad", bg = "#66a5ad" }
+marker_selected = { fg = "#b77e64", bg = "#b77e64" }
+count_copied    = { fg = "#191919", bg = "#819b69" }
+count_cut       = { fg = "#191919", bg = "#de6e7c" }
+count_selected  = { fg = "#191919", bg = "#b77e64" }
+border_style    = { fg = "#4a4a4a" }
+
+[tabs]
+active   = { fg = "#191919", bg = "#a8a8a8", bold = true }
+inactive = { fg = "#a8a8a8", bg = "#202020" }
+
+[mode]
+normal_main = { fg = "#191919", bg = "#a8a8a8", bold = true }
+normal_alt  = { fg = "#a8a8a8", bg = "#202020" }
+select_main = { fg = "#191919", bg = "#b279a7", bold = true }
+select_alt  = { fg = "#b279a7", bg = "#202020" }
+unset_main  = { fg = "#191919", bg = "#de6e7c", bold = true }
+unset_alt   = { fg = "#de6e7c", bg = "#202020" }
+
+[indicator]
+parent  = { bg = "#262626" }
+current = { bg = "#383838", bold = true }
+preview = { underline = true }
+
+[status]
+perm_sep        = { fg = "#4a4a4a" }
+perm_type       = { fg = "#819b69" }
+perm_read       = { fg = "#b77e64" }
+perm_write      = { fg = "#de6e7c" }
+perm_exec       = { fg = "#66a5ad" }
+progress_normal = { fg = "#a8a8a8", bg = "#202020" }
+progress_error  = { fg = "#b77e64", bg = "#de6e7c" }
+
+[which]
+border          = { fg = "#a8a8a8" }
+cand            = { fg = "#66a5ad" }
+rest            = { fg = "#828282" }
+desc            = { fg = "#cf86c1" }
+separator_style = { fg = "#4a4a4a" }
+
+[confirm]
+border = { fg = "#a8a8a8" }
+title  = { fg = "#a8a8a8" }
+
+[spot]
+border   = { fg = "#a8a8a8" }
+title    = { fg = "#a8a8a8" }
+tbl_col  = { fg = "#a8a8a8" }
+tbl_cell = { fg = "#b77e64", reversed = true }
+
+[notify]
+title_info  = { fg = "#819b69" }
+title_warn  = { fg = "#b77e64" }
+title_error = { fg = "#de6e7c" }
+
+[pick]
+border = { fg = "#a8a8a8" }
+active = { fg = "#b279a7", bold = true }
+
+[input]
+border = { fg = "#a8a8a8" }
+
+[cmp]
+border = { fg = "#a8a8a8" }
+
+[tasks]
+border  = { fg = "#a8a8a8" }
+hovered = { fg = "#b279a7", bold = true }
+
+[help]
+border = { fg = "#a8a8a8" }
+chord  = { fg = "#66a5ad" }

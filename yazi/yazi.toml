@@ -1,0 +1,23 @@
+#:schema https://yazi-rs.github.io/schemas/yazi.json
+# yazi — terminal file manager (replaces Finder). Only what differs from the defaults.
+# Open with `y` in nushell (quitting with q leaves the shell in that folder) or as a popup: ctrl+a o y / ctrl+b ctrl+e.
+
+[mgr]
+ratio          = [ 1, 3, 4 ]   # parent folder | current folder | preview (preview larger than the default)
+sort_by        = "natural"     # file2 before file10
+sort_dir_first = true
+linemode       = "mtime"       # modified date beside the name, as in Finder (m s/p/n switches it)
+show_hidden    = true          # .env, .github, .gitignore… (. hides/shows them)
+show_symlink   = true
+scrolloff      = 5
+
+[preview]
+wrap     = "no"
+tab_size = 4
+
+# The default uses ${EDITOR:-vi}; here it falls back to nvim. Enter opens in nvim; O shows the other options
+# (open in the default macOS app, reveal in Finder).
+[opener]
+edit = [
+	{ run = '${EDITOR:-nvim} %s', desc = "nvim", block = true, for = "unix" },
+]
