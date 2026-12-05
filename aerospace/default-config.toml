@@ -2,17 +2,9 @@ config-version = 2
 persistent-workspaces = ['web', 'code', 'infra', 'term', 'chat', 'devops', 'music', 'observability', 'obsidian', 'scratch']
 
 after-startup-command = [
-    'exec-and-forget borders active_color=0xff00d0ff inactive_color=0xff2a2a2a width=3.0 style=round hidpi=on',
     'exec-and-forget open -a Ghostty',
-    'exec-and-forget open -a Obsidian',
-    'exec-and-forget open -a "ChatGPT Atlas"',
 ]
 
-exec-on-workspace-change = ['/bin/bash', '-c',
-  'sketchybar --trigger aerospace_workspace_change FOCUSED_WORKSPACE=$AEROSPACE_FOCUSED_WORKSPACE && sketchybar --trigger windows_on_spaces',
-]
-
-on-focus-changed = ['exec-and-forget sketchybar --trigger window_focus']
 start-at-login = true
 enable-normalization-flatten-containers = true
 enable-normalization-opposite-orientation-for-nested-containers = true
@@ -78,10 +70,6 @@ if.app-name-regex-substring = 'Ghostty'
 run = 'move-node-to-workspace code'
 
 [[on-window-detected]]
-if.app-id = 'com.openai.atlas'
-run = 'move-node-to-workspace web'
-
-[[on-window-detected]]
 if.app-name-regex-substring = 'Obsidian'
 run = 'move-node-to-workspace obsidian'
 
@@ -125,15 +113,11 @@ alt-r = 'mode resize'
 alt-w = 'mode windows'
 alt-m = 'mode move'
 
-alt-shift-i = 'exec-and-forget /Users/keveenmenezes/Documents/projects/dotfiles/aerospace/scripts/infra.sh'
-
 [mode.service.binding]
 esc = 'mode main'
 r = ['reload-config', 'mode main']
 t = ['exec-and-forget open -a /Applications/Ghostty.app', 'mode main']
-c = ['exec-and-forget open -a "Visual Studio Code"', 'mode main']
 o = ['exec-and-forget open -a Obsidian', 'mode main']
-a = ['exec-and-forget open -a "ChatGPT Atlas"', 'mode main']
 f = ['exec-and-forget open -a Finder', 'mode main']
 
 [mode.resize.binding]
