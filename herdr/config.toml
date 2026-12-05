@@ -59,9 +59,6 @@ move_pane_left = "prefix+shift+h"
 move_pane_down = "prefix+shift+j"
 move_pane_up = "prefix+shift+k"
 move_pane_right = "prefix+shift+l"
-# sidebar focus mode: only the workspaces that need you (blocked, finished unseen, a task ready proposal); also
-# ctrl+a w f
-toggle_sidebar_focus = "prefix+shift+f"
 
 [[keys.command]]
 key = "prefix+ctrl+g"
@@ -189,9 +186,8 @@ status_indicators = "symbols"
 sidebar_collapsed_mode = "compact"
 show_agent_labels_on_pane_borders = true
 prompt_new_tab_name = false
-# Ghostty window title (AeroSpace, Mission Control, cmd+tab): epic group, workspace and the task's stage (a segment
-# whose placeholder is empty disappears: no stage outside a task)
-window_title = "herdr · {group} · {workspace} · {$stage}"
+# Ghostty window title (AeroSpace, Mission Control, cmd+tab)
+window_title = "herdr · {workspace} · {tab}"
 
 # tab bar: zoom + task cycle trail + wiipo-pulse state + Claude plan quota (5h / 7d), saved by Claude Code's statusLine
 tab_bar_right = [
@@ -205,8 +201,8 @@ tab_bar_right = [
 ]
 tab_bar_right_separator = " · "
 
-# Rows for each agent. For Claude, two lines: where it is, then what it is working on (terminal title) with the
-# context bar on the right. The bar arrives as one of three tokens ($ctx_bar_ok, $ctx_bar_warn, $ctx_bar_high,
+# Rows for each agent. For Claude, two lines: where it is, then what it is working on (terminal title) and the
+# context bar. The bar arrives as one of three tokens ($ctx_bar_ok, $ctx_bar_warn, $ctx_bar_high,
 # from claude-statusline.sh) so each band gets its color: green < 50% <= orange < 80% <= red.
 [ui.sidebar.agents]
 rows = [["state_icon", "workspace", "tab"], ["agent"]]
@@ -216,22 +212,21 @@ claude = [
   ["state_icon", "workspace", "tab"],
   [
     { token = "terminal_title_stripped", fg = "#b6b6b6" },
-    "fill",
     { token = "$ctx_bar_ok", fg = "#98c379" },
     { token = "$ctx_bar_warn", fg = "#ff9e3b" },
     { token = "$ctx_bar_high", fg = "#f44747", bold = true },
   ],
 ]
 
-# Spaces: one line each. The colored bar before the name is the task's stage, reported by `task` as the $stage
-# workspace token (task/visual.sh): build blue, check yellow, ship green, paused grey, task without a stage dark
-# grey. The epic's controller has $role=epic instead: a ◆ in the epic's color (each row has one of the two; the
-# other is dropped with hide_empty). Rows idle for 4h dim.
+# Spaces: one line each. Before the name, the task's stage as reported by `task` in the $stage workspace token
+# (task/visual.sh), in its color: build blue, check yellow, ship green, paused grey; the epic's controller shows
+# $role (epic). The published herdr fork has no glyph/hide_empty/dim_idle_after/groups, so the stage shows as
+# its word and there is no group header (those options came from an unpublished local build).
 [ui.sidebar.spaces]
 rows = [[
   "state_icon",
-  { token = "$role", glyph = "◆ ", hide_empty = true, rules = [{ equals = "epic", fg = "#a579c3" }] },
-  { token = "$stage", glyph = "▮ ", hide_empty = true, rules = [
+  { token = "$role", rules = [{ equals = "epic", fg = "#a579c3" }] },
+  { token = "$stage", rules = [
     { equals = "build", fg = "#29b8db" },
     { equals = "check", fg = "#ffc066" },
     { equals = "ship", fg = "#98c379" },
@@ -240,22 +235,7 @@ rows = [[
   ] },
   "workspace",
 ]]
-dim_idle_after = "4h"
 
-# Group header (one group per epic, named by its short name, in the epic color, then a rule), one blank line between
-# groups: name, then on the right the most urgent member state
-# and the WIP (open tasks / limit) reported by `task`; past the limit it comes as $wip_over, in red. A group with no
-# agent working or blocked for 8h collapses (it opens again when a member is blocked, finishes or needs you).
-[ui.sidebar.groups]
-header = [
-  { token = "group", fg = "#a579c3", bold = true },
-  { token = "fill", char = "─", fg = "#333333" },
-  "state_icon",
-  "$wip",
-  { token = "$wip_over", fg = "#f44747" },
-]
-auto_collapse_after = "8h"
-gap = 1
 
 # macOS notification (via Ghostty) when a background agent finishes or needs you
 [ui.toast]

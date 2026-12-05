@@ -30,6 +30,7 @@ $env.PATH = ($env.PATH | split row (char esep) | prepend [
     ($env.HOME + "/.local/bin")
     "/opt/homebrew/opt/mysql-client/bin"
     "/opt/homebrew/opt/ruby/bin"
+    "/opt/homebrew/opt/rustup/bin"
     "/opt/homebrew/lib/ruby/gems/4.0.0/bin"
     ($env.HOME + "/Library/Android/sdk/cmdline-tools/latest/bin")
     ($env.HOME + "/Library/Android/sdk/platform-tools")

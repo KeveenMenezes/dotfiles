@@ -1,6 +1,8 @@
 tap "nikitabobko/tap"
 # Improved shell history for zsh, bash, fish and nushell
 brew "atuin"
+# Interpreted, interactive, object-oriented programming language
+brew "python@3.15"
 # Official Amazon AWS command-line interface
 brew "awscli"
 # Clone of cat(1) with syntax highlighting and Git integration
@@ -53,6 +55,8 @@ brew "resterm"
 brew "ripgrep"
 # Powerful, clean, object-oriented scripting language
 brew "ruby"
+# Rust toolchain installer
+brew "rustup"
 # Static analysis and lint tool, for (ba)sh scripts
 brew "shellcheck"
 # Autoformat shell script source code

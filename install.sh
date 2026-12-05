@@ -47,7 +47,8 @@ create_symlink() {
 # Homebrew packages (Brewfile)
 echo -e "\n${GREEN}🍺 Installing Homebrew packages from Brewfile...${NC}"
 if command -v brew >/dev/null 2>&1; then
-    brew bundle --file="$DOTFILES_DIR/Brewfile"
+    brew bundle --file="$DOTFILES_DIR/Brewfile" ||
+        echo -e "${YELLOW}⚠️  brew bundle did not finish (a cask may need your password); run it again: brew bundle --file=$DOTFILES_DIR/Brewfile${NC}"
 else
     echo -e "${YELLOW}⚠️  Homebrew not found — install it from https://brew.sh and run this script again${NC}"
 fi

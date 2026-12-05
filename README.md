@@ -113,7 +113,7 @@ change focus run after the menu closes. With `ui.popup_follows_focus` an open po
 instead of staying hidden on the tab it opened in.
 The installed herdr is a local build: 0.9.5 plus four commits from the fork
 [KeveenMenezes/herdr](https://github.com/KeveenMenezes/herdr), branch `keveen/main` (worktree
-`~/Documents/projects/herdr-worktrees/keveen`, built with Zig 0.16.0 from `~/.local/share/zig`):
+`~/Documents/projects/herdr-worktrees/keveen`, built with `cargo build --release` using Rust from `rustup` (Brewfile) and Zig 0.16.0 unpacked from ziglang.org into `~/.local/share/zig`; Homebrew ships a newer zig):
 `client.action.invoke` (menu leaves with `native = "<action>"`: copy mode, help, settings, detach, sidebar,
 swap panes, native dialogs…), `ui.popup_follows_focus` (an open popup follows the focused tab instead of being
 left hidden on its own), popup `position` (the `ctrl+a` menu sits at the bottom right) and `pane.move_to_edge`
