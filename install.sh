@@ -39,31 +39,26 @@ create_symlink() {
     ln -sf "$source" "$target"
 }
 
-# SketchyBar Configuration
-echo -e "\n${GREEN}🎨 Setting up SketchyBar configuration...${NC}"
-SKETCHYBAR_CONFIG_DIR="$HOME/.config/sketchybar"
-
-# Remove existing config directory if it exists and create symlink to entire directory
-if [ -d "$SKETCHYBAR_CONFIG_DIR" ]; then
-    echo -e "${YELLOW}📦 Backing up existing SketchyBar config${NC}"
-    mv "$SKETCHYBAR_CONFIG_DIR" "${SKETCHYBAR_CONFIG_DIR}.backup.$(date +%Y%m%d_%H%M%S)"
+# Homebrew packages (Brewfile)
+echo -e "\n${GREEN}🍺 Installing Homebrew packages from Brewfile...${NC}"
+if command -v brew >/dev/null 2>&1; then
+    brew bundle --file="$DOTFILES_DIR/Brewfile"
+else
+    echo -e "${YELLOW}⚠️  Homebrew not found — install it from https://brew.sh and run this script again${NC}"
 fi
 
-# Create parent directory and symlink
-mkdir -p "$(dirname "$SKETCHYBAR_CONFIG_DIR")"
-ln -sf "$DOTFILES_DIR/sketchbar" "$SKETCHYBAR_CONFIG_DIR"
-echo -e "${GREEN}🔗 Linked entire SketchyBar directory${NC}"
+# Login shell: nushell (asks for the admin password, then the account password)
+NU_BIN="/opt/homebrew/bin/nu"
+if [ -x "$NU_BIN" ] && [ "$(dscl . -read "$HOME" UserShell | awk '{print $2}')" != "$NU_BIN" ]; then
+    echo -e "\n${GREEN}🐚 Setting nushell as the login shell...${NC}"
+    grep -qx "$NU_BIN" /etc/shells || echo "$NU_BIN" | sudo tee -a /etc/shells >/dev/null
+    chsh -s "$NU_BIN"
+fi
 
 # AeroSpace Configuration
 echo -e "\n${GREEN}✈️ Setting up AeroSpace configuration...${NC}"
 AEROSPACE_CONFIG_DIR="$HOME/.config/aerospace"
 create_symlink "$DOTFILES_DIR/aerospace/default-config.toml" "$AEROSPACE_CONFIG_DIR/aerospace.toml"
-
-# VS Code Configuration
-echo -e "\n${GREEN}📝 Setting up VS Code configuration...${NC}"
-VSCODE_CONFIG_DIR="$HOME/Library/Application Support/Code/User"
-create_symlink "$DOTFILES_DIR/vs-code/settings.json" "$VSCODE_CONFIG_DIR/settings.json"
-create_symlink "$DOTFILES_DIR/vs-code/keybindings.json" "$VSCODE_CONFIG_DIR/keybindings.json"
 
 # Ghostty Configuration
 echo -e "\n${GREEN}👻 Setting up Ghostty configuration...${NC}"
@@ -121,7 +116,7 @@ fi
 echo -e "\n${GREEN}🐳 Setting up Colima template...${NC}"
 create_symlink "$DOTFILES_DIR/colima/default.yaml" "$HOME/.colima/_templates/default.yaml"
 
-for tool in nu starship atuin zoxide direnv fzf delta lazygit colima; do
+for tool in nu starship atuin zoxide direnv fzf delta lazygit lazydocker colima docker gitleaks herdr; do
     command -v "$tool" >/dev/null 2>&1 || echo -e "${YELLOW}⚠️  $tool not found — brew install $tool${NC}"
 done
 

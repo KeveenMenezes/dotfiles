@@ -1,4 +1,4 @@
-# Diff com delta (git config: core.pager). Backup em ~/.config/backup-terminal-20261113/
+# Diff com delta (git config: core.pager).
 git:
   pagers:
     - colorArg: always

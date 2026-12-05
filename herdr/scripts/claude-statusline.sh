@@ -16,7 +16,7 @@ $(jq -r '[
   ] | @tsv')
 EOF
 
-# a cota é da conta inteira: grava mesmo fora do herdr (ex.: terminal do VS Code)
+# a cota é da conta inteira: grava mesmo fora do herdr (ex.: outro terminal)
 if [ "$h5" != - ]; then
     mkdir -p "$(dirname "$CACHE")"
     printf '%s %s %s\n' "$h5" "$h5r" "$d7" > "$CACHE.tmp" && mv "$CACHE.tmp" "$CACHE"

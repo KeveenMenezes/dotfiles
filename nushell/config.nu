@@ -99,5 +99,3 @@ $env.config.color_config = {
 source ~/.zoxide.nu
 alias cd = z
 
-# Aliases
-alias vscode = code --enable-proposed-api=KeveenMenezes.prometheus

@@ -4,20 +4,12 @@ This repository contains configuration files and scripts for customizing your de
 
 ## Structure
 
+- **Brewfile** — every Homebrew package, cask and tap this setup needs. `install.sh` runs `brew bundle`; after installing something new, refresh it with `brew bundle dump --file=Brewfile --force --no-vscode`.
+
 - **aerospace/**
 	- `default-config.toml`: Configuration for the AeroSpace window manager, including workspace and focus change triggers, layout settings, and normalization options.
 
-- **sketchbar/**
-	- `sketchybarrc`: Main configuration script for SketchyBar, setting up appearance, colors, icons, helper processes, and plugins.
-	- `colors.sh`: Defines color palette variables for SketchyBar.
-	- `icons.sh`: Defines icon variables for use in SketchyBar.
-	- `items/`: Contains scripts for individual bar items (e.g., battery, CPU, Spotify, etc.).
-	- `plugins/`: Contains plugin scripts for extended bar functionality.
-	- `helper/`: Contains helper scripts and binaries for SketchyBar.
-
-- **vs-code/**
-	- `keybindings.json`: Custom keybindings for Visual Studio Code.
-	- `settings.json`: User settings for Visual Studio Code.
+- **desktop/** — wallpapers (`dragon.png`, `universe.png`). Set them in System Settings → Wallpaper.
 
 - **ghostty/**
 	- `config`: Ghostty terminal config. Opens straight into herdr, so reopening Ghostty reattaches to the running agents.
@@ -47,7 +39,7 @@ This repository contains configuration files and scripts for customizing your de
 
 - **lazygit/** — `config.yml`: diffs through delta, file tree, nvim as editor.
 
-- **colima/** — `default.yaml`: template for new Colima instances (`~/.colima/_templates/default.yaml`), Rosetta enabled for amd64 images. Colima rewrites the instance file itself, so it is not linked.
+- **colima/** — `default.yaml`: template for new Colima instances (`~/.colima/_templates/default.yaml`), Rosetta enabled for amd64 images. Colima rewrites the instance file itself, so it is not linked. The runtime is `docker`, so the `docker` CLI is installed (no Docker Desktop); lazydocker uses it too.
 
 ## Secrets and machine-only settings
 
@@ -102,8 +94,9 @@ The sidebar shows, for each Claude agent: state, where it runs, what it is doing
 
 ## Usage
 
-- Copy the contents of `sketchbar/` to your `~/.config/sketchybar` directory to apply the bar configuration.
-- Use the `aerospace/default-config.toml` for AeroSpace window manager customization.
-- Import the VS Code settings and keybindings for a personalized editor experience.
-- Install herdr (`brew install herdr`) and link `ghostty/` and `herdr/` into `~/.config/` (done by `install.sh`).
-- Terminal tools: `brew install nushell starship atuin zoxide direnv fzf git-delta lazygit colima`, then run `install.sh`.
+1. Install [Homebrew](https://brew.sh).
+2. Clone this repository to `~/dotfiles` and run `./install.sh`: it installs the `Brewfile`, sets nushell as the login shell (asks for your password) and links every config into place (existing files are backed up as `*.backup.<date>`).
+3. Optional machine-only files: `~/.gitconfig.local` and `nushell/autoload/local.nu` (see the `.example` templates).
+4. Claude Code: see [Claude Code setup](#claude-code-setup).
+
+`./uninstall.sh` removes the links and restores the most recent backups.
