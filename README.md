@@ -21,7 +21,7 @@ This repository contains configuration files and scripts for customizing your de
 - **bin/theme** + **themes/** — switches the whole terminal theme: `theme prometheus | catppuccin | kanagawa | gruvbox | zenwritten` (or `ctrl+a s t`). Prometheus is the base; every other theme is a color table `themes/<theme>/map.tsv` (Prometheus hex → theme hex, bijective, so switching back is exact). It rewrites the colors of herdr, starship, nushell, Ghostty and the Claude statusline; points Ghostty/resterm/yazi/wiipo-pulse/Neovim at the theme by name (Neovim uses the official catppuccin, kanagawa, gruvbox and zenwritten colorschemes); writes the Claude Code theme `~/.claude*/themes/tema.json` (selected as `"theme": "custom:tema"` in settings; open sessions reload it on the spot): Catppuccin, Kanagawa, Gruvbox and Zenwritten have their own Claude colors (`claude/themes/<theme>.json`, generated from `claude/themes/fonte.json` by `theme generate`, so they switch live), while Prometheus uses Claude's `dark-ansi`, which takes the terminal palette (the Ghostty theme); and swaps the `# >>> tema` blocks of lazygit, lazydocker, gh-dash, atuin, lazysql and the nushell autoload (fzf, bat/delta). `theme generate` regenerates the other themes' files (blocks, bat, atuin, resterm, Ghostty) from the prom-wiki ones, and `theme restore` copies back the backup taken before the first switch. The current theme is kept in `~/.config/tema`.
 
 - **herdr/** — [herdr](https://herdr.dev), terminal multiplexer built for AI coding agents
-	- `config.toml`: Prometheus theme (promo-wiki palette over the Ghostty ANSI colors, transparent panels), nushell panes, one-line workspace rows with the task's stage bar (`▮`, colors in the Tasks section), group headers with the epic's WIP, idle rows dimmed after 4h, quiet groups collapsed after 8h, a compact rail, a focus mode (`prefix+shift+f` / `ctrl+a w f`: only what needs you), two-line Claude agent rows with a context bar (`▰▰▰▱▱`), the task cycle trail and Claude plan quota in the tab bar, the window title `herdr · <group> · <workspace> · <stage>`, popups. Several options exist only in the local fork (`feat/sidebar-visual`).
+	- `config.toml`: Prometheus theme (promo-wiki palette over the Ghostty ANSI colors, transparent panels), nushell panes, one-line workspace rows with the task's stage bar (`▮`, colors in the Tasks section), group headers with the epic's WIP, idle rows dimmed after 4h, quiet groups collapsed after 8h, a compact rail, a focus mode (`prefix+shift+f` / `ctrl+a w f`: only what needs you), two-line Claude agent rows with a context bar (`▰▰▰▱▱`), the task cycle trail and Claude plan quota in the tab bar, the window title `herdr · <group> · <workspace> · <stage>`, popups. The stage bar (`glyph`/`hide_empty` on a token), the right-aligned context bar (`fill`) and the focus mode (`toggle_sidebar_focus`) come from the fork's `keveen/main` (see the herdr section below); group headers, idle dimming and the `{group}`/`{$stage}` window title still come only from the unpublished local build (`feat/sidebar-visual`).
 	- `scripts/task-trail.sh`: tab bar segment with the focused task's cycle trail and `⚑ N` (`task visual trail`).
 	- `scripts/claude-statusline.sh`: Claude Code `statusLine`. Reports model, context and the context bar to the herdr sidebar, caches the plan quota (`rate_limits` 5h/7d) and prints a compact line inside Claude Code.
 	- `scripts/claude-quota.sh`: tab bar segment that shows the cached quota (`5h 23% ↻ 1h14m · 7d 41%`).
@@ -112,15 +112,19 @@ end-to-end run against an isolated herdr session (`tests/e2e.sh`).
 herdr shows one popup at a time (a second one gets `ui_busy`), so menu actions that open another popup or
 change focus run after the menu closes. With `ui.popup_follows_focus` an open popup follows the focused tab
 instead of staying hidden on the tab it opened in.
-The installed herdr is a local build: 0.9.5 plus five commits from the fork
+The installed herdr is a local build: 0.9.5 plus the commits of the fork
 [KeveenMenezes/herdr](https://github.com/KeveenMenezes/herdr), branch `keveen/main` (worktree
 `~/Documents/personal/herdr-worktrees/keveen`, built with `cargo build --release` using Rust from `rustup` (Brewfile) and Zig 0.16.0 unpacked from ziglang.org into `~/.local/share/zig`; Homebrew ships a newer zig; point `ZIG` at it: `ZIG=$(find ~/.local/share/zig -maxdepth 2 -name zig -type f) cargo build --release`):
 `client.action.invoke` (menu leaves with `native = "<action>"`: copy mode, help, settings, detach, sidebar,
 swap panes, native dialogs…), `ui.popup_follows_focus` (an open popup follows the focused tab instead of being
 left hidden on its own), popup `position` (the `ctrl+a` menu sits at the bottom right), `pane.move_to_edge`
-(`prefix shift+h/j/k/l`, `ctrl+a p h/j/k/l`) and a rounded, macOS-like look: panes,
+(`prefix shift+h/j/k/l`, `ctrl+a p h/j/k/l`), a rounded, macOS-like look (panes,
 popups, dialogs and notifications always draw `╭╮╰╯` corners, and with `ui.rounded_tabs = true` each tab
-is a pill with filled half-circle ends (Nerd Font Powerline glyphs). It replaces the Homebrew binary, so `brew upgrade herdr` or
+is a pill with filled half-circle ends, Nerd Font Powerline glyphs), and in the sidebar: `glyph`/`hide_empty` on a
+`{ token = … }` entry (draws a fixed glyph such as `▮ ` in the rule's color instead of the value; an empty value
+drops out), the `fill` row item (takes the width left on the line, pushing the rest right; `char` for a rule) and
+the `toggle_sidebar_focus` action (`prefix shift+f`, `ctrl+a w f`: the Spaces list keeps only what needs you, plus
+the focused space). It replaces the Homebrew binary, so `brew upgrade herdr` or
 `brew reinstall herdr` brings back the official build, where those options and leaves stop working until the
 commits are rebased and rebuilt; the original 0.9.5 binary is kept in `~/.local/share/herdr-local/`. To switch
 a running server, `herdr server live-handoff --import-exe <binary>`, then reopen Ghostty (the tab bar and
