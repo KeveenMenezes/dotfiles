@@ -112,16 +112,22 @@ end-to-end run against an isolated herdr session (`tests/e2e.sh`).
 herdr shows one popup at a time (a second one gets `ui_busy`), so menu actions that open another popup or
 change focus run after the menu closes. With `ui.popup_follows_focus` an open popup follows the focused tab
 instead of staying hidden on the tab it opened in.
-The installed herdr is a local build: 0.9.5 plus four commits from the fork
+The installed herdr is a local build: 0.9.5 plus five commits from the fork
 [KeveenMenezes/herdr](https://github.com/KeveenMenezes/herdr), branch `keveen/main` (worktree
-`~/Documents/personal/herdr-worktrees/keveen`, built with `cargo build --release` using Rust from `rustup` (Brewfile) and Zig 0.16.0 unpacked from ziglang.org into `~/.local/share/zig`; Homebrew ships a newer zig):
+`~/Documents/personal/herdr-worktrees/keveen`, built with `cargo build --release` using Rust from `rustup` (Brewfile) and Zig 0.16.0 unpacked from ziglang.org into `~/.local/share/zig`; Homebrew ships a newer zig; point `ZIG` at it: `ZIG=$(find ~/.local/share/zig -maxdepth 2 -name zig -type f) cargo build --release`):
 `client.action.invoke` (menu leaves with `native = "<action>"`: copy mode, help, settings, detach, sidebar,
 swap panes, native dialogs…), `ui.popup_follows_focus` (an open popup follows the focused tab instead of being
-left hidden on its own), popup `position` (the `ctrl+a` menu sits at the bottom right) and `pane.move_to_edge`
-(`prefix shift+h/j/k/l`, `ctrl+a p h/j/k/l`). It replaces the Homebrew binary, so `brew upgrade herdr` or
+left hidden on its own), popup `position` (the `ctrl+a` menu sits at the bottom right), `pane.move_to_edge`
+(`prefix shift+h/j/k/l`, `ctrl+a p h/j/k/l`) and a rounded, macOS-like look (no option, always on): panes,
+popups, dialogs and notifications draw `╭╮╰╯` corners, and tabs are pills with Powerline half-circle caps
+(`U+E0B6`/`U+E0B4`, which Ghostty draws with its built-in Nerd Font symbols). It replaces the Homebrew binary, so `brew upgrade herdr` or
 `brew reinstall herdr` brings back the official build, where those options and leaves stop working until the
 commits are rebased and rebuilt; the original 0.9.5 binary is kept in `~/.local/share/herdr-local/`. To switch
-a running server, `herdr server live-handoff --import-exe <binary>`, then reopen Ghostty.
+a running server, `herdr server live-handoff --import-exe <binary>`, then reopen Ghostty (the tab bar and
+popups are drawn by the client, which only picks up the new binary when it reattaches). Installing the build:
+the Cellar file and its `bin/` folder are read-only, and macOS kills a binary overwritten in place (exit 137),
+so remove it and copy a new file, then sign it ad hoc: `chmod u+w <bin> <bin>/herdr && rm <bin>/herdr && cp
+target/release/herdr <bin>/ && codesign --force -s - <bin>/herdr && chmod 555 <bin> <bin>/herdr`.
 herdr is pinned in Homebrew (`brew pin herdr`) so `brew upgrade` leaves the local build alone. For a new herdr
 release: rebase `keveen/main` on the new tag and rebuild, then `brew unpin herdr && brew upgrade herdr`, copy
 the new binary over the one in the new Cellar folder, `herdr server live-handoff --import-exe <it>`, reopen
