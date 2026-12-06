@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
 # kq — read-only Elasticsearch / Kibana queries from the terminal (and for the "lookup" Claude agent).
 #
-#   kq login [URL]                    stores your API key in the Keychain (asks for it); URL = the Elasticsearch
-#                                     endpoint, default $KQ_URL (set it in the work folder's .envrc)
+#   kq login [URL]                    stores your credential in the Keychain (asks for it). URL: default $KQ_URL
+#                                     (the work folder's .envrc). Two kinds, detected from what you paste:
+#                                     - Kibana session: URL = Kibana, credential = the `sid` cookie of your logged-in
+#                                       browser (DevTools → Application → Cookies → sid). Queries go through Kibana's
+#                                       console proxy (what Dev Tools uses), with your own read permissions; no API key
+#                                       needed. Lasts while the Kibana session does: on 401, run kq login again.
+#                                     - API key: URL = the Elasticsearch endpoint, credential = encoded or id:api_key
 #   kq esql '<ES|QL query>' [--json]  runs ES|QL; prints a table (or JSON)
 #   kq es GET|POST <path> [json]      raw call; POST only to search endpoints (_search, _count, _query, …)
 #   kq indices [pattern]              index list with health, docs and size
 #   kq whoami                         which user/key is in use
 #
-# The key is a Kibana/Elasticsearch API key of your own (Kibana → Stack Management → API keys), stored
-# in the Keychain (service "kq", account = the endpoint host); it is never printed. No company URL lives here:
-# this repository is public.
+# The credential lives in the Keychain (service "kq", account = the host) and is never printed or passed on a
+# command line. No company URL lives here: this repository is public.
 set -euo pipefail
 
 SERVICE=kq
@@ -19,9 +23,14 @@ CONF="${XDG_CONFIG_HOME:-$HOME/.config}/kq/url"
 die() { echo "kq: $*" >&2; exit 1; }
 url() {
     local u=${KQ_URL:-}
-    [[ -n $u ]] || u=$(cat "$CONF" 2>/dev/null || true)
-    [[ -n $u ]] || die "login missing: run kq login <elasticsearch-url>"
+    [[ -n $u ]] || u=$(sed -n 1p "$CONF" 2>/dev/null || true)
+    [[ -n $u ]] || die "login missing: run kq login <url>"
     echo "${u%/}"
+}
+mode() { # kibana (session cookie) | apikey, as stored by the last kq login for this host
+    local m=""
+    [[ $(sed -n 1p "$CONF" 2>/dev/null) == "$(url)" ]] && m=$(sed -n 2p "$CONF" 2>/dev/null)
+    echo "${m:-apikey}"
 }
 host() { local h=${1#*://}; echo "${h%%/*}"; }
 key() {
@@ -32,19 +41,28 @@ key() {
 
 # curl with the key passed through a header file, so it never shows up in the process list
 call() {
-    local method=$1 path=$2 body=${3:-} u k hdr out status=000
+    local method=$1 path=$2 body=${3:-} u k hdr out status=000 target
     u=$(url)
     k=$(key)
     hdr=$(mktemp)
     out=$(mktemp)
-    printf 'Authorization: ApiKey %s\nContent-Type: application/json\n' "$k" >"$hdr"
+    if [[ $(mode) == kibana ]]; then
+        # Kibana console proxy: always POST to Kibana; the real method and path go in the query string
+        printf 'Cookie: sid=%s\nkbn-xsrf: kq\nx-elastic-internal-origin: Kibana\nContent-Type: application/json\n' "$k" >"$hdr"
+        target="$u/api/console/proxy?method=$method&path=$(jq -rn --arg p "/${path#/}" '$p|@uri')"
+        method=POST
+    else
+        printf 'Authorization: ApiKey %s\nContent-Type: application/json\n' "$k" >"$hdr"
+        target="$u/${path#/}"
+    fi
     local args=(-sS -m "${KQ_TIMEOUT:-60}" -o "$out" -w '%{http_code}' -X "$method" -H @"$hdr")
     [[ -n $body ]] && args+=(--data-binary "$body")
-    status=$(curl "${args[@]}" "$u/${path#/}") || true
+    status=$(curl "${args[@]}" "$target") || true
     rm -f "$hdr"
     cat "$out"
     rm -f "$out"
-    [[ $status == 2* ]] || { echo >&2; die "HTTP $status on $method /${path#/}"; }
+    [[ $status == 401 ]] && { echo >&2; die "login expired or missing (HTTP 401): run kq login"; }
+    [[ $status == 2* ]] || { echo >&2; die "HTTP $status on $2"; }
 }
 
 read_only() { # POST is allowed only on endpoints that read
@@ -55,19 +73,25 @@ read_only() { # POST is allowed only on endpoints that read
 
 case ${1:-} in
 login)
-    u=${2:-${KQ_URL:-$(cat "$CONF" 2>/dev/null || true)}}
-    [[ -n $u ]] || read -rp "Elasticsearch URL: " u
+    u=${2:-${KQ_URL:-$(sed -n 1p "$CONF" 2>/dev/null || true)}}
+    [[ -n $u ]] || read -rp "URL (Kibana or Elasticsearch): " u
     u=${u%/}
-    read -rsp "API key (encoded, or id:api_key): " k
+    read -rsp "Kibana sid cookie, or API key (encoded / id:api_key): " k
     echo
-    [[ $k == *:* ]] && k=$(printf '%s' "$k" | base64)
+    k=${k#sid=}
+    if [[ $k == Fe26.* ]]; then
+        m=kibana
+    else
+        m=apikey
+        [[ $k == *:* ]] && k=$(printf '%s' "$k" | base64)
+    fi
     security add-generic-password -U -s "$SERVICE" -a "$(host "$u")" -l "kq: $(host "$u")" -w "$k"
     mkdir -p "$(dirname "$CONF")"
-    echo "$u" >"$CONF"
+    printf '%s\n%s\n' "$u" "$m" >"$CONF"
     KQ_URL=$u "$0" whoami
     ;;
 whoami)
-    call GET _security/_authenticate | jq -r '"\(.username) · \(.authentication_type) · realm \(.authentication_realm.name)"'
+    call GET _security/_authenticate | jq -r '"\(.username) · roles \(.roles | join(",")) · \(.authentication_type) · via '"$(mode)"'"'
     ;;
 esql)
     [[ -n ${2:-} ]] || die "usage: kq esql '<query>' [--json]"
