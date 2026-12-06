@@ -178,6 +178,8 @@ accent = "#29b8db"
 # an open popup follows the focused tab instead of staying hidden in the tab where it opened (local build)
 popup_follows_focus = true
 tab_bar_position = "top"
+# thin half-circle outlines at the ends of each tab (Nerd Font Powerline glyphs; local build)
+rounded_tabs = true
 # attention queue: blocked agents first, then the ones that finished
 agent_panel_sort = "priority"
 # distinct shapes per state (besides color), easier to read than dots alone
