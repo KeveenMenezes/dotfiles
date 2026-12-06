@@ -12,7 +12,7 @@ This repository contains configuration files and scripts for customizing your de
 
 - **android/** — `install-sdk.sh`: Android SDK without Android Studio in `~/Library/Android/sdk` (the path `env.nu` uses): command-line tools, `platform-tools` (adb), `build-tools;35.0.0` and `platforms;android-35`. Run it by hand; it asks you to accept the SDK licenses.
 
-- **desktop/** — wallpapers (`dragon.png`, `universe.png`). Set them in System Settings → Wallpaper.
+- **desktop/** — wallpapers (`dragon.png`, `universe.png`). Set them in System Settings → Wallpaper. `chrome-dark-icon.swift` draws a dark Chrome icon and sets it on the app (install.sh runs it; Ghostty needs Privacy & Security → App Management, and a Chrome update drops it: run `swift desktop/chrome-dark-icon.swift` again).
 
 - **ghostty/**
 	- `config`: Ghostty terminal config. Opens straight into herdr, so reopening Ghostty reattaches to the running agents.
@@ -560,6 +560,11 @@ The sidebar shows, for each Claude agent: state, where it runs, what it is doing
 3. Optional machine-only files: `~/.gitconfig.local` and `nushell/autoload/local.nu` (see the `.example` templates).
 4. Android SDK (optional): `./android/install-sdk.sh`.
 5. Aspire CLI (after the .NET SDK): `dotnet tool install -g Aspire.Cli`.
-6. Claude Code: see [Claude Code setup](#claude-code-setup).
+6. Repositories the configs read from: `gh repo clone KeveenMenezes/zmk-for-crosses ~/Documents/projects/zmk-for-crosses`
+   (branch `feat/fluxo`; `keymap-view` reads its `img/crosses.yaml`) and `gh repo clone KeveenMenezes/agent-manager.nvim
+   ~/Documents/projects/work/agent-manager.nvim` (private; Neovim skips the plugin without it).
+7. Keyboard (Crosses): macOS must see it as ANSI, `sudo defaults write /Library/Preferences/com.apple.keyboardtype
+   keyboardtype -dict-add "24926-7504-0" -int 40` (then reconnect it), with the "Brazilian – Pro" input source.
+8. Claude Code: see [Claude Code setup](#claude-code-setup).
 
 `./uninstall.sh` removes the links and restores the most recent backups.

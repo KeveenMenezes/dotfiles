@@ -17,6 +17,8 @@ brew "direnv"
 brew "docker"
 # Emulates the detach feature of screen
 brew "dtach"
+# Modern, maintained replacement for ls
+brew "eza"
 # Simple, fast and user-friendly alternative to find
 brew "fd"
 # Command-line fuzzy finder written in Go
@@ -86,3 +88,5 @@ cask "ghostty"
 # Knowledge base that works on top of a local folder of plain text Markdown files
 cask "obsidian"
 cask "session-manager-plugin"
+# Microsoft Azure CLI (task: Azure Boards epics and work items; az extension add --name azure-devops)
+cask "azure-cli"

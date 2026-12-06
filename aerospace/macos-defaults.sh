@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# macOS preferences that suit AeroSpace and the keyboard. Idempotent.
+# macOS preferences that suit AeroSpace, the keyboard and the dark theme. Idempotent.
 # Some only take effect after logging out and back in (key repeat, Spaces).
 set -euo pipefail
 
@@ -21,6 +21,10 @@ defaults write com.apple.dock expose-group-apps -bool true
 defaults write -g InitialKeyRepeat -int 12
 defaults write -g KeyRepeat -int 2
 defaults write -g ApplePressAndHoldEnabled -bool false
+
+# Dark mode, with the dark icon and widget style (macOS 26+: Appearance > Icon & widget style > Dark).
+defaults write -g AppleInterfaceStyle -string Dark
+defaults write -g AppleIconAppearanceTheme -string RegularDark
 
 killall Dock 2>/dev/null || true
 echo "Preferences saved. Log out and back in for key repeat and Spaces to take effect."

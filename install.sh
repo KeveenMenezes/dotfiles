@@ -49,6 +49,10 @@ echo -e "\n${GREEN}🍺 Installing Homebrew packages from Brewfile...${NC}"
 if command -v brew >/dev/null 2>&1; then
     brew bundle --file="$DOTFILES_DIR/Brewfile" ||
         echo -e "${YELLOW}⚠️  brew bundle did not finish (a cask may need your password); run it again: brew bundle --file=$DOTFILES_DIR/Brewfile${NC}"
+    # Azure Boards for task (az boards)
+    if command -v az >/dev/null 2>&1 && ! az extension show --name azure-devops >/dev/null 2>&1; then
+        az extension add --name azure-devops --only-show-errors
+    fi
 else
     echo -e "${YELLOW}⚠️  Homebrew not found — install it from https://brew.sh and run this script again${NC}"
 fi
@@ -65,8 +69,14 @@ fi
 echo -e "\n${GREEN}✈️ Setting up AeroSpace configuration...${NC}"
 AEROSPACE_CONFIG_DIR="$HOME/.config/aerospace"
 create_symlink "$DOTFILES_DIR/aerospace/default-config.toml" "$AEROSPACE_CONFIG_DIR/aerospace.toml"
-# macOS preferences for AeroSpace and the keyboard (desktop click, native tiling, Spaces, key repeat)
+# macOS preferences for AeroSpace, the keyboard and the dark theme (desktop click, native tiling, Spaces, key repeat, dark icons)
 bash "$DOTFILES_DIR/aerospace/macos-defaults.sh"
+# Dark Chrome icon (Google ships no dark variant). Needs Ghostty under Privacy & Security > App Management;
+# Chrome updates drop it, so run this again after one.
+if [ -d "/Applications/Google Chrome.app" ]; then
+    swift "$DOTFILES_DIR/desktop/chrome-dark-icon.swift" ||
+        echo -e "${YELLOW}⚠️  Chrome icon not set: allow Ghostty under Privacy & Security > App Management${NC}"
+fi
 
 # Ghostty Configuration
 echo -e "\n${GREEN}👻 Setting up Ghostty configuration...${NC}"
