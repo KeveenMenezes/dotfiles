@@ -120,8 +120,7 @@ swap panes, native dialogs…), `ui.popup_follows_focus` (an open popup follows 
 left hidden on its own), popup `position` (the `ctrl+a` menu sits at the bottom right), `pane.move_to_edge`
 (`prefix shift+h/j/k/l`, `ctrl+a p h/j/k/l`) and a rounded, macOS-like look: panes,
 popups, dialogs and notifications always draw `╭╮╰╯` corners, and with `ui.rounded_tabs = true` each tab
-ends in a thin Powerline half-circle outline (`U+E0B7`/`U+E0B5`, which Ghostty draws with its built-in Nerd
-Font symbols). It replaces the Homebrew binary, so `brew upgrade herdr` or
+is a box with those same corners (the tab row takes three lines instead of one). It replaces the Homebrew binary, so `brew upgrade herdr` or
 `brew reinstall herdr` brings back the official build, where those options and leaves stop working until the
 commits are rebased and rebuilt; the original 0.9.5 binary is kept in `~/.local/share/herdr-local/`. To switch
 a running server, `herdr server live-handoff --import-exe <binary>`, then reopen Ghostty (the tab bar and
