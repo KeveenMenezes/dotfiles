@@ -116,6 +116,22 @@ if command -v herdr >/dev/null 2>&1; then
     mkdir -p "$HOME/.claude/skills/herdr"
     herdr --skill > "$HOME/.claude/skills/herdr/SKILL.md"
 fi
+# The work account (CLAUDE_CONFIG_DIR=~/.claude-wiipo, set by ~/Documents/wiipo/.envrc) gets the same skills,
+# statusline and herdr hook once it exists (after its first /login)
+W="$HOME/.claude-wiipo"
+if [ -d "$W" ]; then
+    mkdir -p "$W/skills"
+    for skill in "$DOTFILES_DIR"/claude/skills/*/; do
+        skill=$(basename "$skill")
+        [ -L "$W/skills/$skill" ] || create_symlink "$DOTFILES_DIR/claude/skills/$skill" "$W/skills/$skill"
+    done
+    command -v herdr >/dev/null 2>&1 && mkdir -p "$W/skills/herdr" && herdr --skill >"$W/skills/herdr/SKILL.md"
+    if [ -f "$HOME/.claude/settings.json" ] && command -v jq >/dev/null 2>&1; then
+        [ -f "$W/settings.json" ] || echo '{}' >"$W/settings.json"
+        jq --slurpfile p "$HOME/.claude/settings.json" '. + ($p[0] | {statusLine, hooks} | with_entries(select(.value != null)))' \
+            "$W/settings.json" >"$W/settings.json.tmp" && mv "$W/settings.json.tmp" "$W/settings.json"
+    fi
+fi
 
 # Nushell Configuration
 echo -e "\n${GREEN}🐚 Setting up Nushell configuration...${NC}"
@@ -191,8 +207,9 @@ create_symlink "$DOTFILES_DIR/colima/default.yaml" "$HOME/.colima/_templates/def
 # lazysql: the real config stays outside the repo (lazysql writes connections into it); passwords in the Keychain via lazysql-kc
 echo -e "\n${GREEN}🗄️  Setting up lazysql...${NC}"
 # database and API helpers: lazysql-kc (lazysql with Keychain secrets), wsql / wsql-write (the DEV SQL Server for
-# agents: reads, and writes that ask the user), resterm-pick (which resterm collection); each only when present
-for cmd in lazysql-kc wsql wsql-write resterm-pick; do
+# agents: reads, and writes that ask the user), resterm-pick (which resterm collection), kq (read-only Elasticsearch
+# queries; kq login stores the API key in the Keychain); each only when present
+for cmd in lazysql-kc wsql wsql-write resterm-pick kq; do
     [ -e "$DOTFILES_DIR/bin/$cmd" ] && create_symlink "$DOTFILES_DIR/bin/$cmd" "$HOME/.local/bin/$cmd"
 done
 LAZYSQL_CFG="$HOME/Library/Application Support/lazysql/config.toml"

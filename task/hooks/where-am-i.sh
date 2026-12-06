@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # SessionStart hook (global, both Claude accounts): when Claude starts in a repository outside any task or epic folder
-# (under ~/Documents/wiipo/projects or ~/Documents/projects, dotfiles itself excepted), one line of context asks the
+# (under ~/Documents/wiipo/projects or ~/Documents/personal, dotfiles itself excepted), one line of context asks the
 # agent to find out which task the work belongs to. A notice, never a block; silent everywhere else.
 set -euo pipefail
 input=$(cat || true)
 dir=$(jq -r '.cwd // empty' <<<"$input" 2>/dev/null || true)
 dir=${dir:-$PWD}
 case $dir/ in
-"$HOME"/Documents/wiipo/projects/* | "$HOME"/Documents/projects/*) ;;
+"$HOME"/Documents/wiipo/projects/* | "$HOME"/Documents/personal/*) ;;
 *) exit 0 ;;
 esac
-case $dir/ in "$HOME"/Documents/projects/dotfiles/*) exit 0 ;; esac
+case $dir/ in "$HOME"/Documents/personal/dotfiles/*) exit 0 ;; esac
 d=$dir
 while [[ $d != / && $d != "$HOME" ]]; do # inside a task or epic folder: nothing to say
     [[ -f $d/TASK.md || -f $d/EPIC.md ]] && exit 0

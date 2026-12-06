@@ -3,7 +3,7 @@
 #
 #   task/tests/e2e.sh            (from inside a herdr pane)
 #
-# Everything lives in a throwaway folder under ~/Documents/projects (a folder the personal Claude account
+# Everything lives in a throwaway folder under ~/Documents/personal (a folder the personal Claude account
 # already trusts, so the real `claude` starts without the trust prompt). Azure (`az`) and GitHub (`gh`) are
 # fakes; git repositories are local. Claude is real: agents start without a prompt, except one "reply OK" on
 # Haiku that proves a role resumes its own session. The tk session, the folder and the Claude transcripts the
@@ -21,7 +21,7 @@ if "$H" session list --json | jq -e --arg s "$SESSION" '.sessions[] | select(.na
     echo "a herdr '$SESSION' session already exists; delete it first (herdr session delete $SESSION)"; exit 2
 fi
 
-T="$HOME/Documents/projects/.task-e2e-$$"
+T="$HOME/Documents/personal/.task-e2e-$$"
 CLAUDE_PROJ_PREFIX="$HOME/.claude/projects/$(sed 's#[/.]#-#g' <<<"$T")"
 PASS=0 FAIL=0
 export TASK_NOTIFY=0 # no herdr notifications from the test's ready proposals
@@ -902,11 +902,11 @@ check "account cue: the board header" grep -q 'work · ' <<<"$(BOARD_COLS=200 BO
 
 echo "S3: the SessionStart nudge outside task folders"
 wh() { jq -nc --arg c "$1" '{cwd: $c}' | HOME="$2" bash "$DOT/task/hooks/where-am-i.sh" | jq -r '.hookSpecificOutput.additionalContext // empty'; }
-FH="$T/fakehome"; mkdir -p "$FH/Documents/projects/somerepo" "$FH/Documents/projects/dotfiles" "$FH/Documents/projects/tasks/t1/somerepo"
-touch "$FH/Documents/projects/tasks/t1/TASK.md"
-check "a repo outside any task: one line asks which task" grep -q 'ask the user which task' <<<"$(wh "$FH/Documents/projects/somerepo" "$FH")"
-check "inside a task folder: silent" test -z "$(wh "$FH/Documents/projects/tasks/t1/somerepo" "$FH")"
-check "dotfiles itself: silent" test -z "$(wh "$FH/Documents/projects/dotfiles" "$FH")"
+FH="$T/fakehome"; mkdir -p "$FH/Documents/personal/somerepo" "$FH/Documents/personal/dotfiles" "$FH/Documents/personal/tasks/t1/somerepo"
+touch "$FH/Documents/personal/tasks/t1/TASK.md"
+check "a repo outside any task: one line asks which task" grep -q 'ask the user which task' <<<"$(wh "$FH/Documents/personal/somerepo" "$FH")"
+check "inside a task folder: silent" test -z "$(wh "$FH/Documents/personal/tasks/t1/somerepo" "$FH")"
+check "dotfiles itself: silent" test -z "$(wh "$FH/Documents/personal/dotfiles" "$FH")"
 check "elsewhere: silent" test -z "$(wh "$T" "$FH")"
 echo "hub (task pick): one screen"
 "$TASK" stage w2 build >/dev/null 2>&1

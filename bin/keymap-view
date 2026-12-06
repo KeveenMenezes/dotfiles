@@ -16,7 +16,7 @@ import tty
 
 import yaml
 
-PATH = os.environ.get("KEYMAP_YAML", os.path.expanduser("~/Documents/projects/zmk-for-crosses/img/crosses.yaml"))
+PATH = os.environ.get("KEYMAP_YAML", os.path.expanduser("~/Documents/personal/zmk-for-crosses/img/crosses.yaml"))
 FIRST = ["Fluxo", "Func", "NumSetas", "Pontuacao", "Base", "Mouse"]  # layer names as defined in the keymap
 W = 12  # width of each key
 ACC, DIM, TXT, HOLD, BOLD, R = "\033[38;2;41;184;219m", "\033[38;2;80;80;80m", "\033[38;2;182;182;182m", "\033[38;2;165;121;195m", "\033[1m", "\033[0m"

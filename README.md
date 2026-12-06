@@ -45,6 +45,7 @@ This repository contains configuration files and scripts for customizing your de
 - **bin/resterm-pick** — asks which resterm collection to open (fzf), then runs `resterm -R` in its folder; `resterm-pick swap` skips the menu. Collections live in `~/.config/resterm/collections.tsv` (local, `name<TAB>folder<TAB>description`; template `resterm/collections.tsv.example`). In herdr: `prefix+ctrl+u` or `ctrl+a o r`.
 - **bin/wsql, bin/wsql-write** — the DEV SQL Server for agents and scripts: `wsql` reads (read-only twice over), `wsql-write` writes and asks the user every time (a separate name for a permission rule). Connection from the lazysql config, password from the Keychain only through sqlcmd's environment; details in `sql/README.md`.
 - **bin/lazysql-kc** — opens lazysql with the `${env:NAME}` placeholders of its config filled from the macOS Keychain (service `lazysql`). `lazysql-kc set NAME` stores a secret, `lazysql-kc list` shows which are present.
+- **bin/kq** — read-only Elasticsearch queries for logs and traces (and for the `lookup` agent): `kq esql '<query>'`, `kq es GET|POST <path> [json]` (POST only to search endpoints), `kq indices [pattern]`, `kq whoami`. `kq login` stores your own API key (Kibana → Stack Management → API keys) in the Keychain; the endpoint comes from `KQ_URL` (the work folder's `.envrc`).
 
 - **lazysql/** — `config.toml.example`: template for `~/Library/Application Support/lazysql/config.toml`. The real file is not linked: lazysql writes saved connections into it.
 
@@ -113,7 +114,7 @@ change focus run after the menu closes. With `ui.popup_follows_focus` an open po
 instead of staying hidden on the tab it opened in.
 The installed herdr is a local build: 0.9.5 plus four commits from the fork
 [KeveenMenezes/herdr](https://github.com/KeveenMenezes/herdr), branch `keveen/main` (worktree
-`~/Documents/projects/herdr-worktrees/keveen`, built with `cargo build --release` using Rust from `rustup` (Brewfile) and Zig 0.16.0 unpacked from ziglang.org into `~/.local/share/zig`; Homebrew ships a newer zig):
+`~/Documents/personal/herdr-worktrees/keveen`, built with `cargo build --release` using Rust from `rustup` (Brewfile) and Zig 0.16.0 unpacked from ziglang.org into `~/.local/share/zig`; Homebrew ships a newer zig):
 `client.action.invoke` (menu leaves with `native = "<action>"`: copy mode, help, settings, detach, sidebar,
 swap panes, native dialogs…), `ui.popup_follows_focus` (an open popup follows the focused tab instead of being
 left hidden on its own), popup `position` (the `ctrl+a` menu sits at the bottom right) and `pane.move_to_edge`
@@ -355,7 +356,7 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   [--all]` warns when TASK.md passes 12 KB or EPIC.md 10 KB, naming the biggest sections (long reviews or
   inventories belong in `analises/*.md`, linked); the Stop hook adds the same warning once per stage.
 - **Spaces:** work (`TASK_ROOT`, Azure, `feature/`) and personal (`TASK_PERSONAL_ROOT` under
-  `~/Documents/projects`, GitHub, `feat/`). The folders' `.envrc` pick the gh and Claude accounts, so agents
+  `~/Documents/personal`, GitHub, `feat/`). The folders' `.envrc` pick the gh and Claude accounts, so agents
   only need the right working folder.
 - **herdr: only work in progress is on screen.** `task epic open` opens the epic's `control` tab: the
   **controller** agent (plans, hands out, follows up; doesn't edit code) and the **hub pane** next to it. A task
@@ -560,9 +561,9 @@ The sidebar shows, for each Claude agent: state, where it runs, what it is doing
 3. Optional machine-only files: `~/.gitconfig.local` and `nushell/autoload/local.nu` (see the `.example` templates).
 4. Android SDK (optional): `./android/install-sdk.sh`.
 5. Aspire CLI (after the .NET SDK): `dotnet tool install -g Aspire.Cli`.
-6. Repositories the configs read from: `gh repo clone KeveenMenezes/zmk-for-crosses ~/Documents/projects/zmk-for-crosses`
+6. Repositories the configs read from: `gh repo clone KeveenMenezes/zmk-for-crosses ~/Documents/personal/zmk-for-crosses`
    (branch `feat/fluxo`; `keymap-view` reads its `img/crosses.yaml`) and `gh repo clone KeveenMenezes/agent-manager.nvim
-   ~/Documents/projects/work/agent-manager.nvim` (private; Neovim skips the plugin without it).
+   ~/Documents/personal/agent-manager.nvim` (private; Neovim skips the plugin without it).
 7. Keyboard (Crosses): macOS must see it as ANSI, `sudo defaults write /Library/Preferences/com.apple.keyboardtype
    keyboardtype -dict-add "24926-7504-0" -int 40` (then reconnect it), with the "Brazilian – Pro" input source.
 8. Claude Code: see [Claude Code setup](#claude-code-setup).

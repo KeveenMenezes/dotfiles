@@ -10,8 +10,8 @@ TASK_REPOS_DIR="$HOME/Documents/empresa/projects"
 
 # Personal space: tasks of personal projects, whose epics are GitHub issues with sub-issues.
 # Keep it under the folder whose .envrc selects the personal gh / Claude accounts.
-TASK_PERSONAL_ROOT="$HOME/Documents/projects/tasks"
-TASK_PERSONAL_REPOS_DIR="$HOME/Documents/projects"
+TASK_PERSONAL_ROOT="$HOME/Documents/personal/tasks"
+TASK_PERSONAL_REPOS_DIR="$HOME/Documents/personal"
 TASK_PERSONAL_BRANCH_PREFIX=feat
 
 # Other folders with projects (shown in the picker as projects, without a task)
@@ -35,7 +35,7 @@ TASK_EFFORT_tester=medium
 
 # Quick capture outside a task (task capture)
 TASK_INBOX="$HOME/Documents/empresa/Inbox.md"
-TASK_PERSONAL_INBOX="$HOME/Documents/projects/Inbox.md"
+TASK_PERSONAL_INBOX="$HOME/Documents/personal/Inbox.md"
 
 # Layout (task/layout.sh): auto = one workspace per open task in the epic's group when herdr has workspace
 # groups, else one tab per open task in the epic workspace; "tabs" forces the latter.
