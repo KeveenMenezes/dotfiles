@@ -44,13 +44,16 @@ CLAUDE_PROPRIO=(catppuccin kanagawa gruvbox zenwritten)
 CLAUDE_BASE_ANSI=(zenwritten)
 # themes without an official yazi flavor: the flavor comes from prom-wiki.yazi through the table (yazi/flavors/<theme>.yazi)
 YAZI_GERADO=(zenwritten)
+# Ghostty: the built-in theme (its own palette and background) instead of the file generated from prom-wiki.
+# The `foreground =` override in ghostty/config is off for these themes.
+declare -A GHOSTTY_NATIVO=([catppuccin]="Catppuccin Mocha" [kanagawa]="Kanagawa Wave" [gruvbox]="Gruvbox Dark" [zenwritten]="Zenwritten Dark")
 declare -A ROTULO=([prometheus]="Prometheus" [catppuccin]="Catppuccin Mocha" [kanagawa]="Kanagawa Wave" [gruvbox]="Gruvbox Dark" [zenwritten]="Zenwritten Dark")
 
 # 1. files whose colors are swapped through the table
 MAPPED=(
   "$DOT/herdr/config.toml"
   "$DOT/starship/starship.toml"
-  "$DOT/nushell/config.nu"
+  "$DOT/nushell/theme-colors.nu"
   "$DOT/ghostty/config"
   "$DOT/herdr/scripts/claude-statusline.sh"
 )
@@ -164,17 +167,26 @@ set_blocks() { # prom-wiki | catppuccin | kanagawa | gruvbox | zenwritten
     block_remove "$target"
     block_add "$target" "$dir/$block" "$where"
   done
-  cp "$dir/nushell.nu" "$NU_AUTOLOAD"
+  # fzf/bat block + the recolored nushell colors; open shells re-source this file at their next prompt
+  cat "$dir/nushell.nu" "$DOT/nushell/theme-colors.nu" >"$NU_AUTOLOAD"
   mkdir -p "$(dirname "$PULSE_THEME")"
   # wiipo-pulse has no Zenwritten: use prom-wiki, which is also gray
   if [[ $1 == zenwritten ]]; then printf prom-wiki >"$PULSE_THEME"; else printf '%s' "$1" >"$PULSE_THEME"; fi
 }
 
-# Ghostty, resterm and yazi point to the theme by name
+# Ghostty, resterm and yazi point to the theme by name (Ghostty: its built-in theme when it has one)
 set_names() { # theme
   local nome
   nome=$(theme_name "$1")
-  rewrite "$GHOSTTY_CFG" sed -E "s/^theme = .*/theme = $nome/"
+  local gt=${GHOSTTY_NATIVO[$1]:-$nome} nat=0
+  [[ -n ${GHOSTTY_NATIVO[$1]:-} ]] && nat=1
+  # also drops a `background =` line left by an earlier version
+  rewrite "$GHOSTTY_CFG" awk -v t="$gt" -v nat="$nat" '
+    /^background = / { next }
+    /^theme = / { print "theme = " t; next }
+    nat == 1 && /^foreground = / { print "# " $0; next }
+    nat == 0 && /^# foreground = / { sub(/^# /, ""); print; next }
+    { print }'
   [[ -f $RESTERM_SETTINGS ]] && rewrite "$RESTERM_SETTINGS" sed -E "s/^default_theme = \".*\"$/default_theme = \"$nome\"/"
   rewrite "$YAZI_THEME" sed -E "s/^(dark|light)( *)= *\".*\"$/\\1\\2= \"$(yazi_flavor "$1")\"/"
   set_claude "$nome" "${ROTULO[$1]}"
@@ -206,6 +218,21 @@ set_claude() { # theme-name label (the label shows up in /theme)
   done
 }
 
+# Once (on 2026-12-06) tema.json was found holding the previous theme right after a quick switch. Checks
+# again 2 s later against the theme active THEN (a newer switch wins) and rewrites it if it differs.
+claude_verify() {
+  (
+    sleep 2
+    src="$DOT/claude/themes/$(theme_name "$(current)").json"
+    [[ -f $src ]] || exit 0
+    for d in "${CLAUDE_DIRS[@]}"; do
+      f="$d/themes/tema.json"
+      [[ -f $f ]] && ! cmp -s "$src" "$f" && cat "$src" >"$f"
+    done
+    exit 0
+  ) </dev/null >/dev/null 2>&1 &
+}
+
 all_files() {
   local t
   printf '%s\n' "${MAPPED[@]}" "$GHOSTTY_CFG" "$RESTERM_SETTINGS" "$YAZI_THEME" "$PULSE_THEME" "$NU_AUTOLOAD"
@@ -233,22 +260,31 @@ backup_once() {
   say "backup of the current state in $dir"
 }
 
+# Ghostty reloads its config on SIGUSR2 (all windows, no ⌘⇧, needed)
+reload_ghostty() {
+  local pids
+  pids=$(ps -axo pid=,command= | awk '$2 == "/Applications/Ghostty.app/Contents/MacOS/ghostty" { print $1 }')
+  [[ -n $pids ]] && kill -USR2 $pids 2>/dev/null && say "Ghostty reloaded"
+}
+
 reload() {
   command -v herdr >/dev/null && HERDR_ENV=1 herdr server reload-config >/dev/null 2>&1 && say "herdr reloaded"
   command -v bat >/dev/null && bat cache --build >/dev/null 2>&1 || true
-  say "Ghostty: reload with ⌘⇧, (or open a new window)"
-  say "Neovim, resterm, lazysql, yazi and shells: applies to the ones opened from now on"
+  claude_verify
+  reload_ghostty || say "Ghostty: reload with ⌘⇧, (or open a new window)"
+  say "open nushell shells pick it up at the next prompt; lines already printed keep their old colors"
+  say "Neovim, resterm, lazysql and yazi: applies to the ones opened from now on"
 }
 
 apply() { # prometheus | catppuccin | kanagawa | gruvbox | zenwritten
-  local want=$1 now
+  local want=$1 t
   lock
-  now=$(current)
   backup_once
-  if [[ $want != "$now" ]]; then
-    [[ $now != prometheus ]] && apply_map "$now" volta
-    [[ $want != prometheus ]] && apply_map "$want" ida
-  fi
+  # Back to Prometheus through EVERY table, not only the recorded one: a file left in another theme
+  # (git checkout/stash in the dotfiles, an interrupted switch) is healed instead of mixing colors.
+  # Safe because no target hex repeats across tables nor appears in Prometheus.
+  for t in "${GERADOS[@]}"; do apply_map "$t" volta; done
+  [[ $want != prometheus ]] && apply_map "$want" ida
   set_names "$want"
   set_blocks "$(theme_name "$want")"
   mkdir -p "$STATE_DIR"
