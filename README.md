@@ -118,9 +118,10 @@ The installed herdr is a local build: 0.9.5 plus five commits from the fork
 `client.action.invoke` (menu leaves with `native = "<action>"`: copy mode, help, settings, detach, sidebar,
 swap panes, native dialogs…), `ui.popup_follows_focus` (an open popup follows the focused tab instead of being
 left hidden on its own), popup `position` (the `ctrl+a` menu sits at the bottom right), `pane.move_to_edge`
-(`prefix shift+h/j/k/l`, `ctrl+a p h/j/k/l`) and a rounded, macOS-like look (no option, always on): panes,
-popups, dialogs and notifications draw `╭╮╰╯` corners, and tabs are pills with Powerline half-circle caps
-(`U+E0B6`/`U+E0B4`, which Ghostty draws with its built-in Nerd Font symbols). It replaces the Homebrew binary, so `brew upgrade herdr` or
+(`prefix shift+h/j/k/l`, `ctrl+a p h/j/k/l`) and a rounded, macOS-like look: panes,
+popups, dialogs and notifications always draw `╭╮╰╯` corners, and with `ui.rounded_tabs = true` each tab
+ends in a thin Powerline half-circle outline (`U+E0B7`/`U+E0B5`, which Ghostty draws with its built-in Nerd
+Font symbols). It replaces the Homebrew binary, so `brew upgrade herdr` or
 `brew reinstall herdr` brings back the official build, where those options and leaves stop working until the
 commits are rebased and rebuilt; the original 0.9.5 binary is kept in `~/.local/share/herdr-local/`. To switch
 a running server, `herdr server live-handoff --import-exe <binary>`, then reopen Ghostty (the tab bar and
