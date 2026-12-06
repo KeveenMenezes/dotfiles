@@ -191,8 +191,9 @@ status_indicators = "symbols"
 sidebar_collapsed_mode = "compact"
 show_agent_labels_on_pane_borders = true
 prompt_new_tab_name = false
-# Ghostty window title (AeroSpace, Mission Control, cmd+tab)
-window_title = "herdr · {workspace} · {tab}"
+# Ghostty window title (AeroSpace, Mission Control, cmd+tab): epic group, workspace and the task's stage (an empty
+# {group} or {$stage} disappears with its separator: no stage outside a task)
+window_title = "herdr · {group} · {workspace} · {$stage}"
 
 # tab bar: zoom + task cycle trail + wiipo-pulse state + Claude plan quota (5h / 7d), saved by Claude Code's statusLine
 tab_bar_right = [
@@ -227,7 +228,7 @@ claude = [
 # Spaces: one line each. The colored bar before the name is the task's stage, reported by `task` as the $stage
 # workspace token (task/visual.sh): build blue, check yellow, ship green, paused grey, task without a stage dark
 # grey. The epic's controller has $role=epic instead: a ◆ in the epic's color (each row has one of the two; the
-# other is dropped with hide_empty).
+# other is dropped with hide_empty). Rows idle for 4h dim.
 [ui.sidebar.spaces]
 rows = [[
   "state_icon",
@@ -241,6 +242,7 @@ rows = [[
   ] },
   "workspace",
 ]]
+dim_idle_after = "4h"
 
 
 # macOS notification (via Ghostty) when a background agent finishes or needs you
