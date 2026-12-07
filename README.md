@@ -234,6 +234,7 @@ below, `prefix` = `ctrl+b`.
 | `ctrl+a o y` | yazi (files) (`^b ^e`) |
 | `ctrl+a o d` | lazydocker (`^b ^d`) |
 | `ctrl+a o s` | lazysql (`^b ^s`) |
+| `ctrl+a o r` | resterm (collections) (`^b ^u`) |
 | `ctrl+a o p` | wiipo-pulse (q hides, Q quits) (`^b ^w`) |
 | `ctrl+a o k` | keyboard map (`^b ^k`) |
 | `ctrl+a o f` | floating shell (`^b f`) |
