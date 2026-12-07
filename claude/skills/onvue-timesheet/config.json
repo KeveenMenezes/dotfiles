@@ -1,0 +1,53 @@
+{
+  "onvue": {
+    "url": "https://raro-catalogo.herokuapp.com",
+    "cliente_id": 1246,
+    "browser_device_id": "37d1ca93-11ab-41cc-9769-4d2f39f9c40c"
+  },
+  "projects": {
+    "tarifas": { "id": 3032, "name": "Adequação Tarifas SWAP" },
+    "wiipoflex": { "id": 3034, "name": "PIX WiipoFlex" },
+    "3ds": { "id": 3033, "name": "Implementação 3DS" }
+  },
+  "default_project": "tarifas",
+
+  "day": { "start": "08:30", "lunch_start": "12:00", "lunch_end": "13:00", "hours": 8, "slot_minutes": 15 },
+
+  "trigger": {
+    "business_days_before_last": 3,
+    "hour": 9,
+    "minute": 30,
+    "claude_config_dir": "~/.claude-wiipo",
+    "herdr_group": "timesheet"
+  },
+
+  "azure": { "org": "https://dev.azure.com/wiipo", "project": "Wiipo", "lookback_days": 30 },
+
+  "meetings": {
+    "ignore": ["(?i)^cancelad[oa]", "(?i)almo[cç]o", "(?i)^bloqueio", "(?i)^foco"],
+    "rules": [
+      { "match": "(?i)\\btestes?\\b|homologa", "kind": "qa", "project": "tarifas" },
+      { "match": "(?i)taxas|tarifas|funds.?in|caminho do dinheiro|boleto|mandate|rc16|inatividade|saque", "kind": "meeting", "project": "tarifas" },
+      { "match": ".", "kind": "meeting", "project": "wiipoflex" }
+    ]
+  },
+
+  "dev": {
+    "rules": [
+      { "match": "(?i)\\bTED\\b|\\bpix\\b|wiipopay", "project": "wiipoflex" },
+      { "match": "(?i)\\b3ds\\b", "project": "3ds" },
+      { "match": ".", "project": "tarifas" }
+    ],
+    "max_items_per_day": 3,
+    "refinement_min_created": 4
+  },
+
+  "qa": {
+    "min_hours_per_day": 2,
+    "last_business_days": 6,
+    "project": "tarifas",
+    "text": "Apoio ao QA nos testes"
+  },
+
+  "extra_holidays": []
+}
