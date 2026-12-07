@@ -1,7 +1,9 @@
 #!/bin/sh
 # Claude Code statusLine (receives the official JSON on stdin):
 #   - publishes the agent's model and context to the herdr sidebar (tokens $model / $ctx_* and the bar
-#     $ctx_bar_ok|warn|high: "▰▰▰▱▱", one fifth per cell, one token per color band)
+#     $ctx_bar_ok|warn|high: "■ ■ ■ □ □", one fifth per square, one token per color band; ■/□ exist in
+#     JetBrainsMono Nerd Font Mono, so Ghostty draws them in one cell each — ▰/▱ came from a fallback font
+#     wider than the cell and spilled past the sidebar edge)
 #   - stores the plan quota (rate_limits 5h / 7d) for the herdr bar (claude-quota.sh)
 #   - prints a compact line for Claude Code itself
 export PATH="/opt/homebrew/bin:$PATH"
@@ -29,7 +31,11 @@ if [ -n "$HERDR_PANE_ID" ]; then
     set -- --token "model=$model"
     n=$(( (ctx + 19) / 20 )); [ "$n" -gt 5 ] && n=5
     bar=""; i=0
-    while [ $i -lt 5 ]; do if [ $i -lt "$n" ]; then bar="${bar}▰"; else bar="${bar}▱"; fi; i=$((i + 1)); done
+    while [ $i -lt 5 ]; do
+        [ $i -gt 0 ] && bar="$bar "
+        if [ $i -lt "$n" ]; then bar="${bar}■"; else bar="${bar}□"; fi
+        i=$((i + 1))
+    done
     for l in ok warn high; do
         if [ "$l" = "$lvl" ]; then set -- "$@" --token "ctx_$l=ctx $ctx%" --token "ctx_bar_$l=$bar"
         else set -- "$@" --clear-token "ctx_$l" --clear-token "ctx_bar_$l"; fi
