@@ -187,9 +187,9 @@ rounded_tabs = true
 agent_panel_sort = "priority"
 # distinct shapes per state (besides color), easier to read than dots alone
 status_indicators = "symbols"
-# smaller glyphs per state (the font has them all; "◐" from "symbols" is not in JetBrainsMono Nerd Font and came
-# from a wider fallback font); colors stay herdr's per state
-status_icons = { working = "•", blocked = "×", done = "▪", idle = "◦", unknown = "·" }
+# glyphs per state, all from JetBrainsMono Nerd Font and as big as the ◆ beside them ("◐" from "symbols" is not in
+# the font and came from a wider fallback font; • ◦ were too small); colors stay herdr's per state
+status_icons = { working = "●", blocked = "✕", done = "✓", idle = "○", unknown = "◌" }
 # collapsed sidebar: a rail with each workspace's state and its stage bar
 sidebar_collapsed_mode = "compact"
 show_agent_labels_on_pane_borders = true
