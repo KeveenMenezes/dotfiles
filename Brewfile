@@ -1,4 +1,5 @@
 tap "nikitabobko/tap"
+tap "vorssaint/tap"
 # Improved shell history for zsh, bash, fish and nushell
 brew "atuin"
 # Interpreted, interactive, object-oriented programming language
@@ -87,6 +88,8 @@ cask "font-jetbrains-mono-nerd-font"
 cask "ghostty"
 # Knowledge base that works on top of a local folder of plain text Markdown files
 cask "obsidian"
+# Menu bar toolkit with a Dynamic Island in the notch (official tap; signed, team 3D485NHW29)
+cask "vorssaint/tap/vorssaint"
 cask "session-manager-plugin"
 # Microsoft Azure CLI (task: Azure Boards epics and work items; az extension add --name azure-devops)
 cask "azure-cli"
