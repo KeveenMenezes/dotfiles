@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+# wiipo-tunnel — dev databases on localhost through AWS SSM (port forwarding via a bastion instance).
+#
+#   wiipo-tunnel [up] [NAME|all]     opens in the background (default: the first tunnel); renews the AWS SSO login if needed
+#   wiipo-tunnel fg [NAME]           same, in the foreground (ctrl+c closes it)
+#   wiipo-tunnel status              what is open (one line per tunnel: NAME open|closed 127.0.0.1:PORT)
+#   wiipo-tunnel down [NAME|all]     closes
+#   wiipo-tunnel log [NAME]          follows the log
+#
+# The SSM session drops after ~20 min idle: each tunnel reconnects on its own and a keepalive touches the
+# local port every 4 minutes. Listens on 127.0.0.1 only. If the AWS login expires the tunnel stops and leaves
+# its pid file behind; wiipo-pulse sees that and reopens it once the login is back.
+#
+# The infra names (instance, hosts) are not versioned: they live in ~/.config/wiipo-tunnel/config, KEY=value
+# lines (see bin/wiipo-tunnel.config.example): PROFILE, REGION, TARGET and one tunnel.NAME=HOST REMOTE_PORT LOCAL_PORT
+# per tunnel.
+set -euo pipefail
+
+CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/wiipo-tunnel/config"
+STATE="${XDG_CACHE_HOME:-$HOME/.cache}/wiipo-tunnel"
+mkdir -p "$STATE"
+
+# config: read line by line (never sourced)
+[[ -r $CONFIG ]] || { echo "no config at $CONFIG (copy bin/wiipo-tunnel.config.example from the dotfiles)" >&2; exit 1; }
+CFG_PROFILE="" REGION="" TARGET="" NAMES=()
+declare -A SPEC=()
+while IFS= read -r line || [[ -n $line ]]; do
+    line=${line%%#*}
+    [[ $line == *=* ]] || continue
+    key=${line%%=*} val=${line#*=}
+    key=${key//[[:space:]]/} val=$(echo "$val" | xargs) # trims and drops surrounding quotes
+    case $key in
+    PROFILE) CFG_PROFILE=$val ;;
+    REGION) REGION=$val ;;
+    TARGET) TARGET=$val ;;
+    tunnel.*)
+        name=${key#tunnel.}
+        [[ $name =~ ^[A-Za-z0-9_-]+$ ]] || { echo "bad tunnel name in $CONFIG: $name" >&2; exit 1; }
+        read -r h rp lp _ <<<"$val"
+        [[ -n $h && $rp =~ ^[0-9]+$ && $lp =~ ^[0-9]+$ ]] || { echo "bad line in $CONFIG: $key=$val (HOST REMOTE_PORT LOCAL_PORT)" >&2; exit 1; }
+        [[ -n ${SPEC[$name]:-} ]] || NAMES+=("$name")
+        SPEC[$name]="$h $rp $lp"
+        ;;
+    esac
+done <"$CONFIG"
+PROFILE=${AWS_PROFILE:-${CFG_PROFILE:-dev}}
+REGION=${REGION:-us-east-1}
+[[ -n $TARGET && ${#NAMES[@]} -gt 0 ]] || { echo "$CONFIG needs TARGET and at least one tunnel.NAME line" >&2; exit 1; }
+
+# name → remote host, remote port, local port
+spec() {
+    [[ -n ${SPEC[$1]:-} ]] || { echo "unknown tunnel: $1 (${NAMES[*]})" >&2; return 1; }
+    echo "${SPEC[$1]}"
+}
+names() { [[ ${1:-} == all ]] && echo "${NAMES[*]}" || echo "${1:-${NAMES[0]}}"; }
+
+killtree() { local c; for c in $(pgrep -P "$1"); do killtree "$c"; done; kill -TERM "$1" 2>/dev/null || true; }
+open_port() { nc -z -G 1 127.0.0.1 "$1" >/dev/null 2>&1; }
+pid_of() { local p; p=$(cat "$STATE/$1.pid" 2>/dev/null) && kill -0 "$p" 2>/dev/null && echo "$p"; }
+
+ensure_login() {
+    command -v session-manager-plugin >/dev/null || { echo "session-manager-plugin missing: brew install --cask session-manager-plugin" >&2; exit 1; }
+    aws sts get-caller-identity --profile "$PROFILE" >/dev/null 2>&1 || aws sso login --profile "$PROFILE"
+}
+
+# reconnect loop + keepalive (runs in the foreground or detached)
+run() {
+    local name=$1 host rport lport
+    read -r host rport lport < <(spec "$name")
+    trap 'for c in $(pgrep -P $$); do killtree "$c"; done; exit 0' INT TERM
+    (while sleep 240; do open_port "$lport" || true; done) &
+    while :; do
+        echo "[$(date '+%F %T')] $name: 127.0.0.1:$lport → $host:$rport"
+        aws ssm start-session --profile "$PROFILE" --region "$REGION" --target "$TARGET" \
+            --document-name AWS-StartPortForwardingSessionToRemoteHost \
+            --parameters "host=$host,portNumber=$rport,localPortNumber=$lport" || true
+        # an expired SSO login makes start-session fail at once: stop instead of looping
+        if ! aws sts get-caller-identity --profile "$PROFILE" >/dev/null 2>&1; then
+            echo "[$(date '+%F %T')] $name: AWS login expired — run: aws sso login --profile $PROFILE"
+            exit 1
+        fi
+        echo "[$(date '+%F %T')] $name: session ended, reconnecting in 2s"
+        sleep 2
+    done
+}
+
+up() {
+    local name lport
+    ensure_login
+    for name in $(names "${1:-}"); do
+        read -r _ _ lport < <(spec "$name")
+        if [[ -n $(pid_of "$name") ]] || open_port "$lport"; then
+            echo "$name: already open on 127.0.0.1:$lport"
+            continue
+        fi
+        nohup "$0" __run "$name" >"$STATE/$name.log" 2>&1 &
+        echo $! >"$STATE/$name.pid"
+        for _ in $(seq 1 30); do open_port "$lport" && break; sleep 0.5; done
+        if open_port "$lport"; then echo "$name: open on 127.0.0.1:$lport"; else echo "$name: not open yet, see: wiipo-tunnel log $name" >&2; fi
+    done
+}
+
+down() {
+    local name p
+    for name in $(names "${1:-all}"); do
+        spec "$name" >/dev/null
+        if p=$(pid_of "$name"); then
+            killtree "$p"
+            echo "$name: closed"
+        else
+            echo "$name: not running"
+        fi
+        rm -f "$STATE/$name.pid"
+    done
+}
+
+status() {
+    local name lport
+    for name in "${NAMES[@]}"; do
+        read -r _ _ lport < <(spec "$name")
+        if open_port "$lport"; then echo "$name  open    127.0.0.1:$lport"; else echo "$name  closed  127.0.0.1:$lport"; fi
+    done
+}
+
+case ${1:-up} in
+up) up "${2:-}" ;;
+fg) ensure_login; run "$(names "${2:-}")" ;;
+down) down "${2:-}" ;;
+status) status ;;
+log) name=$(names "${2:-}"); spec "$name" >/dev/null; tail -f "$STATE/$name.log" ;;
+__run) run "$2" ;;
+all) up all ;;
+*)
+    if [[ -n ${SPEC[$1]:-} ]]; then up "$1"; else sed -n '2,16p' "$0"; exit 1; fi
+    ;;
+esac

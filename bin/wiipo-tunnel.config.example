@@ -1,0 +1,14 @@
+# wiipo-tunnel config — copy to ~/.config/wiipo-tunnel/config and fill in (install.sh copies it if missing).
+# Not versioned there: it names company infrastructure. KEY=value lines, # starts a comment; read line by
+# line, never sourced.
+
+# AWS CLI profile with SSO (AWS_PROFILE overrides it) and region
+PROFILE=dev
+REGION=us-east-1
+# EC2 instance used as the SSM bastion
+TARGET=i-0123456789abcdef0
+
+# one line per tunnel: tunnel.NAME=REMOTE_HOST REMOTE_PORT LOCAL_PORT (127.0.0.1:LOCAL_PORT)
+# the first one is the default of `wiipo-tunnel up`; wiipo-pulse matches them to the lazysql config by local port
+tunnel.sql=sqlserver-db.xxxxxxxxxxxx.us-east-1.rds.amazonaws.com 1433 14330
+tunnel.pg=postgres-db.xxxxxxxxxxxx.us-east-1.rds.amazonaws.com 5432 15432
