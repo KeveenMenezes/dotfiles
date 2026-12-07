@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# resterm-pick — asks which resterm collection to open (fzf), then runs `resterm -R` in its folder.
+#
+#   resterm-pick           menu with every collection (name + description); esc quits
+#   resterm-pick NAME      skips the menu and opens the collection called NAME (e.g. resterm-pick swap)
+#
+# Collections live in ~/.config/resterm/collections.tsv, outside the repo (they point at work folders):
+# one per line, name<TAB>folder<TAB>description; blank lines and lines starting with # are ignored; ~ is
+# expanded in the folder. Template: resterm/collections.tsv.example in the dotfiles.
+# In herdr: prefix+ctrl+u or ctrl+a o r.
+set -euo pipefail
+
+# herdr popups start with a short PATH (appended: a PATH of your own still wins)
+export PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin"
+
+FILE="${XDG_CONFIG_HOME:-$HOME/.config}/resterm/collections.tsv"
+TEMPLATE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)/resterm/collections.tsv.example"
+
+die() { echo "resterm-pick: $*" >&2; exit 1; }
+
+case "${1:-}" in
+-h | --help) sed -n '2,10s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; exit 0 ;;
+esac
+
+[[ -f $FILE ]] || die "no collections file: $FILE
+create it from the template:  mkdir -p \"${FILE%/*}\" && cp \"$TEMPLATE\" \"$FILE\"
+then one line per collection: name<TAB>folder<TAB>description"
+
+# the valid lines, as name<TAB>folder<TAB>description
+collections() {
+    awk -F'\t' '/^[[:space:]]*(#|$)/ { next } NF >= 2 && $1 != "" && $2 != "" { print $1 "\t" $2 "\t" $3 }' "$FILE"
+}
+
+[[ -n $(collections) ]] || die "no collections in $FILE (format: name<TAB>folder<TAB>description)"
+
+name=${1:-}
+if [[ -z $name ]]; then
+    # menu: hidden name in field 1, aligned "name  description" shown from field 2
+    name=$(collections |
+        awk -F'\t' '{ n[NR] = $1; d[NR] = $3; if (length($1) > w) w = length($1) }
+                    END { for (i = 1; i <= NR; i++) printf "%s\t%-*s  %s\n", n[i], w, n[i], d[i] }' |
+        fzf --delimiter='\t' --with-nth=2 --no-sort --height=100% --reverse --prompt='resterm › ' \
+            --header='collection (esc quits)' |
+        cut -f1) || exit 0 # esc / ctrl-c: nothing chosen
+    [[ -n $name ]] || exit 0
+fi
+
+folder=$(collections | awk -F'\t' -v n="$name" '$1 == n { print $2; exit }')
+[[ -n $folder ]] || die "no collection named '$name' in $FILE (there are: $(collections | cut -f1 | paste -sd ' ' -))"
+
+# shellcheck disable=SC2088 # a literal ~ from the file, expanded here
+[[ $folder == "~" || $folder == "~/"* ]] && folder="$HOME${folder:1}"
+[[ -d $folder ]] || die "folder of '$name' not found: $folder"
+
+cd "$folder"
+exec resterm -R

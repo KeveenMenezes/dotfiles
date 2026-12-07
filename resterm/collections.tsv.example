@@ -1,0 +1,13 @@
+# resterm collections for bin/resterm-pick. Copy to ~/.config/resterm/collections.tsv (stays outside the repo,
+# since the folders are work paths) and add one line per collection:
+#
+#   name<TAB>folder<TAB>description
+#
+# - name: what `resterm-pick NAME` takes to skip the menu (e.g. resterm-pick swap); no spaces needed, must be unique
+# - folder: where resterm runs `resterm -R` (scans the .http/.rest files below it); ~ is expanded
+# - description: shown next to the name in the menu (optional)
+# Fields are separated by a real TAB, not spaces. Blank lines and lines starting with # are ignored.
+#
+# Examples (uncomment and adjust; the separators below are TABs):
+#swap	~/projects/swap-api/http	Swap API (dev)
+#billing	~/projects/billing/requests	Billing service
