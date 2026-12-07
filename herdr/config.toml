@@ -187,6 +187,9 @@ rounded_tabs = true
 agent_panel_sort = "priority"
 # distinct shapes per state (besides color), easier to read than dots alone
 status_indicators = "symbols"
+# smaller glyphs per state (the font has them all; "◐" from "symbols" is not in JetBrainsMono Nerd Font and came
+# from a wider fallback font); colors stay herdr's per state
+status_icons = { working = "•", blocked = "×", done = "▪", idle = "◦", unknown = "·" }
 # collapsed sidebar: a rail with each workspace's state and its stage bar
 sidebar_collapsed_mode = "compact"
 show_agent_labels_on_pane_borders = true
@@ -248,7 +251,8 @@ dim_idle_after = "4h"
 # Group header (one group per epic, named by its short name, in the epic color, then a rule), one blank line between
 # groups: name, then on the right the most urgent member state
 # and the WIP (open tasks / limit) reported by `task`; past the limit it comes as $wip_over, in red. A group with no
-# agent working or blocked for 8h collapses (it opens again when a member is blocked, finishes or needs you).
+# agent working or blocked for 8h collapses (it opens again when a member is blocked, finishes or needs you). The
+# tasks sit 2 columns in from the epic's controller (the member with $role, the group's parent).
 [ui.sidebar.groups]
 header = [
   { token = "group", fg = "#a579c3", bold = true },
@@ -259,6 +263,8 @@ header = [
 ]
 auto_collapse_after = "8h"
 gap = 1
+member_indent = 2
+member_indent_except = "$role"
 
 # macOS notification (via Ghostty) when a background agent finishes or needs you
 [ui.toast]

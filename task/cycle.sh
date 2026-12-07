@@ -93,9 +93,9 @@ cycle_label() { # id -> "<task label> · <stage>[ rN]", "<task label> · stage n
     return 0
 }
 
-cycle_relabel() { # id: the task's own workspace reports its stage as sidebar metadata (TASK_CYCLE=1); the label
+cycle_relabel() { # id: the task's own workspace reports its stage / needs_you as sidebar metadata on every stage
+    # change, approval and open (whatever TASK_CYCLE says: visual_report has its own TASK_VISUAL switch); the label
     # stays the plain name: the sidebar draws the stage as a colored bar (task/visual.sh)
-    [[ ${TASK_CYCLE:-0} == 1 ]] || return 0
     visual_report "$1"
 }
 

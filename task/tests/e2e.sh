@@ -1090,12 +1090,13 @@ check "the working agent's tab stays" test -n "$(tg tab list --workspace "$CW" |
 # the stage is sidebar metadata ($stage, $needs_you), never part of the name; the group gets its WIP
 W3=$(wsid w3)
 : >"$T/meta.log"
-TASK_CYCLE=1 "$TASK" stage w3 build >/dev/null 2>&1
+# TASK_CYCLE=0 (the default): stage, ready and approve report the tokens without the cycle panels
+TASK_CYCLE=0 "$TASK" stage w3 build >/dev/null 2>&1
 check "stage reports \$stage=build on the task workspace" grep -q "^rc=0 workspace report-metadata $W3 --source task --token stage=build --clear-token needs_you" "$T/meta.log"
 check "the name stays plain" test -n "$(wsid w3)"
-TASK_CYCLE=1 TASK_NOTIFY=0 "$TASK" ready w3 build --note "plan: e2e" >/dev/null 2>&1
+TASK_CYCLE=0 TASK_NOTIFY=0 "$TASK" ready w3 build --note "plan: e2e" >/dev/null 2>&1
 check "a ready proposal reports needs_you=ready" grep -q "^rc=0 workspace report-metadata $W3 --source task --token stage=build --token needs_you=ready" "$T/meta.log"
-TASK_CYCLE=1 TASK_CYCLE_ROLES=0 "$TASK" approve w3 >/dev/null 2>&1
+TASK_CYCLE=0 TASK_CYCLE_ROLES=0 "$TASK" approve w3 >/dev/null 2>&1
 eq "approval clears needs_you" "$(grep "report-metadata $W3" "$T/meta.log" | tail -1 | grep -o 'needs_you.*')" "needs_you"
 : >"$T/meta.log"
 TASK_CYCLE=1 "$TASK" open w3 --no-agent --no-focus >/dev/null 2>&1
