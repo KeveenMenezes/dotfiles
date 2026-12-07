@@ -245,6 +245,29 @@ if [ ! -e "$HOME/.config/task/config.sh" ]; then
 fi
 bash "$DOTFILES_DIR/task/deps.sh" || echo -e "${YELLOW}⚠️  Graph::Easy not installed: task map render shows the work order only${NC}"
 
+# wiipo-pulse (status panel of the Wiipo DEV access: VPN → SSO → tunnel → databases; herdr popup ctrl+a o p)
+# and wiipo-tunnel (the SSM tunnels it watches). The tunnel config is local: it names company infrastructure.
+echo -e "\n${GREEN}🩺 Setting up wiipo-pulse and wiipo-tunnel...${NC}"
+create_symlink "$DOTFILES_DIR/bin/wiipo-tunnel" "$HOME/.local/bin/wiipo-tunnel"
+if [ ! -e "$HOME/.config/wiipo-tunnel/config" ]; then
+    mkdir -p "$HOME/.config/wiipo-tunnel"
+    cp "$DOTFILES_DIR/bin/wiipo-tunnel.config.example" "$HOME/.config/wiipo-tunnel/config"
+    chmod 600 "$HOME/.config/wiipo-tunnel/config"
+    echo -e "${YELLOW}📝 Edit ~/.config/wiipo-tunnel/config (TARGET and the tunnel.NAME lines)${NC}"
+fi
+# rustup comes from the Brewfile (keg-only); the first run needs a toolchain
+export PATH="/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH"
+if command -v rustup >/dev/null 2>&1 && ! cargo --version >/dev/null 2>&1; then
+    rustup toolchain install stable --profile minimal && rustup default stable
+fi
+if cargo --version >/dev/null 2>&1; then
+    # binary in ~/.local/bin/wiipo-pulse (on the PATH herdr's pulse.sh sets); run again after changing the crate
+    cargo install --quiet --locked --path "$DOTFILES_DIR/wiipo-pulse" --root "$HOME/.local" ||
+        echo -e "${YELLOW}⚠️  wiipo-pulse did not build: cargo install --locked --path $DOTFILES_DIR/wiipo-pulse --root ~/.local${NC}"
+else
+    echo -e "${YELLOW}⚠️  cargo not found (brew install rustup): wiipo-pulse not installed${NC}"
+fi
+
 # Neovim (LazyVim). The dashboard images are not versioned (nvim/.gitignore)
 echo -e "\n${GREEN}📝 Setting up Neovim...${NC}"
 [ -L "$HOME/.config/nvim" ] || create_symlink "$DOTFILES_DIR/nvim" "$HOME/.config/nvim"
