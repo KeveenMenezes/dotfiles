@@ -392,6 +392,10 @@ bind = "prefix+ctrl+d"
 desc = "lazysql"
 bind = "prefix+ctrl+s"
 
+[o.r]
+desc = "resterm (collections)"
+bind = "prefix+ctrl+u"
+
 [o.p]
 desc = "wiipo-pulse (q hides, Q quits)"
 bind = "prefix+ctrl+w"

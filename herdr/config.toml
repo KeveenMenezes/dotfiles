@@ -88,6 +88,16 @@ description = "lazysql"
 width = "90%"
 height = "90%"
 
+# resterm collection picker (bin/resterm-pick, collections in ~/.config/resterm/collections.tsv); also ctrl+a o r.
+# On an error (no collections file, unknown folder) the popup waits a few seconds so the message can be read.
+[[keys.command]]
+key = "prefix+ctrl+u"
+type = "popup"
+command = "~/.local/bin/resterm-pick || sleep 4"
+description = "resterm (collections)"
+width = "90%"
+height = "90%"
+
 [[keys.command]]
 key = "prefix+ctrl+p"
 type = "popup"
