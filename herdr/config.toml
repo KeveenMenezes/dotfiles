@@ -213,7 +213,7 @@ tab_bar_right_separator = " · "
 # Rows for each agent. For Claude, two lines: where it is, then what it is working on (terminal title) with the
 # context bar on the right. The bar arrives as one of three tokens ($ctx_bar_ok, $ctx_bar_warn, $ctx_bar_high,
 # from claude-statusline.sh) so each band gets its color: green < 50% <= orange < 80% <= red. It is "▰▰▰▱▱" (5
-# columns, drawn from Menlo: see ghostty/config); what is right of "fill" keeps its width, so the title is what gets
+# columns, drawn from Arial Unicode MS: see ghostty/config); what is right of "fill" keeps its width, so the title is what gets
 # cut with "…".
 [ui.sidebar.agents]
 rows = [["state_icon", "workspace", "tab"], ["agent"]]

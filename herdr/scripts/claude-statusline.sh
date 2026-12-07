@@ -2,7 +2,7 @@
 # Claude Code statusLine (receives the official JSON on stdin):
 #   - publishes the agent's model and context to the herdr sidebar (tokens $model / $ctx_* and the bar
 #     $ctx_bar_ok|warn|high: "▰▰▰▱▱", one fifth per cell, one token per color band; ▰/▱ are missing from
-#     JetBrainsMono Nerd Font Mono, so ghostty/config maps them to Menlo, whose glyphs fit one cell — the
+#     JetBrainsMono Nerd Font Mono, so ghostty/config maps them to Arial Unicode MS, whose glyphs fit one cell with a gap — the
 #     default fallback, Apple Symbols, is wider than the cell and spilled past the sidebar edge)
 #   - stores the plan quota (rate_limits 5h / 7d) for the herdr bar (claude-quota.sh)
 #   - prints a compact line for Claude Code itself
