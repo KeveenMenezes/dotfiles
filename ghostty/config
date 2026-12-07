@@ -1,5 +1,9 @@
 font-family = JetBrainsMono Nerd Font Mono
 font-size = 12
+# Glyphs the font lacks: ▮ (task stage bar in the herdr sidebar) and ▰ ▱ (Claude context bar) come from Menlo,
+# monospaced, so each fits one cell. Without this the fallback is Apple Symbols, wider and taller than the cell:
+# the stage bar looked thick and the context bar spilled past the sidebar edge.
+font-codepoint-map = U+25AE,U+25B0-U+25B1=Menlo
 window-padding-x = 10
 window-padding-y = 10
 background-blur = macos-glass-regular
