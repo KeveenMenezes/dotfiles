@@ -182,8 +182,8 @@ key = "prefix+f"
 type = "popup"
 command = "/opt/homebrew/bin/nu"
 description = "floating shell"
-width = "85%"
-height = "80%"
+width = "98%"
+height = "96%"
 
 # ── Interface ──────────────────────────────────────────────────────────────
 [ui]
