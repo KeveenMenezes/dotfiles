@@ -13,7 +13,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Widget};
 use std::collections::{HashMap, VecDeque};
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 pub const W: u16 = 80;
 pub const H: u16 = 24;
@@ -22,7 +22,6 @@ pub struct View<'a> {
     pub snap: &'a Snapshot,
     pub checking: bool,
     pub pal: Palette,
-    pub next_in: Option<Duration>,
     pub notice: Option<&'a str>,
     pub hist: &'a Hist,
 }
@@ -181,7 +180,7 @@ pub fn spark(q: &VecDeque<Option<u64>>) -> Vec<(char, bool)> {
         .collect()
 }
 
-const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+const SPINNER: &str = "⠋";
 
 // columns inside the frame
 const C_RAIL: u16 = 3;
@@ -199,17 +198,15 @@ pub fn render(buf: &mut Buffer, r: Rect, v: &View) {
     let (bst, bar) = summary(s);
 
     // ── frame: title + overall dot left, clock right, keys in the bottom border
+    // no countdown and no spinner animation: the panel is drawn only when something changes, so it
+    // costs nothing between rounds (the round's clock and length say enough)
     let right = if v.checking {
-        let i = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_millis() / 100) as usize;
-        Line::from(vec![Span::styled(SPINNER[i % SPINNER.len()], Style::new().fg(p.accent)), Span::styled(" checking ", muted)])
+        Line::from(vec![Span::styled(SPINNER, Style::new().fg(p.accent)), Span::styled(" checking ", muted)])
     } else if let Some(at) = s.at {
-        let mut sp = vec![Span::styled(format!(" {}", clock(at)), muted), Span::styled(format!(" · {:.1}s", s.took.as_secs_f32()), dim)];
-        if let Some(d) = v.next_in {
-            sp.push(Span::styled(format!(" · next {:>2}s ", d.as_secs()), dim));
-        } else {
-            sp.push(Span::raw(" "));
-        }
-        Line::from(sp)
+        Line::from(vec![
+            Span::styled(format!(" {}", clock(at)), muted),
+            Span::styled(format!(" · {:.1}s · every {}s ", s.took.as_secs_f32(), crate::INTERVAL.as_secs()), dim),
+        ])
     } else {
         Line::default()
     };
@@ -275,7 +272,7 @@ pub fn render(buf: &mut Buffer, r: Rect, v: &View) {
         lines.push((Span::styled("›", Style::new().fg(p.accent).add_modifier(Modifier::BOLD)), n.to_string()));
     }
     if pending {
-        lines.push((Span::styled(SPINNER[0], stc(St::Pending)), "first round running…".into()));
+        lines.push((Span::styled(SPINNER, stc(St::Pending)), "first round running…".into()));
     } else if first_bad.is_none() {
         lines.push((Span::styled("✓", stc(St::Ok)), "nothing to do".into()));
     } else {
@@ -310,6 +307,7 @@ mod tests {
     use crate::checks::{DbCheck, Item, Tunnel};
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
+    use std::time::Duration;
 
     pub fn sample(ok: bool) -> Snapshot {
         let st = if ok { St::Ok } else { St::Fail };
@@ -342,7 +340,7 @@ mod tests {
             }
             push_hist(&mut hist, &x);
         }
-        let v = View { snap: s, checking: false, pal: crate::theme::palette("prom-wiki"), next_in: Some(Duration::from_secs(12)), notice: None, hist: &hist };
+        let v = View { snap: s, checking: false, pal: crate::theme::palette("prom-wiki"), notice: None, hist: &hist };
         t.draw(|f| draw(f, &v)).unwrap();
         let b = t.backend().buffer().clone();
         (0..h).map(|y| (0..w).map(|x| b[(x, y)].symbol().to_string()).collect::<String>()).collect()

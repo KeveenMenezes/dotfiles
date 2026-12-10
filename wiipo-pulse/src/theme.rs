@@ -1,5 +1,5 @@
-//! Colors. `bin/theme` writes the theme name to ~/.cache/wiipo-pulse/theme; the panel rereads it
-//! every second, so a switch shows up live. The palette is defined in prom-wiki colors and translated
+//! Colors. `bin/theme` writes the theme name to ~/.cache/wiipo-pulse/theme; the panel watches the
+//! file (kqueue, see events.rs), so a switch shows up live. The palette is defined in prom-wiki colors and translated
 //! to the other themes through the same tables `theme` uses (themes/<theme>/map.tsv, embedded at
 //! build time), so the panel always matches the rest of the terminal.
 

@@ -14,14 +14,15 @@ mod chain;
 mod checks;
 mod cmd;
 mod config;
+mod events;
+mod sc;
 mod state;
 mod theme;
 mod ui;
 
 use checks::{Checker, Snapshot, St, TunSt};
-use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
+use events::{Ev, Events, Key, Waker};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -31,12 +32,6 @@ const INTERVAL: Duration = Duration::from_secs(15);
 const REOPEN_EVERY: Duration = Duration::from_secs(60);
 const NOTICE_FOR: Duration = Duration::from_secs(20);
 
-static STOP: AtomicBool = AtomicBool::new(false);
-
-extern "C" fn on_signal(_: libc::c_int) {
-    STOP.store(true, Ordering::SeqCst);
-}
-
 enum Msg {
     Started,
     Snap(Box<Snapshot>),
@@ -44,11 +39,25 @@ enum Msg {
     Done(String),
 }
 
+/// The channel to the main thread, plus the kick that wakes it out of kevent.
+#[derive(Clone)]
+struct Tx(mpsc::Sender<Msg>, Waker);
+
+impl Tx {
+    fn send(&self, m: Msg) -> bool {
+        let ok = self.0.send(m).is_ok();
+        self.1.wake();
+        ok
+    }
+}
+
 fn main() {
     match std::env::args().nth(1).as_deref() {
         None => {
             if let Err(e) = run() {
-                eprintln!("wiipo-pulse: {e}");
+                // not eprintln!: it panics when stderr is a terminal that is gone
+                use std::io::Write;
+                let _ = writeln!(std::io::stderr(), "wiipo-pulse: {e}");
                 std::process::exit(1);
             }
         }
@@ -78,7 +87,6 @@ struct App {
     snap: Snapshot,
     checking: bool,
     theme: String,
-    next_at: Option<Instant>,
     notice: Option<(String, Instant)>,
     reopened: HashMap<String, Instant>,
     hist: ui::Hist,
@@ -91,26 +99,26 @@ impl App {
 }
 
 fn run() -> std::io::Result<()> {
-    // dtach dying (SIGHUP) or a kill (SIGTERM): leave the loop and clean up the state dir
-    // SAFETY: the handler only stores to an atomic
-    unsafe {
-        libc::signal(libc::SIGTERM, on_signal as *const () as libc::sighandler_t);
-        libc::signal(libc::SIGHUP, on_signal as *const () as libc::sighandler_t);
+    // SAFETY: isatty only inspects the fd
+    if unsafe { libc::isatty(0) } != 1 {
+        return Err(std::io::Error::other("needs a terminal (use --once for one round)"));
     }
+    let mut events = Events::new(&config::theme_file())?;
     let sd = state::StateDir::create(&state::tmp_root())?;
 
-    let (tx, rx) = mpsc::channel::<Msg>();
+    let (txc, rx) = mpsc::channel::<Msg>();
+    let tx = Tx(txc, events.waker());
     let (kick, kicked) = mpsc::channel::<()>();
     let tx_checker = tx.clone();
     std::thread::spawn(move || {
         let mut c = Checker::new();
         let mut force = true;
         loop {
-            if tx_checker.send(Msg::Started).is_err() {
+            if !tx_checker.send(Msg::Started) {
                 break;
             }
             let s = c.round(force);
-            if tx_checker.send(Msg::Snap(Box::new(s))).is_err() {
+            if !tx_checker.send(Msg::Snap(Box::new(s))) {
                 break;
             }
             // a kick (r, or a command that finished) rechecks every link; the timer may reuse SSO/GitHub
@@ -128,20 +136,21 @@ fn run() -> std::io::Result<()> {
         snap: Snapshot::default(),
         checking: true,
         theme: theme::current(),
-        next_at: None,
         notice: None,
         reopened: HashMap::new(),
         hist: ui::Hist::new(),
     };
-    let mut theme_read = Instant::now();
+    // The screen is drawn only when something it shows changed: a round, a key, a resize, the theme,
+    // a notice appearing or expiring. In between the thread sleeps in kevent.
     let res = (|| -> std::io::Result<()> {
-        while !STOP.load(Ordering::SeqCst) {
+        let mut dirty = true;
+        loop {
             while let Ok(m) = rx.try_recv() {
+                dirty = true;
                 match m {
                     Msg::Started => app.checking = true,
                     Msg::Snap(s) => {
                         app.checking = false;
-                        app.next_at = Some(Instant::now() + INTERVAL);
                         let _ = sd.write(&s.state());
                         reopen_dropped(&s, &mut app, &tx);
                         ui::push_hist(&mut app.hist, &s);
@@ -153,86 +162,95 @@ fn run() -> std::io::Result<()> {
                     }
                 }
             }
-            // the theme file is reread every second: `theme` switches show up live
-            if theme_read.elapsed() >= Duration::from_secs(1) {
-                app.theme = theme::current();
-                theme_read = Instant::now();
-            }
-            if app.notice.as_ref().is_some_and(|(_, t)| t.elapsed() > NOTICE_FOR) {
+            if app.notice.as_ref().is_some_and(|(_, t)| t.elapsed() >= NOTICE_FOR) {
                 app.notice = None;
+                dirty = true;
             }
-            let view = ui::View {
-                snap: &app.snap,
-                checking: app.checking,
-                pal: theme::palette(&app.theme),
-                next_in: app.next_at.map(|t| t.saturating_duration_since(Instant::now())),
-                notice: app.notice.as_ref().map(|(s, _)| s.as_str()),
-                hist: &app.hist,
-            };
-            term.draw(|f| ui::draw(f, &view))?;
+            if dirty {
+                let view = ui::View {
+                    snap: &app.snap,
+                    checking: app.checking,
+                    pal: theme::palette(&app.theme),
+                    notice: app.notice.as_ref().map(|(s, _)| s.as_str()),
+                    hist: &app.hist,
+                };
+                term.draw(|f| ui::draw(f, &view))?;
+                dirty = false;
+            }
 
-            // the spinner needs 4 frames a second while checking; otherwise only the countdown moves
-            if !event::poll(Duration::from_millis(if app.checking { 250 } else { 1000 }))? {
-                continue;
-            }
-            match event::read()? {
-                Event::Key(k) if k.kind == KeyEventKind::Press => {
-                    let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
-                    match k.code {
-                        KeyCode::Char('Q') => break,
-                        KeyCode::Char('c') if ctrl => break,
-                        // dtach's attach after `-r winch` redraws through SIGWINCH; ctrl+l forces it
-                        KeyCode::Char('l') if ctrl => term.clear()?,
-                        KeyCode::Char('q') => app.notice("q hides the panel inside the herdr popup; Q quits"),
-                        KeyCode::Char('r') => {
-                            let _ = kick.send(());
+            // the only timeout: a notice to take down
+            let timeout = app.notice.as_ref().map(|(_, t)| NOTICE_FOR.saturating_sub(t.elapsed()));
+            for ev in events.wait(timeout)? {
+                match ev {
+                    Ev::Quit => return Ok(()),
+                    Ev::Wake => {}
+                    // a resize, or dtach reattaching (SIGWINCH): the new screen is blank, so repaint all of it
+                    Ev::Resize => {
+                        term.autoresize()?;
+                        term.clear()?;
+                        dirty = true;
+                    }
+                    Ev::Theme => {
+                        let t = theme::current();
+                        dirty |= t != app.theme;
+                        app.theme = t;
+                    }
+                    Ev::Input(bytes) => {
+                        for k in events::keys(&bytes) {
+                            dirty = true;
+                            match k {
+                                Key::Quit => return Ok(()),
+                                // dtach's attach after `-r winch` redraws through SIGWINCH; ctrl+l forces it
+                                Key::Redraw => term.clear()?,
+                                Key::Hide => app.notice("q hides the panel inside the herdr popup; Q quits"),
+                                Key::Check => {
+                                    let _ = kick.send(());
+                                }
+                                Key::Tunnels => {
+                                    start(&tx, "wiipo-tunnel", &["up", "all"], "wiipo-tunnel up all");
+                                    app.notice("opening the tunnels (wiipo-tunnel up all)…");
+                                }
+                                Key::Login => {
+                                    let p = app.snap.profile.clone();
+                                    let p = if p.is_empty() { "dev".to_string() } else { p };
+                                    start(&tx, "aws", &["sso", "login", "--profile", &p], "aws sso login");
+                                    app.notice("aws sso login: approve it in the browser");
+                                }
+                            }
                         }
-                        KeyCode::Char('t') => {
-                            start(&tx, "wiipo-tunnel", &["up", "all"], "wiipo-tunnel up all");
-                            app.notice("opening the tunnels (wiipo-tunnel up all)…");
-                        }
-                        KeyCode::Char('l') => {
-                            let p = app.snap.profile.clone();
-                            let p = if p.is_empty() { "dev".to_string() } else { p };
-                            start(&tx, "aws", &["sso", "login", "--profile", &p], "aws sso login");
-                            app.notice("aws sso login: approve it in the browser");
-                        }
-                        _ => {}
                     }
                 }
-                // a resize, or dtach reattaching (SIGWINCH): the new screen is blank, so repaint all of it
-                Event::Resize(..) => term.clear()?,
-                _ => {}
             }
         }
-        Ok(())
     })();
-    ratatui::restore();
+    // The state dir goes first: when the terminal is gone (dtach killed, window closed) restoring it
+    // fails with EIO, and ratatui::restore reports that with eprintln!, which panics on a dead stderr.
     drop(sd);
+    let _ = ratatui::try_restore();
     // the checker thread may be in the middle of a round: no need to wait for it
     res.map(|_| std::process::exit(0))
 }
 
 /// Runs a command from the panel in its own session; when it ends, the panel checks again.
-fn start(tx: &mpsc::Sender<Msg>, prog: &str, args: &[&str], what: &str) {
+fn start(tx: &Tx, prog: &str, args: &[&str], what: &str) {
     let tx = tx.clone();
     let what = what.to_string();
     match cmd::spawn_detached(prog, args) {
         Ok(mut child) => {
             std::thread::spawn(move || {
                 let ok = child.wait().is_ok_and(|s| s.success());
-                let _ = tx.send(Msg::Done(format!("{what}: {}", if ok { "done" } else { "failed" })));
+                tx.send(Msg::Done(format!("{what}: {}", if ok { "done" } else { "failed" })));
             });
         }
         Err(e) => {
-            let _ = tx.send(Msg::Done(format!("{what}: {e}")));
+            tx.send(Msg::Done(format!("{what}: {e}")));
         }
     }
 }
 
 /// A tunnel whose wiipo-tunnel loop died (pid file left behind) is reopened once VPN and SSO are
 /// ok, at most once a minute. Tunnels closed on purpose (no pid file) are left alone.
-fn reopen_dropped(s: &Snapshot, app: &mut App, tx: &mpsc::Sender<Msg>) {
+fn reopen_dropped(s: &Snapshot, app: &mut App, tx: &Tx) {
     if s.vpn.st != St::Ok || s.sso.st != St::Ok {
         return;
     }

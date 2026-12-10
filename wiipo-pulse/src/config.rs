@@ -1,5 +1,5 @@
 //! Where the panel learns what to check: the lazysql config (databases), the wiipo-tunnel
-//! config (AWS profile) and the output of `wiipo-tunnel status` / `scutil --nc list`.
+//! config (AWS profile, tunnels), ~/.aws (SSO login) and the output of `scutil --nc list`.
 //! Everything here is pure text parsing, so it is tested with sample text.
 
 use std::path::PathBuf;
@@ -145,36 +145,104 @@ fn parse_url(url: &str, provider: Provider) -> Option<Db> {
     })
 }
 
-/// `KEY=value` lines of the wiipo-tunnel config (comments with #). Only PROFILE matters here.
-pub fn tunnel_profile(text: &str) -> Option<String> {
-    text.lines().find_map(|l| {
-        let v = l.trim().strip_prefix("PROFILE=")?.trim().trim_matches(|c| c == '"' || c == '\'');
-        (!v.is_empty()).then(|| v.to_string())
-    })
+/// The wiipo-tunnel config, read the way the script reads it: `KEY=value` lines, `#` starts a comment,
+/// values trimmed and unquoted. Only what the panel needs: the AWS profile and each tunnel's local port
+/// (`tunnel.NAME=HOST REMOTE_PORT LOCAL_PORT`), in the order the tunnels first appear.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TunnelCfg {
+    pub profile: Option<String>,
+    pub tunnels: Vec<(String, u16)>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TunnelLine {
-    pub name: String,
-    pub open: bool,
-    pub port: u16,
+pub fn parse_tunnel_config(text: &str) -> TunnelCfg {
+    let mut cfg = TunnelCfg::default();
+    for line in text.lines() {
+        let line = line.split('#').next().unwrap_or("");
+        let Some((key, val)) = line.split_once('=') else { continue };
+        let key: String = key.chars().filter(|c| !c.is_whitespace()).collect();
+        let val = val.trim().trim_matches(|c| c == '"' || c == '\'');
+        if key == "PROFILE" {
+            cfg.profile = (!val.is_empty()).then(|| val.to_string());
+        } else if let Some(name) = key.strip_prefix("tunnel.") {
+            let Some(port) = val.split_whitespace().nth(2).and_then(|p| p.parse().ok()) else { continue };
+            match cfg.tunnels.iter_mut().find(|(n, _)| n == name) {
+                Some(t) => t.1 = port,
+                None => cfg.tunnels.push((name.to_string(), port)),
+            }
+        }
+    }
+    cfg
 }
 
-/// `wiipo-tunnel status`: one line per tunnel, `sql  open    127.0.0.1:14330`.
-pub fn parse_tunnel_status(out: &str) -> Vec<TunnelLine> {
-    out.lines()
-        .filter_map(|l| {
-            let mut it = l.split_whitespace();
-            let name = it.next()?.to_string();
-            let open = match it.next()? {
-                "open" => true,
-                "closed" => false,
-                _ => return None,
-            };
-            let port = it.next()?.rsplit_once(':')?.1.parse().ok()?;
-            Some(TunnelLine { name, open, port })
-        })
-        .collect()
+pub fn aws_config() -> PathBuf {
+    std::env::var_os("AWS_CONFIG_FILE").map(PathBuf::from).unwrap_or_else(|| home().join(".aws/config"))
+}
+
+pub fn sso_cache_dir() -> PathBuf {
+    home().join(".aws/sso/cache")
+}
+
+/// What the panel needs from ~/.aws/config for an SSO profile: the start URL (directly in the profile,
+/// or in its `[sso-session NAME]`) and the role name.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SsoProfile {
+    pub start_url: String,
+    pub role: String,
+}
+
+pub fn parse_aws_sso(text: &str, profile: &str) -> Option<SsoProfile> {
+    let mut sections: Vec<(String, Vec<(String, String)>)> = Vec::new();
+    for line in text.lines() {
+        let t = line.trim();
+        if t.is_empty() || t.starts_with('#') || t.starts_with(';') {
+            continue;
+        }
+        if let Some(h) = t.strip_prefix('[').and_then(|h| h.strip_suffix(']')) {
+            sections.push((h.split_whitespace().collect::<Vec<_>>().join(" "), Vec::new()));
+        } else if let (Some((k, v)), Some(sec)) = (t.split_once('='), sections.last_mut()) {
+            sec.1.push((k.trim().to_string(), v.trim().to_string()));
+        }
+    }
+    let get = |sec: &str, key: &str| {
+        sections.iter().filter(|(h, _)| h == sec).flat_map(|(_, kv)| kv).find(|(k, _)| k == key).map(|(_, v)| v.clone())
+    };
+    let psec = if profile == "default" { "default".to_string() } else { format!("profile {profile}") };
+    let start_url = match get(&psec, "sso_session") {
+        Some(s) => get(&format!("sso-session {s}"), "sso_start_url")?,
+        None => get(&psec, "sso_start_url")?,
+    };
+    Some(SsoProfile { start_url, role: get(&psec, "sso_role_name").unwrap_or_default() })
+}
+
+/// `expiresAt` (Unix seconds) of an AWS CLI SSO token cache file (~/.aws/sso/cache/*.json) when it
+/// holds an access token for `start_url`. The CLI refreshes the token on its own (refreshToken) the
+/// next time it runs, so an expired one here means "ask the CLI", not "logged out".
+pub fn sso_token_expiry(json: &str, start_url: &str) -> Option<i64> {
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    if v.get("startUrl")?.as_str()? != start_url || v.get("accessToken")?.as_str()?.is_empty() {
+        return None;
+    }
+    parse_utc(v.get("expiresAt")?.as_str()?)
+}
+
+/// `2026-12-09T20:48:23Z` (or `…UTC`, or with fractions) → Unix seconds. UTC only: what the AWS CLI writes.
+pub fn parse_utc(s: &str) -> Option<i64> {
+    let b = s.as_bytes();
+    if b.len() < 19 || b[4] != b'-' || b[7] != b'-' || !matches!(b[10], b'T' | b' ') || b[13] != b':' || b[16] != b':' {
+        return None;
+    }
+    let n = |r: std::ops::Range<usize>| s.get(r)?.parse::<i64>().ok();
+    let (y, m, d, hh, mm, ss) = (n(0..4)?, n(5..7)?, n(8..10)?, n(11..13)?, n(14..16)?, n(17..19)?);
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return None;
+    }
+    // days since 1970-01-01 (Howard Hinnant's days_from_civil)
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * ((m + 9) % 12) + 2) / 5 + d - 1;
+    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
+    Some(days * 86_400 + hh * 3600 + mm * 60 + ss)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -205,6 +273,17 @@ pub fn parse_scutil(out: &str) -> Vpn {
         };
     }
     found
+}
+
+/// The service IDs of the Fortinet services in `scutil --nc list` (the UUID after the state).
+pub fn parse_scutil_ids(out: &str) -> Vec<String> {
+    out.lines()
+        .filter(|l| l.contains("com.fortinet"))
+        .filter_map(|l| {
+            let id = l.split_once(')')?.1.split_whitespace().next()?;
+            (id.len() == 36 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')).then(|| id.to_string())
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -263,31 +342,52 @@ a = 2
     }
 
     #[test]
-    fn profile() {
-        assert_eq!(tunnel_profile("# x\nTARGET=i-1\nPROFILE=dev\n").as_deref(), Some("dev"));
-        assert_eq!(tunnel_profile("PROFILE='work'").as_deref(), Some("work"));
-        assert_eq!(tunnel_profile("TARGET=i-1"), None);
+    fn tunnel_config() {
+        let c = parse_tunnel_config(
+            "# x\nPROFILE=dev\nREGION=us-east-1\nTARGET=i-1\ntunnel.sql = \"db.internal 1433 14330\" # main\n\
+             tunnel.pg=pg.internal 5432 15432\ntunnel.bad=host 1\ntunnel.sql=db2 1433 14331\n",
+        );
+        assert_eq!(c.profile.as_deref(), Some("dev"));
+        assert_eq!(c.tunnels, vec![("sql".to_string(), 14331), ("pg".to_string(), 15432)]);
+        assert_eq!(parse_tunnel_config("PROFILE='work'").profile.as_deref(), Some("work"));
+        assert_eq!(parse_tunnel_config("TARGET=i-1"), TunnelCfg::default());
     }
 
     #[test]
-    fn tunnel_status() {
-        let t = parse_tunnel_status("sql  open    127.0.0.1:14330\npg  closed  127.0.0.1:15432\njunk\n");
-        assert_eq!(
-            t,
-            vec![
-                TunnelLine { name: "sql".into(), open: true, port: 14330 },
-                TunnelLine { name: "pg".into(), open: false, port: 15432 },
-            ]
-        );
+    fn aws_sso_profiles() {
+        let cfg = "[default]\nregion = us-east-1\n\n[profile dev]\nsso_session = corp\nsso_role_name = PowerUser\n\
+                   [profile old]\nsso_start_url = https://old.example/start\n[sso-session corp]\n\
+                   sso_start_url = https://corp.example/start\nsso_region = us-east-1\n";
+        let d = parse_aws_sso(cfg, "dev").unwrap();
+        assert_eq!((d.start_url.as_str(), d.role.as_str()), ("https://corp.example/start", "PowerUser"));
+        assert_eq!(parse_aws_sso(cfg, "old").unwrap().start_url, "https://old.example/start");
+        assert_eq!(parse_aws_sso(cfg, "default"), None);
+        assert_eq!(parse_aws_sso(cfg, "nope"), None);
+    }
+
+    #[test]
+    fn sso_token_cache() {
+        let j = r#"{"startUrl": "https://corp.example/start", "region": "us-east-1", "accessToken": "x",
+                    "expiresAt": "2026-12-09T20:48:23Z", "refreshToken": "y"}"#;
+        assert_eq!(sso_token_expiry(j, "https://corp.example/start"), Some(1_796_849_303));
+        assert_eq!(sso_token_expiry(j, "https://other/start"), None);
+        let reg = r#"{"clientId": "a", "expiresAt": "2027-03-06T17:08:05Z"}"#;
+        assert_eq!(sso_token_expiry(reg, "https://corp.example/start"), None);
+        assert_eq!(parse_utc("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(parse_utc("2000-03-01T00:00:00UTC"), Some(951_868_800));
+        assert_eq!(parse_utc("2024-02-29T12:00:00.123Z"), Some(1_709_208_000));
+        assert_eq!(parse_utc("garbage"), None);
     }
 
     #[test]
     fn scutil() {
         let on = "Available network connection services in the current set (*=enabled):\n\
-* (Connected)      5779AB21-81DE VPN (com.fortinet.forticlient.macos.vpn) \"VPN\"   [VPN:com.fortinet.forticlient.macos.vpn]\n";
+* (Connected)      5779AB21-81DE-4766-BEF3-CDE5E8BE6BB9 VPN (com.fortinet.forticlient.macos.vpn) \"VPN\"   [VPN:com.fortinet.forticlient.macos.vpn]\n";
         assert_eq!(parse_scutil(on), Vpn::Connected);
         assert_eq!(parse_scutil(&on.replace("(Connected)", "(Disconnected)")), Vpn::Disconnected);
         assert_eq!(parse_scutil(&on.replace("(Connected)", "(Connecting)")), Vpn::Connecting);
         assert_eq!(parse_scutil("Available network connection services in the current set (*=enabled):\n"), Vpn::Missing);
+        assert_eq!(parse_scutil_ids(on), ["5779AB21-81DE-4766-BEF3-CDE5E8BE6BB9"]);
+        assert!(parse_scutil_ids("Available network connection services in the current set (*=enabled):\n").is_empty());
     }
 }

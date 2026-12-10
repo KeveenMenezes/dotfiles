@@ -1,8 +1,12 @@
-//! One check per link of the chain VPN → SSO → tunnel → database, plus GitHub. A full round runs
-//! the independent links in parallel and takes a few seconds at most (every step has a timeout).
+//! One check per link of the chain VPN → SSO → tunnel → database, plus GitHub. A round is meant to be
+//! cheap enough to run every 15 s forever: a SystemConfiguration call for the VPN, two TCP probes on localhost, a few small file
+//! reads and one `SELECT 1` per database over a connection kept open. `aws` and `gh` run only when their
+//! last answer is stale (see the constants below). Every step has a timeout.
 
 use crate::cmd::{self, first_line};
-use crate::config::{self, Db, Provider, TunnelLine, Vpn};
+use crate::sc;
+use crate::config::{self, Db, Provider, Vpn};
+use std::collections::HashMap;
 use std::path::Path;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -126,66 +130,186 @@ impl Snapshot {
     }
 }
 
-/// AWS SSO and GitHub while ok are rechecked only this often: `aws sts` is a Python start (~0.25 s of
-/// CPU) and both go over the internet; a manual check (`r`, after a login) or a failure rechecks at once.
-pub const SLOW_EVERY: Duration = Duration::from_secs(60);
+/// How long results that need a process or the internet are reused (a manual check, `r` or a login
+/// finishing, reruns everything). A round is otherwise a SystemConfiguration call, file reads, local TCP probes and one
+/// `SELECT 1` per database over a connection kept open.
+const SSO_OK_REUSE: Duration = Duration::from_secs(300);
+const GH_OK_REUSE: Duration = Duration::from_secs(600);
+/// a failed `aws sts` / `gh api` is retried this often (not every round: aws is ~0.25 s of CPU)
+const RETRY_FAILED: Duration = Duration::from_secs(60);
+/// an SSO token that expires within this is treated as expired (the CLI refreshes it 15 min early)
+const TOKEN_MARGIN: i64 = 60;
+/// the FortiClient service IDs are looked up again (one `scutil --nc list`) this often
+const VPN_IDS_EVERY: Duration = Duration::from_secs(600);
+const PING_TIMEOUT: Duration = Duration::from_secs(4);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// An open database connection, kept between rounds: each round is one `SELECT 1` on it, with no
+/// TCP, TLS or login handshake (which cost more than everything else in a round put together).
+enum Conn {
+    Mssql(Box<tiberius::Client<tokio_util::compat::Compat<tokio::net::TcpStream>>>),
+    Pg(tokio_postgres::Client),
+}
+
+impl Conn {
+    /// Times one `SELECT 1` round trip (the number the bar shows).
+    async fn ping(&mut self) -> Result<u64, String> {
+        let t = Instant::now();
+        match self {
+            Conn::Mssql(c) => {
+                c.simple_query("SELECT 1")
+                    .await
+                    .map_err(|e| e.to_string())?
+                    .into_row()
+                    .await
+                    .map_err(|e| e.to_string())?;
+            }
+            Conn::Pg(c) => {
+                if c.is_closed() {
+                    return Err("connection closed".into());
+                }
+                c.simple_query("SELECT 1").await.map_err(|e| pg_err(&e))?;
+            }
+        }
+        Ok(t.elapsed().as_millis() as u64)
+    }
+}
 
 pub struct Checker {
     rt: tokio::runtime::Runtime,
-    /// last SSO and GitHub results and when they were taken
-    slow: Option<(Instant, Item, Item)>,
+    /// FortiClient's VPN service IDs, from the last `scutil --nc list`
+    vpn_ids: Option<(Instant, Vec<String>)>,
+    /// last `aws sts` and `gh api` results and when they were taken
+    sso: Option<(Instant, Item)>,
+    gh: Option<(Instant, Item)>,
+    /// open connections, by database (see [`db_key`])
+    conns: HashMap<String, Conn>,
+    /// passwords read from the Keychain, by account: read again only after a failed login
+    passwords: HashMap<String, String>,
 }
 
 impl Checker {
     pub fn new() -> Self {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("tokio runtime");
-        Checker { rt, slow: None }
+        Checker { rt, vpn_ids: None, sso: None, gh: None, conns: HashMap::new(), passwords: HashMap::new() }
     }
 
-    /// Whether SSO and GitHub must run this round.
-    fn slow_due(&self, force: bool) -> bool {
-        match &self.slow {
-            Some((at, sso, gh)) => force || at.elapsed() >= SLOW_EVERY || sso.st != St::Ok || gh.st != St::Ok,
-            None => true,
-        }
-    }
-
-    /// One round; `force` (a manual check) reruns every link, otherwise SSO and GitHub may come
-    /// from the last round (see [`SLOW_EVERY`]).
+    /// One round; `force` (a manual check, or a command from the panel that finished) reruns `aws sts`
+    /// and `gh api` instead of reusing a recent answer.
     pub fn round(&mut self, force: bool) -> Snapshot {
         let start = Instant::now();
-        let profile = std::fs::read_to_string(config::tunnel_config())
-            .ok()
-            .and_then(|t| config::tunnel_profile(&t))
-            .unwrap_or_else(|| "dev".into());
-        let dbs_cfg = std::fs::read_to_string(config::lazysql_config())
-            .map(|t| config::parse_lazysql(&t))
-            .unwrap_or_default();
-        // the tunnels first (~40 ms): a dropped one is reopened only on a fresh SSO "ok" (wiipo-tunnel
-        // up would otherwise open the browser for a login that expired since the cached check)
-        let (tun, tunnels) = check_tunnels(&config::tunnel_state_dir());
-        let fresh = self.slow_due(force) || tunnels.iter().any(|t| t.st == TunSt::Dropped);
+        let tcfg = std::fs::read_to_string(config::tunnel_config()).map(|t| config::parse_tunnel_config(&t)).unwrap_or_default();
+        let profile = tcfg.profile.clone().unwrap_or_else(|| "dev".into());
+        let dbs_cfg = std::fs::read_to_string(config::lazysql_config()).map(|t| config::parse_lazysql(&t)).unwrap_or_default();
+        let (tun, tunnels) = check_tunnels(&tcfg, &config::tunnel_state_dir());
+
+        let sso_due = self.sso_cached(&profile, force);
+        let gh_due = reuse(&self.gh, force, GH_OK_REUSE);
+        // aws and gh, when due, run side by side with the VPN check; in a quiet round none of them run
         let (vpn, sso, gh) = std::thread::scope(|s| {
-            let vpn = s.spawn(check_vpn);
-            let (sso, gh) = match (&self.slow, fresh) {
-                (Some((_, sso, gh)), false) => (sso.clone(), gh.clone()),
-                _ => {
-                    let gh = s.spawn(check_gh);
-                    (check_sso(&profile), gh.join().unwrap_or_default())
-                }
-            };
-            (vpn.join().unwrap_or_default(), sso, gh)
+            let gh = gh_due.is_none().then(|| s.spawn(check_gh));
+            let sso = sso_due.is_none().then(|| s.spawn(|| check_sso(&profile)));
+            let vpn = self.check_vpn();
+            (vpn, sso.map(|h| h.join().unwrap_or_default()), gh.map(|h| h.join().unwrap_or_default()))
         });
+        let sso = sso.map_or_else(|| sso_due.unwrap_or_default(), |i| self.keep_sso(i));
+        let gh = gh.map_or_else(|| gh_due.unwrap_or_default(), |i| {
+            self.gh = Some((Instant::now(), i.clone()));
+            i
+        });
+
+        let dbs = self.check_dbs(dbs_cfg, &tunnels);
+        Snapshot { at: Some(SystemTime::now()), took: start.elapsed(), profile, vpn, sso, tun, tunnels, dbs, gh }
+    }
+
+    /// The VPN: FortiClient's services asked straight through SystemConfiguration (see sc.rs); their
+    /// IDs come from `scutil --nc list`, run again every [`VPN_IDS_EVERY`] or when an ID goes stale.
+    fn check_vpn(&mut self) -> Item {
+        let fresh = self.vpn_ids.as_ref().is_some_and(|(at, ids)| at.elapsed() < VPN_IDS_EVERY && !ids.is_empty());
         if fresh {
-            self.slow = Some((Instant::now(), sso.clone(), gh.clone()));
+            let ids = &self.vpn_ids.as_ref().expect("checked").1;
+            let sts: Vec<sc::Status> = ids.iter().map(|id| sc::status(id)).collect();
+            if !sts.contains(&sc::Status::Invalid) {
+                let has = |s: sc::Status| sts.contains(&s);
+                let v = if has(sc::Status::Connected) {
+                    Vpn::Connected
+                } else if has(sc::Status::Connecting) || has(sc::Status::Disconnecting) {
+                    Vpn::Connecting
+                } else {
+                    Vpn::Disconnected
+                };
+                return vpn_item(v);
+            }
         }
-        // the databases are checked concurrently, each in its own task (owned copies: tasks are 'static)
-        let dbs = self.rt.block_on(async {
-            let handles: Vec<_> = dbs_cfg
+        match cmd::run("scutil", &["--nc", "list"], Duration::from_secs(3)) {
+            Ok(o) => {
+                self.vpn_ids = Some((Instant::now(), config::parse_scutil_ids(&o.stdout)));
+                vpn_item(config::parse_scutil(&o.stdout))
+            }
+            Err(e) => {
+                self.vpn_ids = None;
+                Item::new(St::Fail, "unknown", cmd::cut(&e, 12))
+            }
+        }
+    }
+
+    fn keep_sso(&mut self, i: Item) -> Item {
+        self.sso = Some((Instant::now(), i.clone()));
+        i
+    }
+
+    /// The SSO answer without running `aws`, when there is one: a recent failure (unless the token
+    /// cache changed since: a login elsewhere), a valid token in the AWS CLI cache, or a recent `aws sts`
+    /// ok. None = run `aws sts get-caller-identity` (it also refreshes an expired token when it can).
+    fn sso_cached(&self, profile: &str, force: bool) -> Option<Item> {
+        if force {
+            return None;
+        }
+        let sso = std::fs::read_to_string(config::aws_config()).ok().and_then(|t| config::parse_aws_sso(&t, profile));
+        let token = sso.as_ref().and_then(|p| sso_token(&config::sso_cache_dir(), &p.start_url));
+        if let Some((at, it)) = &self.sso
+            && it.st != St::Ok
+            && at.elapsed() < RETRY_FAILED
+            && token.is_none_or(|(_, changed)| changed.elapsed().map_or(true, |d| d > at.elapsed()))
+        {
+            return Some(it.clone());
+        }
+        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+        if let (Some(p), Some((until, _))) = (&sso, token)
+            && until > now + TOKEN_MARGIN
+        {
+            return Some(Item::new(St::Ok, "valid", format!("{profile} {}", p.role).trim().to_string()));
+        }
+        reuse(&self.sso, false, SSO_OK_REUSE)
+    }
+
+    /// The databases, concurrently. Each keeps its connection between rounds; a password comes from the
+    /// Keychain once and is read again only when a login fails.
+    fn check_dbs(&mut self, dbs: Vec<Db>, tunnels: &[Tunnel]) -> Vec<DbCheck> {
+        let jobs: Vec<_> = dbs
+            .into_iter()
+            .map(|db| {
+                let key = db_key(&db);
+                let conn = self.conns.remove(&key);
+                let pw = match (&conn, db.secret.as_ref().and_then(|s| self.passwords.get(s))) {
+                    (_, Some(p)) => Some(p.clone()),
+                    // with an open connection the password is only needed to reconnect: read it then
+                    (Some(_), None) => None,
+                    (None, None) => password(&db),
+                };
+                (key, db, conn, pw)
+            })
+            .collect();
+        let tunnels = tunnels.to_vec();
+        let results = self.rt.block_on(async move {
+            let handles: Vec<_> = jobs
                 .into_iter()
-                .map(|db| {
+                .map(|(key, db, conn, pw)| {
                     let t = tunnels.clone();
-                    tokio::spawn(async move { check_db(&db, &t).await })
+                    tokio::spawn(async move {
+                        let (r, conn, used_pw) = check_db(&db, &t, conn, pw).await;
+                        (key, db, r, conn, used_pw)
+                    })
                 })
                 .collect();
             let mut out = Vec::with_capacity(handles.len());
@@ -196,19 +320,60 @@ impl Checker {
             }
             out
         });
-        Snapshot { at: Some(SystemTime::now()), took: start.elapsed(), profile, vpn, sso, tun, tunnels, dbs, gh }
+        results
+            .into_iter()
+            .map(|(key, db, r, conn, used_pw)| {
+                if let Some(secret) = &db.secret {
+                    match (&conn, used_pw) {
+                        (Some(_), Some(pw)) => {
+                            self.passwords.insert(secret.clone(), pw);
+                        }
+                        // a failed login: maybe the password changed, read the Keychain again next time
+                        (None, _) if r.st == DbSt::Fail => {
+                            self.passwords.remove(secret);
+                        }
+                        _ => {}
+                    }
+                }
+                if let Some(c) = conn {
+                    self.conns.insert(key, c);
+                }
+                r
+            })
+            .collect()
     }
 }
 
-fn check_vpn() -> Item {
-    match cmd::run("scutil", &["--nc", "list"], Duration::from_secs(3)) {
-        Ok(o) => match config::parse_scutil(&o.stdout) {
-            Vpn::Connected => Item::new(St::Ok, "connected", "FortiClient"),
-            Vpn::Connecting => Item::new(St::Warn, "connecting", "FortiClient"),
-            Vpn::Disconnected => Item::new(St::Fail, "off", "FortiClient"),
-            Vpn::Missing => Item::new(St::Fail, "no service", "FortiClient?"),
-        },
-        Err(e) => Item::new(St::Fail, "unknown", cmd::cut(&e, 12)),
+/// A recent ok answer (within `ok_for`), or a recent failure (within [`RETRY_FAILED`]); None = ask again.
+fn reuse(last: &Option<(Instant, Item)>, force: bool, ok_for: Duration) -> Option<Item> {
+    let (at, it) = last.as_ref().filter(|_| !force)?;
+    let fresh = if it.st == St::Ok { ok_for } else { RETRY_FAILED };
+    (at.elapsed() < fresh).then(|| it.clone())
+}
+
+/// The latest access token for `start_url` in the AWS CLI SSO cache: (expiresAt, when the file changed).
+fn sso_token(dir: &Path, start_url: &str) -> Option<(i64, SystemTime)> {
+    std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".json"))
+        .filter_map(|e| {
+            let until = config::sso_token_expiry(&std::fs::read_to_string(e.path()).ok()?, start_url)?;
+            Some((until, e.metadata().and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH)))
+        })
+        .max_by_key(|(until, _)| *until)
+}
+
+fn db_key(db: &Db) -> String {
+    format!("{}|{}|{}|{}|{}", db.label(), db.host, db.port, db.database, db.user)
+}
+
+fn vpn_item(v: Vpn) -> Item {
+    match v {
+        Vpn::Connected => Item::new(St::Ok, "connected", "FortiClient"),
+        Vpn::Connecting => Item::new(St::Warn, "connecting", "FortiClient"),
+        Vpn::Disconnected => Item::new(St::Fail, "off", "FortiClient"),
+        Vpn::Missing => Item::new(St::Fail, "no service", "FortiClient?"),
     }
 }
 
@@ -238,16 +403,15 @@ fn check_gh() -> Item {
     }
 }
 
-fn check_tunnels(state_dir: &Path) -> (Item, Vec<Tunnel>) {
-    let out = match cmd::run("wiipo-tunnel", &["status"], Duration::from_secs(8)) {
-        Ok(o) => o.stdout,
-        Err(e) => return (Item::new(St::Fail, "unknown", cmd::cut(&e, 14)), vec![]),
-    };
-    let tunnels: Vec<Tunnel> = config::parse_tunnel_status(&out)
-        .into_iter()
-        .map(|TunnelLine { name, open, port }| {
-            let st = if open { TunSt::Open } else { pid_state(&state_dir.join(format!("{name}.pid"))) };
-            Tunnel { name, port, st }
+/// What `wiipo-tunnel status` reports (the local port answers), without starting bash and nc: the
+/// tunnels come from its config and each port gets one TCP connect to 127.0.0.1.
+fn check_tunnels(cfg: &config::TunnelCfg, state_dir: &Path) -> (Item, Vec<Tunnel>) {
+    let tunnels: Vec<Tunnel> = cfg
+        .tunnels
+        .iter()
+        .map(|(name, port)| {
+            let st = if port_open(*port) { TunSt::Open } else { pid_state(&state_dir.join(format!("{name}.pid"))) };
+            Tunnel { name: name.clone(), port: *port, st }
         })
         .collect();
     let item = if tunnels.is_empty() {
@@ -260,6 +424,11 @@ fn check_tunnels(state_dir: &Path) -> (Item, Vec<Tunnel>) {
         Item::new(St::Fail, "closed", "")
     };
     (item, tunnels)
+}
+
+fn port_open(port: u16) -> bool {
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(1)).is_ok()
 }
 
 /// A closed port with a pid file: alive = reconnecting, dead = dropped. No pid file = closed on purpose.
@@ -284,15 +453,18 @@ fn password(db: &Db) -> Option<String> {
     }
     let name = db.secret.as_deref()?;
     if let Ok(v) = std::env::var(name)
-        && !v.is_empty() {
-            return Some(v);
-        }
+        && !v.is_empty()
+    {
+        return Some(v);
+    }
     let o = cmd::run("security", &["find-generic-password", "-s", "lazysql", "-a", name, "-w"], Duration::from_secs(5)).ok()?;
     let v = o.stdout.trim_end_matches('\n').to_string();
     (o.ok && !v.is_empty()).then_some(v)
 }
 
-async fn check_db(db: &Db, tunnels: &[Tunnel]) -> DbCheck {
+/// One database: a `SELECT 1` on the open connection, else a new connection. Returns the result, the
+/// connection to keep (None when it failed) and the password it logged in with (to cache).
+async fn check_db(db: &Db, tunnels: &[Tunnel], conn: Option<Conn>, pw: Option<String>) -> (DbCheck, Option<Conn>, Option<String>) {
     let mut r = DbCheck {
         label: db.label(),
         database: db.database.clone(),
@@ -302,36 +474,52 @@ async fn check_db(db: &Db, tunnels: &[Tunnel]) -> DbCheck {
         detail: String::new(),
     };
     if let Some(t) = tunnels.iter().find(|t| t.port == db.port)
-        && t.st != TunSt::Open {
-            r.st = DbSt::NoTunnel;
-            r.detail = format!("tunnel {} not open", t.name);
-            return r;
-        }
-    let Some(pw) = password(db) else {
+        && t.st != TunSt::Open
+    {
+        r.st = DbSt::NoTunnel;
+        r.detail = format!("tunnel {} not open", t.name);
+        return (r, None, pw);
+    }
+    // a broken connection (server restart, SSM session dropped) is dropped here and reconnected below
+    if let Some(mut c) = conn
+        && let Ok(Ok(ms)) = tokio::time::timeout(PING_TIMEOUT, c.ping()).await
+    {
+        r.st = DbSt::Ok;
+        r.ms = Some(ms);
+        return (r, Some(c), pw);
+    }
+    let Some(pw) = pw.or_else(|| password(db)) else {
         r.st = DbSt::NoPass;
         r.detail = db.secret.clone().unwrap_or_default();
-        return r;
+        return (r, None, None);
     };
-    let res = tokio::time::timeout(Duration::from_secs(10), async {
-        match db.provider {
-            Provider::SqlServer => ping_sqlserver(db, &pw).await,
-            Provider::Postgres => ping_postgres(db, &pw).await,
-        }
+    let res = tokio::time::timeout(CONNECT_TIMEOUT, async {
+        let mut c = match db.provider {
+            Provider::SqlServer => connect_sqlserver(db, &pw).await?,
+            Provider::Postgres => connect_postgres(db, &pw).await?,
+        };
+        let ms = c.ping().await?;
+        Ok::<_, String>((c, ms))
     })
     .await;
     match res {
-        Ok(Ok(ms)) => {
+        Ok(Ok((c, ms))) => {
             r.st = DbSt::Ok;
             r.ms = Some(ms);
+            (r, Some(c), Some(pw))
         }
-        Ok(Err(e)) => r.detail = first_line(&e, 60),
-        Err(_) => r.detail = "no answer in 10 s".into(),
+        Ok(Err(e)) => {
+            r.detail = first_line(&e, 60);
+            (r, None, None)
+        }
+        Err(_) => {
+            r.detail = format!("no answer in {} s", CONNECT_TIMEOUT.as_secs());
+            (r, None, None)
+        }
     }
-    r
 }
 
-/// Connects, then times one `SELECT 1` round trip (the number the bar shows).
-async fn ping_sqlserver(db: &Db, pw: &str) -> Result<u64, String> {
+async fn connect_sqlserver(db: &Db, pw: &str) -> Result<Conn, String> {
     use tiberius::{AuthMethod, Client, Config, EncryptionLevel};
     use tokio_util::compat::TokioAsyncWriteCompatExt;
     let mut cfg = Config::new();
@@ -346,21 +534,11 @@ async fn ping_sqlserver(db: &Db, pw: &str) -> Result<u64, String> {
     }
     let tcp = tokio::net::TcpStream::connect((db.host.as_str(), db.port)).await.map_err(|e| e.to_string())?;
     tcp.set_nodelay(true).ok();
-    let mut client = Client::connect(cfg, tcp.compat_write()).await.map_err(|e| e.to_string())?;
-    let t = Instant::now();
-    client
-        .simple_query("SELECT 1")
-        .await
-        .map_err(|e| e.to_string())?
-        .into_row()
-        .await
-        .map_err(|e| e.to_string())?;
-    let ms = t.elapsed().as_millis() as u64;
-    let _ = client.close().await;
-    Ok(ms)
+    let client = Client::connect(cfg, tcp.compat_write()).await.map_err(|e| e.to_string())?;
+    Ok(Conn::Mssql(Box::new(client)))
 }
 
-async fn ping_postgres(db: &Db, pw: &str) -> Result<u64, String> {
+async fn connect_postgres(db: &Db, pw: &str) -> Result<Conn, String> {
     use tokio_postgres::config::SslMode;
     let mut cfg = tokio_postgres::Config::new();
     cfg.host(&db.host)
@@ -377,13 +555,10 @@ async fn ping_postgres(db: &Db, pw: &str) -> Result<u64, String> {
         .build()
         .map_err(|e| e.to_string())?;
     let (client, conn) = cfg.connect(postgres_native_tls::MakeTlsConnector::new(tls)).await.map_err(|e| pg_err(&e))?;
-    let conn = tokio::spawn(conn);
-    let t = Instant::now();
-    client.simple_query("SELECT 1").await.map_err(|e| pg_err(&e))?;
-    let ms = t.elapsed().as_millis() as u64;
-    drop(client);
-    let _ = conn.await;
-    Ok(ms)
+    // the connection task lives on the checker's runtime; it runs while a round runs and ends when
+    // the client is dropped
+    tokio::spawn(conn);
+    Ok(Conn::Pg(client))
 }
 
 /// tokio-postgres puts the server's message in the source error ("password authentication failed…").
@@ -402,15 +577,43 @@ mod tests {
     #[test]
     fn sso_and_github_are_reused_only_while_ok_and_recent() {
         let ok = Item { st: St::Ok, ..Default::default() };
-        let mut c = Checker::new();
-        assert!(c.slow_due(false), "first round");
-        c.slow = Some((Instant::now(), ok.clone(), ok.clone()));
-        assert!(!c.slow_due(false));
-        assert!(c.slow_due(true), "a manual check reruns them");
-        c.slow = Some((Instant::now(), Item { st: St::Fail, ..Default::default() }, ok.clone()));
-        assert!(c.slow_due(false), "a failure is rechecked every round");
-        c.slow = Some((Instant::now() - SLOW_EVERY, ok.clone(), ok));
-        assert!(c.slow_due(false), "stale");
+        let fail = Item { st: St::Fail, ..Default::default() };
+        let ago = |d: Duration| Some((Instant::now() - d, ok.clone()));
+        assert_eq!(reuse(&None, false, GH_OK_REUSE), None, "first round");
+        assert_eq!(reuse(&ago(Duration::ZERO), false, GH_OK_REUSE), Some(ok.clone()));
+        assert_eq!(reuse(&ago(Duration::ZERO), true, GH_OK_REUSE), None, "a manual check reruns them");
+        assert_eq!(reuse(&ago(GH_OK_REUSE), false, GH_OK_REUSE), None, "stale");
+        assert_eq!(reuse(&Some((Instant::now(), fail.clone())), false, GH_OK_REUSE), Some(fail.clone()));
+        assert_eq!(reuse(&Some((Instant::now() - RETRY_FAILED, fail)), false, GH_OK_REUSE), None, "failure retried");
+    }
+
+    #[test]
+    fn sso_token_from_the_cli_cache() {
+        let d = tempfile::tempdir().unwrap();
+        let tok = |url: &str, at: &str| format!(r#"{{"startUrl": "{url}", "accessToken": "x", "expiresAt": "{at}"}}"#);
+        std::fs::write(d.path().join("a.json"), tok("https://corp/start", "2030-01-01T00:00:00Z")).unwrap();
+        std::fs::write(d.path().join("b.json"), tok("https://corp/start", "2031-01-01T00:00:00Z")).unwrap();
+        std::fs::write(d.path().join("c.json"), tok("https://other/start", "2032-01-01T00:00:00Z")).unwrap();
+        std::fs::write(d.path().join("d.txt"), tok("https://corp/start", "2033-01-01T00:00:00Z")).unwrap();
+        assert_eq!(sso_token(d.path(), "https://corp/start").map(|t| t.0), config::parse_utc("2031-01-01T00:00:00Z"));
+        assert_eq!(sso_token(d.path(), "https://none/start"), None);
+    }
+
+    #[test]
+    fn tunnels_by_local_port() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let open = l.local_addr().unwrap().port();
+        let closed = {
+            let l2 = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            l2.local_addr().unwrap().port()
+        };
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("dead.pid"), "999999").unwrap();
+        let cfg = config::TunnelCfg { profile: None, tunnels: vec![("sql".into(), open), ("dead".into(), closed), ("off".into(), closed)] };
+        let (item, t) = check_tunnels(&cfg, d.path());
+        assert_eq!(t.iter().map(|t| t.st).collect::<Vec<_>>(), [TunSt::Open, TunSt::Dropped, TunSt::Closed]);
+        assert_eq!(item.st, St::Warn);
+        assert_eq!(check_tunnels(&config::TunnelCfg::default(), d.path()).0.st, St::Fail);
     }
 
     fn snap(vpn: St, sso: St, tun: TunSt, db: DbSt, gh: St) -> Snapshot {
@@ -467,7 +670,8 @@ mod tests {
             "[[database]]\nProvider = 'postgres'\nURL = 'postgres://u:${env:NOPE_X}@127.0.0.1:15432/p'\n",
         )[0];
         let t = [Tunnel { name: "pg".into(), port: 15432, st: TunSt::Closed }];
-        let r = rt.block_on(check_db(db, &t));
+        let (r, conn, _) = rt.block_on(check_db(db, &t, None, None));
         assert_eq!(r.st, DbSt::NoTunnel);
+        assert!(conn.is_none());
     }
 }

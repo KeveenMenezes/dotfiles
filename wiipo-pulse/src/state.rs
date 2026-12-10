@@ -52,11 +52,10 @@ impl StateDir {
     }
 
     /// Atomic: written to a temp file, then renamed over `state`, so the bar never reads half a file.
+    /// No fsync: the rename is enough for readers, and a state file need not survive a crash.
     pub fn write(&self, kv: &[(&str, String)]) -> std::io::Result<()> {
         let tmp = self.dir.join("state.tmp");
-        let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(render(kv).as_bytes())?;
-        f.sync_all().ok();
+        std::fs::File::create(&tmp)?.write_all(render(kv).as_bytes())?;
         std::fs::rename(tmp, self.path())
     }
 

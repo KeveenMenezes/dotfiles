@@ -3,8 +3,9 @@
 use std::io::Read;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
+use std::sync::mpsc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub struct Out {
     pub ok: bool,
@@ -25,26 +26,28 @@ pub fn run(prog: &str, args: &[&str], timeout: Duration) -> Result<Out, String> 
             std::io::ErrorKind::NotFound => format!("{prog} not found"),
             _ => format!("{prog}: {e}"),
         })?;
-    // the pipes are drained in threads so a chatty command never blocks on a full buffer
+    // the pipes are drained in threads so a chatty command never blocks on a full buffer; a third
+    // thread blocks in wait(): this one sleeps until the child exits or the timeout, no polling
     let out = reader(child.stdout.take());
     let err = reader(child.stderr.take());
-    let start = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                return Ok(Out {
-                    ok: status.success(),
-                    stdout: out.join().unwrap_or_default(),
-                    stderr: err.join().unwrap_or_default(),
-                });
-            }
-            Ok(None) if start.elapsed() < timeout => thread::sleep(Duration::from_millis(20)),
-            Ok(None) => {
-                kill(&mut child);
-                // the reader threads are left behind: a grandchild may still hold the pipes open
-                return Err(format!("{prog} timed out"));
-            }
-            Err(e) => return Err(format!("{prog}: {e}")),
+    let pid = child.id() as libc::pid_t;
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let _ = tx.send(child.wait());
+    });
+    match rx.recv_timeout(timeout) {
+        Ok(Ok(status)) => Ok(Out {
+            ok: status.success(),
+            stdout: out.join().unwrap_or_default(),
+            stderr: err.join().unwrap_or_default(),
+        }),
+        Ok(Err(e)) => Err(format!("{prog}: {e}")),
+        Err(_) => {
+            // not reaped yet (the waiter still blocks in wait()), so the pid is still this child's;
+            // the waiter reaps it. The reader threads are left behind: a grandchild may hold the pipes.
+            // SAFETY: plain kill(2) on our own child
+            unsafe { libc::kill(pid, libc::SIGKILL) };
+            Err(format!("{prog} timed out"))
         }
     }
 }
@@ -57,11 +60,6 @@ fn reader<R: Read + Send + 'static>(pipe: Option<R>) -> thread::JoinHandle<Strin
         }
         s
     })
-}
-
-fn kill(child: &mut Child) {
-    let _ = child.kill();
-    let _ = child.wait();
 }
 
 /// Starts `prog args…` in its own session, detached from the panel's terminal: it survives the
