@@ -71,12 +71,10 @@ AEROSPACE_CONFIG_DIR="$HOME/.config/aerospace"
 create_symlink "$DOTFILES_DIR/aerospace/default-config.toml" "$AEROSPACE_CONFIG_DIR/aerospace.toml"
 # macOS preferences for AeroSpace, the keyboard and the dark theme (desktop click, native tiling, Spaces, key repeat, dark icons)
 bash "$DOTFILES_DIR/aerospace/macos-defaults.sh"
-# Dark Chrome icon (Google ships no dark variant). Needs Ghostty under Privacy & Security > App Management;
-# Chrome updates drop it, so run this again after one.
-if [ -d "/Applications/Google Chrome.app" ]; then
-    swift "$DOTFILES_DIR/desktop/chrome-dark-icon.swift" ||
-        echo -e "${YELLOW}⚠️  Chrome icon not set: allow Ghostty under Privacy & Security > App Management${NC}"
-fi
+# Dark Chrome and Figma icons (their own dark variant, fixed as the app icon; the Dock shows the light one).
+# Needs Ghostty under Privacy & Security > App Management; an app update drops it, so run this again after one.
+swift "$DOTFILES_DIR/desktop/dark-app-icons.swift" ||
+    echo -e "${YELLOW}⚠️  Dark app icons not set: allow Ghostty under Privacy & Security > App Management${NC}"
 
 # Ghostty Configuration
 echo -e "\n${GREEN}👻 Setting up Ghostty configuration...${NC}"

@@ -138,7 +138,7 @@ f = ['exec-and-forget open -a Finder', 'mode main']
 # infra.sh: Ghostty windows in an accordion, each tool with its folder's direnv environment
 [mode.infra.binding]
 esc = 'mode main'
-w = ['exec-and-forget ~/dotfiles/aerospace/scripts/infra.sh wiipo', 'mode main']      # infra: pulse · resterm · lazysql · lazydocker · gh dash
+w = ['exec-and-forget ~/dotfiles/aerospace/scripts/infra.sh wiipo', 'mode main']      # infra: resterm · lazysql · lazydocker · gh dash
 p = ['exec-and-forget ~/dotfiles/aerospace/scripts/infra.sh personal', 'mode main']   # infra-personal: gh dash · lazydocker
 
 [mode.resize.binding]
