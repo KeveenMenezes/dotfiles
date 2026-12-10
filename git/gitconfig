@@ -24,7 +24,9 @@
 [init]
 	defaultBranch = main
 [core]
-	fsmonitor = true
+	# no fsmonitor: it left one daemon per repository and worktree running for good (68 of them, ~410 MB, most for
+	# nvim plugins) and, at these sizes (<5k files), git status was slower with it (25 ms vs 17 ms). Turn it on per
+	# repository only if one ever reaches ~100k files: git config core.fsmonitor true
 	untrackedCache = true
 	checkStat = minimal
 	pager = delta
