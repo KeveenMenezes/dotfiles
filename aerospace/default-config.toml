@@ -1,5 +1,6 @@
 config-version = 2
-persistent-workspaces = ['web', 'code', 'infra', 'term', 'chat', 'devops', 'music', 'observability', 'obsidian', 'scratch']
+# 4/5/6 are Chrome profiles (scripts/chrome-profile.sh): personal = Keveen, client = Keveen (wiipo), work = Raro
+persistent-workspaces = ['code', 'infra', 'term', 'personal', 'client', 'work', 'observability', 'obsidian', 'scratch']
 
 after-startup-command = [
     'exec-and-forget open -a Ghostty',
@@ -25,15 +26,6 @@ outer.bottom = 8
 
 [key-mapping]
 preset = 'qwerty'
-
-# [[on-window-detected]]
-# if.app-id = 'com.apple.systempreferences'
-# if.app-name-regex-substring = 'settings'
-# if.window-title-regex-substring = 'substring'
-# if.workspace = 'workspace-name'
-# if.during-aerospace-startup = true
-# check-further-callbacks = true
-# run = ['layout floating', 'move-node-to-workspace S']  # The callback itself
 
 [[on-window-detected]]
 if.window-title-regex-substring = 'Picture in Picture'
@@ -69,9 +61,22 @@ run = 'move-node-to-workspace infra'
 if.app-name-regex-substring = 'Ghostty'
 run = 'move-node-to-workspace code'
 
+# Chrome: each profile to its workspace by the window title ("<page> - Google Chrome - <profile>");
+# a window that matches none (Picture in Picture, popups) stays where it opens
 [[on-window-detected]]
 if.app-id = 'com.google.Chrome'
-run = 'move-node-to-workspace web'
+if.window-title-regex-substring = '- Google Chrome - Keveen \(wiipo\)$'
+run = 'move-node-to-workspace client'
+
+[[on-window-detected]]
+if.app-id = 'com.google.Chrome'
+if.window-title-regex-substring = '- Google Chrome - Raro$'
+run = 'move-node-to-workspace work'
+
+[[on-window-detected]]
+if.app-id = 'com.google.Chrome'
+if.window-title-regex-substring = '- Google Chrome - Keveen$'
+run = 'move-node-to-workspace personal'
 
 [[on-window-detected]]
 if.app-name-regex-substring = 'Obsidian'
@@ -79,7 +84,7 @@ run = 'move-node-to-workspace obsidian'
 
 [[on-window-detected]]
 if.app-id = 'com.spotify.client'
-run = 'move-node-to-workspace music'
+run = 'move-node-to-workspace scratch'
 
 [mode.main.binding]
 
@@ -90,15 +95,15 @@ alt-k = 'focus up'
 alt-l = 'focus right'
 
 # See: https://nikitabobko.github.io/AeroSpace/commands#workspace
-# Workspaces, modes and the infra script use ctrl+alt+⌘ (sent by the keyboard's Fluxo layer);
-# alt+1..9 stays free for herdr (workspace/task N). alt-h/j/k/l stays here.
-ctrl-alt-cmd-0 = 'workspace web'
+# Everything below uses ctrl+alt+⌘, sent by the right hand of the keyboard's Fluxo layer (digits in the
+# number layer's numpad shape); alt+1..9 stays free for herdr (workspace/task N). alt-h/j/k/l stays here.
+# ctrl+alt+⌘+V is not here: it is Vorssaint's clipboard history shortcut (set in Vorssaint).
 ctrl-alt-cmd-1 = 'workspace code'
 ctrl-alt-cmd-2 = 'workspace infra'
 ctrl-alt-cmd-3 = 'workspace term'
-ctrl-alt-cmd-4 = 'workspace chat'
-ctrl-alt-cmd-5 = 'workspace devops'
-ctrl-alt-cmd-6 = 'workspace music'
+ctrl-alt-cmd-4 = 'exec-and-forget ~/dotfiles/aerospace/scripts/chrome-profile.sh personal Keveen'
+ctrl-alt-cmd-5 = "exec-and-forget ~/dotfiles/aerospace/scripts/chrome-profile.sh client 'Keveen (wiipo)'"
+ctrl-alt-cmd-6 = 'exec-and-forget ~/dotfiles/aerospace/scripts/chrome-profile.sh work Raro'
 ctrl-alt-cmd-7 = 'workspace observability'
 ctrl-alt-cmd-8 = 'workspace obsidian'
 ctrl-alt-cmd-9 = 'workspace scratch'
@@ -108,6 +113,12 @@ ctrl-alt-cmd-r = 'mode resize'
 ctrl-alt-cmd-w = 'mode windows'
 ctrl-alt-cmd-m = 'mode move'
 
+ctrl-alt-cmd-f = 'fullscreen'
+ctrl-alt-cmd-b = 'workspace-back-and-forth'
+ctrl-alt-cmd-t = 'layout floating tiling'
+# resterm · lazydocker · lazysql in the infra workspace
+ctrl-alt-cmd-shift-i = 'exec-and-forget ~/dotfiles/aerospace/scripts/infra.sh'
+
 # microphone mute/unmute ("mic" key of the keyboard's Func layer)
 ctrl-alt-cmd-shift-m = 'exec-and-forget ~/dotfiles/aerospace/scripts/mic-toggle.sh'
 
@@ -116,7 +127,6 @@ esc = 'mode main'
 r = ['reload-config', 'mode main']
 t = ['exec-and-forget open -a /Applications/Ghostty.app', 'mode main']
 o = ['exec-and-forget open -a Obsidian', 'mode main']
-a = ['exec-and-forget open -a "Google Chrome"', 'mode main']
 f = ['exec-and-forget open -a Finder', 'mode main']
 
 [mode.resize.binding]
@@ -152,13 +162,13 @@ shift-tab = ['move-workspace-to-monitor --wrap-around next', 'mode main']
 esc = 'mode main'
 
 # See: https://nikitabobko.github.io/AeroSpace/commands#move-node-to-workspace
-d = ['move-node-to-workspace web --focus-follows-window', 'mode main']
+# Each letter sits where its workspace's key is on the Fluxo layer (same position on the base layer)
 g = ['move-node-to-workspace code --focus-follows-window', 'mode main']
 m = ['move-node-to-workspace infra --focus-follows-window', 'mode main']
 b = ['move-node-to-workspace term --focus-follows-window', 'mode main']
-s = ['move-node-to-workspace chat --focus-follows-window', 'mode main']
-t = ['move-node-to-workspace devops --focus-follows-window', 'mode main']
-n = ['move-node-to-workspace music --focus-follows-window', 'mode main']
+s = ['move-node-to-workspace personal --focus-follows-window', 'mode main']
+t = ['move-node-to-workspace client --focus-follows-window', 'mode main']
+n = ['move-node-to-workspace work --focus-follows-window', 'mode main']
 c = ['move-node-to-workspace observability --focus-follows-window', 'mode main']
 l = ['move-node-to-workspace obsidian --focus-follows-window', 'mode main']
 p = ['move-node-to-workspace scratch --focus-follows-window', 'mode main']

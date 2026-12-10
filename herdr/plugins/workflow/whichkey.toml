@@ -76,7 +76,7 @@ desc = "tabs"
 
 [t.t]
 desc = "switch tab"
-pick = "tab"
+bind = "prefix+ctrl+a"
 
 [t.n]
 desc = "new tab"

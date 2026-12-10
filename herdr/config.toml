@@ -170,6 +170,14 @@ type = "plugin_action"
 command = "keveen.workflow.attention"
 description = "agent that needs you"
 
+# the Fluxo layer's "trocar aba" thumb: straight into the which-key's tab picker (ctrl+a t t), which the
+# keyboard cannot send with one key (its hx macro sends ctrl+b plus one key)
+[[keys.command]]
+key = "prefix+ctrl+a"
+type = "plugin_action"
+command = "keveen.workflow.tab-pick"
+description = "switch tab (picker)"
+
 # which-key (ctrl+a). The pane finder (bring.py) lives at ctrl+a p b.
 [[keys.command]]
 key = "ctrl+a"

@@ -48,6 +48,12 @@ id = "whichkey"
 title = "Command menu (which-key)"
 command = ["bash", "whichkey-open.sh"]
 
+# switch tab straight into the fzf picker (prefix+ctrl+a, the keyboard's Fluxo "switch tab" thumb)
+[[actions]]
+id = "tab-pick"
+title = "Switch tab (picker)"
+command = ["bash", "pick-open.sh", "tab"]
+
 [[actions]]
 id = "bring"
 title = "Bring a pane here from another tab/workspace"

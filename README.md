@@ -159,7 +159,7 @@ below, `prefix` = `ctrl+b`.
 | `ctrl+a w p` | sidebar picker |
 | `ctrl+a w f` | sidebar focus mode (only what needs you) |
 | `ctrl+a t` | **tabs** |
-| `ctrl+a t t` | switch tab |
+| `ctrl+a t t` | switch tab (`^b ^a`) |
 | `ctrl+a t n` | new tab |
 | `ctrl+a t r` | rename tab |
 | `ctrl+a t x` | close tab |
@@ -258,7 +258,7 @@ below, `prefix` = `ctrl+b`.
 
 </details>
 
-AeroSpace keeps only `alt-h/j/k/l` (window focus); its workspaces, modes and infra script use `ctrl+alt+⌘` (sent by the keyboard's Fluxo layer), which leaves `alt+1..9` to herdr.
+AeroSpace keeps only `alt-h/j/k/l` (window focus); everything else uses `ctrl+alt+⌘` (sent by the keyboard's Fluxo layer), which leaves `alt+1..9` to herdr. Workspaces: 1 code, 2 infra, 3 term, 4 personal, 5 client, 6 work, 7 observability, 8 obsidian, 9 scratch. 4/5/6 are Chrome profiles (`aerospace/scripts/chrome-profile.sh <workspace> <profile name>`: goes to the workspace and opens a window of that profile if it has none; new windows are routed by the profile at the end of the title). `ctrl+alt+⌘+shift+I` (`aerospace/scripts/infra.sh`) fills the infra workspace with three Ghostty windows: resterm (collection picker) | lazydocker over lazysql. Also `ctrl+alt+⌘` + `F` fullscreen, `B` previous workspace, `T` float/tile, and the `S`/`W`/`R`/`M` modes (service, windows, resize, move). `ctrl+alt+⌘+V` is Vorssaint's clipboard history (set in Vorssaint → Settings → Clipboard history).
 
 | Keys | Action |
 | --- | --- |
@@ -272,6 +272,7 @@ AeroSpace keeps only `alt-h/j/k/l` (window focus); its workspaces, modes and inf
 | `alt+1..9` | Switch to herdr workspace N (epic control or open task, in sidebar order) |
 | `prefix shift+g` / `prefix ctrl+o` / `prefix ctrl+x` | New / open / remove git worktree (as a workspace) |
 | `prefix o` | Jump to the agent from the last notification |
+| `prefix ctrl+a` | Tab picker (same as `ctrl+a t t`) |
 | `prefix b` | Toggle sidebar |
 | `prefix f` | Floating shell popup |
 | `prefix ctrl+g` / `prefix ctrl+d` | lazygit / lazydocker popup |
@@ -296,13 +297,12 @@ The split keyboard ([zmk-for-crosses](https://github.com/KeveenMenezes/zmk-for-c
 - **Copy / paste:** the inner column under the left index sends `⌘C` (top row) and `⌘V` (bottom row).
 - **Fluxo layer:** hold the left outer thumb (tapping it still gives sticky punctuation).
 	- **Left hand, herdr:**
-		- outer column: task picker · quick capture · keyboard map
-		- top row: new tab · previous/next tab · split right · split down
-		- panes on the same keys as the arrows of the number layer: ← → on the home row (`E`, `A`), ↓ ↑ below them (`J`, `K`)
-		- home row: lazydocker · lazysql · (pane ← →) · zoom
-		- bottom row: lazygit · gh dash · (pane ↓ ↑) · PR of current branch
-	- **Right thumbs:** previous agent · next agent · notified agent.
-	- **Right hand, AeroSpace** (sent as `ctrl+alt+⌘`): workspaces on the same keys as the digits of the number layer (code 1 … scratch 9, web 0) and the service/windows/resize/move/infra modes; outer column: floating shell · workspace picker · goto.
+		- top row: PR of current branch · yazi · lazygit · previous tab · next tab · split right
+		- home row: quick capture · show/hide sidebar · sidebar picker · pane ← · pane → · split down
+		- bottom row: keyboard map · goto · gh dash · pane ↓ · pane ↑ · floating shell
+		- tabs ◀ ▶ sit above panes ← → (`E`, `A`), panes ↓ ↑ below them (`J`, `K`): the shape of the number layer's arrows; the inner index column makes room (split right, split down, floating shell)
+	- **Right thumbs:** task hub · tab picker · notified agent.
+	- **Right hand, AeroSpace** (sent as `ctrl+alt+⌘`): workspaces on the same keys as the digits of the number layer (code 1 … scratch 9; 4/5/6 = Chrome profiles personal/client/work), the service/windows/resize/move modes and, in the outer two columns, fullscreen · previous workspace · resize · clipboard (Vorssaint) · infra screen · float/tile.
 - **Func layer** (sticky): left home row `ão` (index) and `ões` (middle), volume −/+ and mute around them; bottom row previous · play/pause · next · microphone mute (toggles the input volume via `aerospace/scripts/mic-toggle.sh`, bound to `ctrl+alt+⌘+shift+M`). F-keys on the right in numpad shape; Bluetooth on the left top row; brightness and screenshots on the thumbs. For `ão`/`ões`: the sticky `Func` key, then one key. Other accents use the dead keys (`'`, `~`, `^` and `` ` ``) of the punctuation layer with the macOS "Brazilian – Pro" input source. macOS must see the keyboard as ANSI (`/Library/Preferences/com.apple.keyboardtype`, value 40); as ISO it swaps `` ` ``/`~` for `§`/`±`.
 - **Trackball:** moving it turns on the Mouse layer (ZMK `zip_temp_layer`) for 450 ms after the last movement, but only if no key was pressed in the previous 400 ms, so a ball that wobbles while typing does not trigger it. In that layer the left thumbs are right click · Scroll (hold and roll) · click; any other key turns the layer off and types normally. The base layer has no mouse keys.
 - **Repeat key:** the base layer's top outer-right key repeats the last key (double letters, repeated shortcuts).
