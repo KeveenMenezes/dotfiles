@@ -125,7 +125,8 @@ ctrl-alt-cmd-shift-m = 'exec-and-forget ~/dotfiles/aerospace/scripts/mic-toggle.
 [mode.service.binding]
 esc = 'mode main'
 r = ['reload-config', 'mode main']
-t = ['exec-and-forget open -a /Applications/Ghostty.app', 'mode main']
+# plain terminal: a new Ghostty window with nushell, without herdr (cmd+N in Ghostty opens herdr)
+t = ['exec-and-forget open -na Ghostty --args --command=/opt/homebrew/bin/nu', 'mode main']
 o = ['exec-and-forget open -a Obsidian', 'mode main']
 f = ['exec-and-forget open -a Finder', 'mode main']
 
