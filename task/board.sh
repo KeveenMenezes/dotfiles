@@ -10,6 +10,7 @@
 # home, every line ends with clear-to-end-of-line, clear-to-end-of-screen after the last) and only when it
 # changed; alternate screen, hidden cursor and no echo, restored on exit / ctrl-c / kill; resize redraws.
 #
+# Data refresh: every TASK_BOARD_INTERVAL s (30, as the hub; r refreshes at once, o/u/p/a refresh after acting).
 # Keys: h/l or ←/→ column · j/k or ↑/↓ task · enter/o bring the task up (task open: focus + implementer)
 #       u bring it up in the background (no focus) · p park it · c cycle tags · a auto-park now · r refresh
 #       ? help · q quit
@@ -58,12 +59,6 @@ board_prepare() {
     [[ $out == *$'\n'* ]] && B_TSV=${out#*$'\n'}
 }
 
-board_ids() { # column-index -> ids of that column, one per line (from B_TSV)
-    local c id _
-    while IFS=$'\x1f' read -r c id _; do [[ $c == "$1" ]] && printf '%s\n' "$id"; done <<<"$B_TSV"
-    return 0
-}
-
 # board_frame title sel msg cols lines: builds the whole frame into FRAME (lines joined by \n, each ending with
 # clear-to-end-of-line). Pure bash: nothing slow happens while the terminal is being written.
 board_frame() {
@@ -89,7 +84,10 @@ board_frame() {
         ((n + 4 > maxn)) && maxn=$((n + 4))
     done <<<"$B_TSV"
     local -a L=()
-    board_cut "$title  ${B_ACCOUNT:+$B_ACCOUNT · }$(date '+%H:%M') · WIP ${B_OPEN:-0}/$TASK_WIP_LIMIT · ${B_TOTAL:-0} tasks$( ((${B_STALE:-0} > 0)) && echo " · PRs stale for ${B_STALE} (VPN?)")" "$((cols - 1))"
+    local hhmm stale="" # builtins, no subshell: the frame is rebuilt on every key press
+    printf -v hhmm '%(%H:%M)T' -1
+    ((${B_STALE:-0} > 0)) && stale=" · PRs stale for ${B_STALE} (VPN?)"
+    board_cut "$title  ${B_ACCOUNT:+$B_ACCOUNT · }$hhmm · WIP ${B_OPEN:-0}/$TASK_WIP_LIMIT · ${B_TOTAL:-0} tasks$stale" "$((cols - 1))"
     line="$B$C${CUT%%  *}$R$D  ${CUT#*  }$R$K"
     if [[ -n ${B_ACCOUNT:-} ]]; then # the account cue: work amber, personal cyan (spec §7)
         local AC=$'\033[38;2;255;192;102m'
@@ -197,8 +195,8 @@ board_size() { # sets B_COLS / B_LINES: the terminal's size, else COLUMNS / LINE
 }
 
 cmd_board() { # [epic] [--json] [--once] [--interval S] [--restart] [--defer-autopark]
-    local want="" json=0 once=0 interval=${TASK_BOARD_INTERVAL:-10} rows title sel="" col=0 row=0 key rest msg="" last_auto=0
-    local every=${TASK_AUTOPARK_EVERY:-900} ids=() n=0 out i reload=1 next_reload=0 shown="" restart=0
+    local want="" json=0 once=0 interval=${TASK_BOARD_INTERVAL:-30} rows title sel="" col=0 row=0 key rest msg="" last_auto=0
+    local every=${TASK_AUTOPARK_EVERY:-900} ids=() n=0 out i reload=1 next_reload=0 shown="" restart=0 rc=0
     while (($#)); do
         case $1 in
         --json) json=1; shift ;;
@@ -226,6 +224,9 @@ cmd_board() { # [epic] [--json] [--once] [--interval S] [--restart] [--defer-aut
         printf '%s\n' "${FRAME//$'\033[K'/}"
         return
     fi
+    # the live board reads keys from /dev/tty: without one (an agent's shell, a pipe) every read fails at once and
+    # the loop would spin without its 1s pause
+    { : </dev/tty; } 2>/dev/null || die "task board needs a terminal (use --once or --json)"
     # alternate screen, no cursor, no echo (keys typed while data loads must not land on the board); all three
     # come back on exit, ctrl-c and kill
     BOARD_STTY=$(stty -g </dev/tty 2>/dev/null || true) # global: the EXIT trap runs after this function returns
@@ -234,16 +235,21 @@ cmd_board() { # [epic] [--json] [--once] [--interval S] [--restart] [--defer-aut
     trap 'printf "\033[?25h\033[?1049l"; [[ -n ${BOARD_STTY:-} ]] && stty "$BOARD_STTY" </dev/tty 2>/dev/null; true' EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM HUP
-    # resize: the size is read on every tick (a WINCH trap may run in a $(…) subshell and its variables be lost);
-    # the trap only cuts the wait short
-    trap ':' WINCH
+    # resize: SIGWINCH does not cut the 1s read short (bash 5.3), so the trap only raises a flag and the next tick
+    # reads the size again. The trap can also run inside a $(…) subshell, but the board's own shell gets the signal
+    # too (same process group), so the flag is never lost. The size is read again on every data reload as well.
+    B_RESIZED=0
+    trap 'B_RESIZED=1' WINCH
     board_size
+    # idle ticks cost nothing: the selection and the frame are rebuilt only when something changed (a reload, a
+    # key, a resize, the header clock's minute); a quiet second spawns no process at all
+    local dirty=1 clock="" now id_c
     while :; do
         if ((reload)) || ((SECONDS >= next_reload)); then
-            if (($(date +%s) - last_auto >= every)); then
+            if ((EPOCHSECONDS - last_auto >= every)); then
                 out=$( (if [[ -n $want ]]; then autopark_epic "$want" 0; else cmd_autopark; fi) 2>&1 | grep -E 'parked|kept' | tail -1 || true)
                 [[ -n $out ]] && msg="auto-park: $(sed 's/\x1b\[[0-9;]*m//g' <<<"$out")"
-                last_auto=$(date +%s)
+                last_auto=$EPOCHSECONDS
             fi
             # the first load skips the PRs (gh can be slow): the board shows up at once, the PR state follows
             rows=$(board_data "$want" "$([[ -n $shown ]] && echo pr)")
@@ -251,29 +257,41 @@ cmd_board() { # [epic] [--json] [--once] [--interval S] [--restart] [--defer-aut
             reload=0
             next_reload=$((SECONDS + interval))
             [[ -n ${BOARD_TRACE:-} ]] && echo reload >>"$BOARD_TRACE"
+            board_size
+            dirty=1
         fi
-        board_size
-        # the selection follows its task across columns; otherwise it is clamped to the column
-        if [[ -n $sel ]]; then
-            out=$(awk -F'\037' -v s="$sel" '$2 == s {print $1; exit}' <<<"$B_TSV")
-            [[ -n $out ]] && col=$out
-        fi
-        mapfile -t ids < <(board_ids "$col")
-        n=${#ids[@]}
-        if ((n == 0)); then sel=""; else
-            if [[ -n $sel ]]; then for i in "${!ids[@]}"; do [[ ${ids[$i]} == "$sel" ]] && row=$i; done; fi
-            ((row >= n)) && row=$((n - 1))
-            ((row < 0)) && row=0
-            sel=${ids[$row]}
-        fi
-        board_frame "$title" "$sel" "$msg" "$B_COLS" "$B_LINES"
-        if [[ $FRAME != "$shown" ]]; then # unchanged frame: no write at all
-            printf '\033[H%s\033[J' "$FRAME"
-            shown=$FRAME
-            [[ -n ${BOARD_TRACE:-} ]] && echo write >>"$BOARD_TRACE"
+        if ((B_RESIZED)); then B_RESIZED=0; board_size; dirty=1; fi
+        printf -v now '%(%H:%M)T' -1
+        [[ $now != "$clock" ]] && { clock=$now; dirty=1; }
+        if ((dirty)); then
+            dirty=0
+            # the selection follows its task across columns; otherwise it is clamped to the column
+            if [[ -n $sel ]]; then
+                while IFS=$'\x1f' read -r id_c out _; do [[ $out == "$sel" && -n $id_c ]] && { col=$id_c; break; }; done <<<"$B_TSV"
+            fi
+            ids=()
+            while IFS=$'\x1f' read -r id_c out _; do [[ $id_c == "$col" ]] && ids+=("$out"); done <<<"$B_TSV"
+            n=${#ids[@]}
+            if ((n == 0)); then sel=""; else
+                if [[ -n $sel ]]; then for i in "${!ids[@]}"; do [[ ${ids[$i]} == "$sel" ]] && row=$i; done; fi
+                ((row >= n)) && row=$((n - 1))
+                ((row < 0)) && row=0
+                sel=${ids[$row]}
+            fi
+            board_frame "$title" "$sel" "$msg" "$B_COLS" "$B_LINES"
+            if [[ $FRAME != "$shown" ]]; then # unchanged frame: no write at all
+                printf '\033[H%s\033[J' "$FRAME"
+                shown=$FRAME
+                [[ -n ${BOARD_TRACE:-} ]] && echo write >>"$BOARD_TRACE"
+            fi
         fi
         key=""
-        if ! IFS= read -rsn1 -t 1 key </dev/tty; then continue; fi # 1s ticks: keys stay instant, data every $interval
+        # 1s ticks: keys stay instant, data every $interval. A timeout or a signal (>128) is a tick; any other
+        # failure (the terminal went away, EOF) ends the board instead of spinning
+        rc=0
+        IFS= read -rsn1 -t 1 key </dev/tty 2>/dev/null || rc=$?
+        if ((rc > 128)); then continue; elif ((rc)); then exit 1; fi
+        dirty=1
         if [[ $key == $'\033' ]]; then IFS= read -rsn2 -t 0.05 rest </dev/tty || true; key+=$rest; fi
         msg=""
         case $key in

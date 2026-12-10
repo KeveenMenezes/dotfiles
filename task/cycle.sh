@@ -673,13 +673,14 @@ space_tag() { # space -> the account cue: the work account in amber, personal in
     esac
 }
 
-cycle_sig() { # id -> changes when the panel can change (its files; no clock: the panel shows "since HH:MM")
-    local d
-    d=$(task_dir "$1")
-    printf '%s %s %s %s %s %s %s' "$(mtime "$d/.task/state.json" 2>/dev/null)" "$(mtime "$d/TASK.md" 2>/dev/null)" \
-        "$(mtime "$d/.task/acceptance.json" 2>/dev/null)" \
-        "$(mtime "$d/.task/map.json" 2>/dev/null)" "$(mtime "$d/.task/pr.json" 2>/dev/null)" \
-        "$(mtime "$d/.task/pr-seen.json" 2>/dev/null)" "$(ls "$d/.task/drafts" 2>/dev/null | paste -sd, -)"
+cycle_sig() { # id -> changes when the panel can change (its files; no clock: the panel shows "since HH:MM"). It runs
+    # every second while the panel is open: one stat for every file (a missing one prints its error line, just as
+    # stable) and the drafts by glob, instead of a stat per file plus ls | paste
+    local d=$TASK_ROOT/$1 s
+    s=$(stat -f %m "$d/.task/state.json" "$d/TASK.md" "$d/.task/acceptance.json" "$d/.task/map.json" \
+        "$d/.task/pr.json" "$d/.task/pr-seen.json" 2>&1)
+    printf '%s ' "${s//$'\n'/ }"
+    printf '%s,' "$d/.task/drafts"/*
 }
 
 cycle_frame() { # id cols lines -> the cycle panel: stage strip, round, time in stage, Next step, what waits on you
@@ -806,6 +807,8 @@ panel_watch() { # "sig-fn args" "frame-fn args" ["key-fn args"]: full-pane panel
     local sigcmd=$1 framecmd=$2 keycmd=${3:-} tickcmd=${4:-} sig="" last="" frame shown="" key
     PANEL_MSG="" PANEL_PENDING=""
     [[ -n ${PANEL_LOG:-} ]] && exec 2>>"$PANEL_LOG" # debugging: the alternate screen hides errors
+    # keys come from /dev/tty: without one every read fails at once and the loop would spin without its 1s pause
+    { : </dev/tty; } 2>/dev/null || die "this panel needs a terminal"
     export LC_ALL=${LC_ALL:-en_US.UTF-8}
     BOARD_STTY=$(stty -g </dev/tty 2>/dev/null || true)
     stty -echo </dev/tty 2>/dev/null || true
@@ -813,9 +816,13 @@ panel_watch() { # "sig-fn args" "frame-fn args" ["key-fn args"]: full-pane panel
     trap 'printf "\033[?25h\033[?1049l"; [[ -n ${BOARD_STTY:-} ]] && stty "$BOARD_STTY" </dev/tty 2>/dev/null; true' EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM HUP
-    trap ':' WINCH
+    # resize: as on the board, SIGWINCH raises a flag and the next tick reads the size (no stty every second)
+    local rc=0
+    B_RESIZED=0
+    trap 'B_RESIZED=1' WINCH
+    board_size
     while :; do
-        board_size
+        if ((B_RESIZED)); then B_RESIZED=0; board_size; fi
         [[ -n $tickcmd ]] && { $tickcmd || true; }
         sig="$($sigcmd) ${B_COLS}x$B_LINES $PANEL_MSG"
         if [[ $sig != "$last" ]]; then
@@ -835,7 +842,10 @@ panel_watch() { # "sig-fn args" "frame-fn args" ["key-fn args"]: full-pane panel
             fi
         fi
         key=""
-        IFS= read -rsn1 -t 1 key </dev/tty || continue
+        # a timeout (>128) is a tick; any other failure (the terminal went away, EOF) ends the panel
+        rc=0
+        IFS= read -rsn1 -t 1 key </dev/tty 2>/dev/null || rc=$?
+        if ((rc > 128)); then continue; elif ((rc)); then exit 1; fi
         [[ $key == q ]] && exit 0
         if [[ $key == r ]]; then last=""; PANEL_MSG=""; continue; fi
         if [[ -n $keycmd ]]; then $keycmd "$key"; last=""; fi

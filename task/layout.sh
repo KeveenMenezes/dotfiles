@@ -59,7 +59,7 @@ task_idle_s() { # id -> seconds since the last activity (TASK.md or any of its r
         m=$(mtime "$f")
         ((m > newest)) && newest=$m
     done
-    echo $(($(date +%s) - newest))
+    echo $((EPOCHSECONDS - newest))
 }
 
 task_epic_of() { # id -> its epic (empty when the epic folder is missing)

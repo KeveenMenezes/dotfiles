@@ -109,8 +109,21 @@ source "$DOT/task/visual.sh"
 use_space "$(space_of_path "$PWD")"
 
 # ── TASK.md ──────────────────────────────────────────────────────────────────
-fm_get() { # file key
-    awk -v k="$2" 'NR==1 && $0=="---"{f=1; next} f && $0=="---"{exit} f && index($0, k": ")==1 {sub(k": *", ""); gsub(/^"|"$/, ""); print; exit}' "$1"
+fm_get() { # file key -- pure bash: the status/board/hub refreshes call it ~15 times per task, and an awk per call
+    # was most of their cost. Same rules as before: front matter only (first line ---), "key: " at the start of the
+    # line, the spaces after the colon and one pair of surrounding quotes dropped; a missing file still fails.
+    local line k="$2: " n=0
+    while IFS= read -r line || [[ -n $line ]]; do
+        if ((n++ == 0)); then [[ $line == --- ]] && continue; return 0; fi
+        [[ $line == --- ]] && return 0
+        if [[ $line == "$k"* ]]; then
+            line=${line#"$2:"}
+            line=${line#"${line%%[! ]*}"}
+            line=${line#\"}
+            printf '%s\n' "${line%\"}"
+            return 0
+        fi
+    done <"$1"
 }
 
 fm_set() { # file key value

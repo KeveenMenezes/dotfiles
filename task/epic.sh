@@ -89,8 +89,14 @@ role_of() { # alias -> role
     esac
 }
 
-section_first_line() { # file heading -> first non-empty line under "## heading"
-    awk -v h="## $2" '$0 == h {f=1; next} f && /^## / {exit} f && NF {print; exit}' "$1"
+section_first_line() { # file heading -> first non-empty line under "## heading" (pure bash: called per task on
+    # every status/board/hub refresh; "non-empty" as awk's NF: something besides spaces and tabs)
+    local line h="## $2" f=0
+    while IFS= read -r line || [[ -n $line ]]; do
+        if ((f == 0)); then [[ $line == "$h" ]] && f=1; continue; fi
+        [[ $line == '## '* ]] && return 0
+        if [[ $line == *[!$' \t']* ]]; then printf '%s\n' "$line"; return 0; fi
+    done <"$1"
 }
 
 write_claude_settings() { # dir: SessionStart(compact) hook that re-injects TASK.md / EPIC.md after a compaction
@@ -787,12 +793,12 @@ cmd_status() { # [epic] [--pr] [--json] [--all]  (--all: done and parked tasks t
             [[ -f $md ]] || continue
             st=$(fm_get "$md" status)
             case $st in active | ativa) st=active ;; done) ((all)) || continue ;; *) continue ;; esac
-            id=$(basename "$(dirname "$md")")
+            id=${md%/TASK.md} id=${id##*/}
             e=$(fm_get "$md" epic)
             [[ -n $want && $e != "$want" ]] && continue
             prs="" wts="" # with --pr: the worktrees; their PR lines are looked up in parallel after this loop
             if ((pr)); then
-                for wt in "$(dirname "$md")"/*/; do
+                for wt in "${md%/TASK.md}"/*/; do
                     wt=${wt%/}
                     [[ -e $wt/.git ]] && wts+="$wt"$'\n'
                 done
