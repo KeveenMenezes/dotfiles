@@ -1,5 +1,5 @@
 config-version = 2
-# 4/5/6 are Chrome profiles (scripts/chrome-profile.sh): personal = Keveen, client = Keveen (wiipo), work = Raro
+# 4/5/6 are Chrome profiles (scripts/chrome-profile.sh): personal = Keveen, client = Keveen (Wiipo), work = Raro
 persistent-workspaces = ['code', 'infra', 'term', 'personal', 'client', 'work', 'observability', 'obsidian', 'scratch']
 
 after-startup-command = [
@@ -65,7 +65,7 @@ run = 'move-node-to-workspace code'
 # a window that matches none (Picture in Picture, popups) stays where it opens
 [[on-window-detected]]
 if.app-id = 'com.google.Chrome'
-if.window-title-regex-substring = '- Google Chrome - Keveen \(wiipo\)$'
+if.window-title-regex-substring = '- Google Chrome - Keveen \(Wiipo\)$'
 run = 'move-node-to-workspace client'
 
 [[on-window-detected]]
@@ -102,7 +102,7 @@ ctrl-alt-cmd-1 = 'workspace code'
 ctrl-alt-cmd-2 = 'workspace infra'
 ctrl-alt-cmd-3 = 'workspace term'
 ctrl-alt-cmd-4 = 'exec-and-forget ~/dotfiles/aerospace/scripts/chrome-profile.sh personal Keveen'
-ctrl-alt-cmd-5 = "exec-and-forget ~/dotfiles/aerospace/scripts/chrome-profile.sh client 'Keveen (wiipo)'"
+ctrl-alt-cmd-5 = "exec-and-forget ~/dotfiles/aerospace/scripts/chrome-profile.sh client 'Keveen (Wiipo)'"
 ctrl-alt-cmd-6 = 'exec-and-forget ~/dotfiles/aerospace/scripts/chrome-profile.sh work Raro'
 ctrl-alt-cmd-7 = 'workspace observability'
 ctrl-alt-cmd-8 = 'workspace obsidian'
