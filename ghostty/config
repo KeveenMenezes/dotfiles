@@ -9,7 +9,7 @@ font-codepoint-map = U+25B0-U+25B1=Arial Unicode MS
 window-padding-x = 10
 window-padding-y = 10
 background-blur = macos-glass-regular
-background-opacity = 0.85
+background-opacity = 0.97
 # No titlebar: the glass covers the whole window (no buttons; ⌘W closes, ⌘M minimizes, Option+click on the edge drags)
 macos-titlebar-style = hidden
 theme = prom-wiki
