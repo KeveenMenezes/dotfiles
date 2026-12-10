@@ -367,12 +367,13 @@ def cmd_plan(a):
         print("warning: no Azure items (run `azure` first)", file=sys.stderr)
     if not (md / "meetings.json").exists():
         print("warning: no meetings loaded (run `meetings` first)", file=sys.stderr)
-    days = business_days(a.month, md)
+    days = [d for d in business_days(a.month, md) if not a.until or d.day <= a.until]
     today = dt.date.today()
     c, slot = CFG["day"], CFG["day"]["slot_minutes"]
     day_min = c["hours"] * 60
     qa = CFG["qa"]
-    qa_days = set(days[-qa["last_business_days"]:]) if qa.get("min_hours_per_day") else set()
+    all_days = business_days(a.month, md)
+    qa_days = set(all_days[-qa["last_business_days"]:]) if qa.get("min_hours_per_day") else set()
     entries, rows, skipped, prev_dev = [], [], [], None
     for d in days:
         if onvue.get(str(d), {}).get("minutes"):
@@ -404,9 +405,12 @@ def cmd_plan(a):
         if left > 0:
             cands, created = dev_candidates(d, items, today)
             dev = []
+            top = cands[:CFG["dev"]["max_items_per_day"]]
+            worked = {i["id"] for i in cands if i["activated"] == str(d) or i["closed"] == str(d)}
+            # tasks created that day count as refinement only when they were not also worked that day
+            created = [i for i in created if i["id"] not in worked]
             if len(created) >= CFG["dev"]["refinement_min_created"]:
                 dev.append((project_of_items(created), describe_refinement(created)))
-            top = cands[:CFG["dev"]["max_items_per_day"]]
             if top:
                 groups = defaultdict(list)
                 for i in top:
@@ -504,14 +508,15 @@ def cmd_check(a):
     md = mdir(a.month)
     st = {d: v["minutes"] for d, v in parse_verify(a).items()}
     want = CFG["day"]["hours"] * 60
-    days = business_days(a.month, md)
-    today = dt.date.today()
+    days = [d for d in business_days(a.month, md) if not a.until or d.day <= a.until]
     bad = [(d, st.get(str(d), 0)) for d in days if st.get(str(d), 0) != want]
     total = sum(st.get(str(d), 0) for d in days)
     print(f"OnVue {a.month}: {hm(total)} de {hm(want * len(days))} ({len(days)} dias úteis)")
     if bad:
         print("Dias fora de " + hm(want) + ": " + ", ".join(f"{d:%d/%m}={hm(m)}" for d, m in bad))
         sys.exit(1)
+    if a.until and days[-1] != business_days(a.month, md)[-1]:
+        print(f"OK: dias úteis até {a.until:02d} com {hm(want)} (mês ainda aberto)"); return
     (md / "DONE").write_text(dt.datetime.now().isoformat(timespec="seconds") + "\n")
     print("OK: todos os dias úteis com " + hm(want) + "; mês marcado como concluído.")
 
@@ -559,9 +564,9 @@ def main():
     s.add_argument("--tsv", help="file or '-' (stdin): start<TAB>end<TAB>cancelled<TAB>subject")
     s.add_argument("--reset", action="store_true", help="drop events loaded before")
     s = add("onvue-state", cmd_onvue_state); s.add_argument("--data", required=True)
-    s = add("plan", cmd_plan); s.add_argument("--details", action="store_true")
+    s = add("plan", cmd_plan); s.add_argument("--details", action="store_true"); s.add_argument("--until", type=int, help="last day of the month to plan (DD)")
     s = add("js", cmd_js); s.add_argument("kind", choices=["verify", "submit"])
-    s = add("check", cmd_check); s.add_argument("--data", required=True)
+    s = add("check", cmd_check); s.add_argument("--data", required=True); s.add_argument("--until", type=int)
     add("done", cmd_done)
     a = p.parse_args()
     a.fn(a)

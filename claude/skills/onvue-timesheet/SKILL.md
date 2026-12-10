@@ -1,7 +1,7 @@
 ---
 name: onvue-timesheet
 description: Fills the month's hours in OnVue (Raro's timesheet, raro-catalogo.herokuapp.com) from Azure Boards work items and Outlook meetings, 8 h per business day (BR holidays out), then verifies the totals. Use when the user asks to "lançar/registrar/documentar as horas do mês", "preencher o OnVue", "apontamento de horas", "timesheet", or when a session starts with /onvue-timesheet (a launchd job opens one 3 business days before the month's last business day).
-argument-hint: "[YYYY-MM] (default: current month)"
+argument-hint: "[YYYY-MM] [até DD] (default: current month, whole month)"
 ---
 
 # OnVue timesheet: one month, end to end
@@ -32,8 +32,10 @@ verbatim. It returns `{"month":..,"days":{"DD":["H:MM","holiday?"]}}` (days alre
 ```
 python3 $S/scripts/ot.py meetings --month $M --reset --files <every tool-result file path the calendar pages were saved to> \
  && python3 $S/scripts/ot.py onvue-state --month $M --data '<verify JSON>' \
- && python3 $S/scripts/ot.py plan --month $M
+ && python3 $S/scripts/ot.py plan --month $M [--until DD]
 ```
+`--until DD` (also on `check`) limits the run to the business days up to DD — "lança até o dia 07". The QA rule still
+looks at the last business days of the whole month, and `check` does not mark the month DONE in that case.
 Calendar pages that came back **inline** (not saved to a file): add them on the same command line as
 `--tsv - <<'EOF'` with one line per event: `start<TAB>end<TAB>cancelled 0/1<TAB>subject` (e.g. `2026-11-24T09:30	2026-11-24T10:30	0	Continuação Taxas e Tarifas`).
 `plan` prints the per-day table and totals and writes `plan.json`. Rules it applies (do not redo them by hand):
