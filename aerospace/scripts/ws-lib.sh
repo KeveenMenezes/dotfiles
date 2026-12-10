@@ -5,13 +5,23 @@ export PATH="/opt/homebrew/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PA
 
 ids() { aerospace list-windows --workspace "$WS" --format '%{window-id}' | sort -n; }
 
-# open_term TITLE DIR CMD… : a new Ghostty process in DIR running CMD with DIR's direnv environment
-# (-e replaces the herdr command of the Ghostty config); prints the new window id
+# ghostty_window DIR CMD: a new window of the running Ghostty (AppleScript, Ghostty ≥ 1.4), so it stays one app
+# in the Dock (`open -na` would start another Ghostty process per window); CMD replaces the herdr command
+ghostty_window() {
+    osascript - "$1" "$2" >/dev/null <<'AS'
+on run argv
+  tell application "Ghostty" to new window with configuration {initial working directory:(item 1 of argv), command:(item 2 of argv)}
+end run
+AS
+}
+
+# open_term TITLE DIR CMD… : a Ghostty window in DIR running CMD with DIR's direnv environment; prints the new
+# window id. TITLE is only for reading the callers (the tools set their own window titles).
 open_term() {
-    local title=$1 dir=$2 before new; shift 2
+    local dir=$2 before new; shift 2
     aerospace workspace "$WS"
     before=$(ids)
-    open -na Ghostty --args --title="$title" --working-directory="$dir" -e /opt/homebrew/bin/direnv exec "$dir" "$@"
+    ghostty_window "$dir" "/opt/homebrew/bin/direnv exec $dir $*"
     for _ in {1..40}; do  # up to 4 s for the window to show up in the workspace
         sleep 0.1
         new=$(comm -13 <(echo "$before") <(ids) | head -1)

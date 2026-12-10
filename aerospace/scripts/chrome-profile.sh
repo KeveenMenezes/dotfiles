@@ -18,4 +18,6 @@ print(next(k for k, v in cache.items() if (v.get("name") or "").casefold() == sy
     osascript -e "display notification \"No Chrome profile named $name\" with title \"AeroSpace\""
     exit 1
 }
-open -na "Google Chrome" --args --profile-directory="$dir" --new-window
+# the Chrome binary hands the window to the running Chrome and exits (`open -na` would leave a second Chrome
+# app in the Dock)
+nohup "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --profile-directory="$dir" --new-window >/dev/null 2>&1 &
