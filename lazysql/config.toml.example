@@ -17,5 +17,5 @@ DBName = 'app'
 URL = 'postgres://app_user:${env:LAZYSQL_EXAMPLE_DEV_PASSWORD}@127.0.0.1:15432/app?sslmode=disable'
 ReadOnly = true
 
-[theme]
-Preset = 'solarized-light'
+# No [theme] here: `theme` (bin/theme) appends its own `# >>> tema` block with [theme], and a
+# second [theme] table makes lazysql exit with "toml: table theme already exists".
