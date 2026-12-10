@@ -1,4 +1,4 @@
-# Shared by infra.sh and observability.sh (sourced): Ghostty windows (without herdr) in one AeroSpace workspace.
+# Used by infra.sh (sourced): Ghostty windows (without herdr) in one AeroSpace workspace.
 # WS must be set by the caller. The Ghostty rules in default-config.toml keep windows opened in these
 # workspaces where they are (if.workspace), instead of sending them to code.
 export PATH="/opt/homebrew/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"

@@ -51,7 +51,7 @@ run = 'layout floating'
 if.app-name-regex-substring = 'Preview'
 run = 'layout floating'
 
-# Ghostty: windows opened by the scripts (infra.sh, observability.sh) stay in their workspace; the rest go to code
+# Ghostty: windows opened by infra.sh stay in their workspace; the rest go to code
 [[on-window-detected]]
 if.app-name-regex-substring = 'Ghostty'
 if.workspace = 'infra'
@@ -61,11 +61,6 @@ run = 'move-node-to-workspace infra'
 if.app-name-regex-substring = 'Ghostty'
 if.workspace = 'infra-personal'
 run = 'move-node-to-workspace infra-personal'
-
-[[on-window-detected]]
-if.app-name-regex-substring = 'Ghostty'
-if.workspace = 'observability'
-run = 'move-node-to-workspace observability'
 
 [[on-window-detected]]
 if.app-name-regex-substring = 'Ghostty'
@@ -114,7 +109,7 @@ ctrl-alt-cmd-3 = 'workspace term'
 ctrl-alt-cmd-4 = 'exec-and-forget ~/dotfiles/aerospace/scripts/chrome-profile.sh personal Keveen'
 ctrl-alt-cmd-5 = "exec-and-forget ~/dotfiles/aerospace/scripts/chrome-profile.sh client 'Keveen (Wiipo)'"
 ctrl-alt-cmd-6 = 'exec-and-forget ~/dotfiles/aerospace/scripts/chrome-profile.sh work Raro'
-ctrl-alt-cmd-7 = 'exec-and-forget ~/dotfiles/aerospace/scripts/observability.sh'  # + btop when empty
+ctrl-alt-cmd-7 = 'workspace observability'
 ctrl-alt-cmd-8 = 'workspace obsidian'
 ctrl-alt-cmd-9 = 'workspace scratch'
 
