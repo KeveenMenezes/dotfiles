@@ -51,11 +51,21 @@ run = 'layout floating'
 if.app-name-regex-substring = 'Preview'
 run = 'layout floating'
 
-# Ghostty
+# Ghostty: windows opened by the scripts (infra.sh, observability.sh) stay in their workspace; the rest go to code
 [[on-window-detected]]
 if.app-name-regex-substring = 'Ghostty'
 if.workspace = 'infra'
 run = 'move-node-to-workspace infra'
+
+[[on-window-detected]]
+if.app-name-regex-substring = 'Ghostty'
+if.workspace = 'infra-personal'
+run = 'move-node-to-workspace infra-personal'
+
+[[on-window-detected]]
+if.app-name-regex-substring = 'Ghostty'
+if.workspace = 'observability'
+run = 'move-node-to-workspace observability'
 
 [[on-window-detected]]
 if.app-name-regex-substring = 'Ghostty'
@@ -104,7 +114,7 @@ ctrl-alt-cmd-3 = 'workspace term'
 ctrl-alt-cmd-4 = 'exec-and-forget ~/dotfiles/aerospace/scripts/chrome-profile.sh personal Keveen'
 ctrl-alt-cmd-5 = "exec-and-forget ~/dotfiles/aerospace/scripts/chrome-profile.sh client 'Keveen (Wiipo)'"
 ctrl-alt-cmd-6 = 'exec-and-forget ~/dotfiles/aerospace/scripts/chrome-profile.sh work Raro'
-ctrl-alt-cmd-7 = 'workspace observability'
+ctrl-alt-cmd-7 = 'exec-and-forget ~/dotfiles/aerospace/scripts/observability.sh'  # + btop when empty
 ctrl-alt-cmd-8 = 'workspace obsidian'
 ctrl-alt-cmd-9 = 'workspace scratch'
 
@@ -116,8 +126,8 @@ ctrl-alt-cmd-m = 'mode move'
 ctrl-alt-cmd-f = 'fullscreen'
 ctrl-alt-cmd-b = 'workspace-back-and-forth'
 ctrl-alt-cmd-t = 'layout floating tiling'
-# resterm · lazydocker · lazysql in the infra workspace
-ctrl-alt-cmd-shift-i = 'exec-and-forget ~/dotfiles/aerospace/scripts/infra.sh'
+# infra screen: then w (Wiipo) or p (personal), see [mode.infra.binding]
+ctrl-alt-cmd-shift-i = 'mode infra'
 
 # microphone mute/unmute ("mic" key of the keyboard's Func layer)
 ctrl-alt-cmd-shift-m = 'exec-and-forget ~/dotfiles/aerospace/scripts/mic-toggle.sh'
@@ -129,6 +139,12 @@ r = ['reload-config', 'mode main']
 t = ['exec-and-forget open -na Ghostty --args --command=/opt/homebrew/bin/nu', 'mode main']
 o = ['exec-and-forget open -a Obsidian', 'mode main']
 f = ['exec-and-forget open -a Finder', 'mode main']
+
+# infra.sh: Ghostty windows in an accordion, each tool with its folder's direnv environment
+[mode.infra.binding]
+esc = 'mode main'
+w = ['exec-and-forget ~/dotfiles/aerospace/scripts/infra.sh wiipo', 'mode main']      # infra: pulse · resterm · lazysql · lazydocker · gh dash
+p = ['exec-and-forget ~/dotfiles/aerospace/scripts/infra.sh personal', 'mode main']   # infra-personal: gh dash · lazydocker
 
 [mode.resize.binding]
 h = 'resize width -50'

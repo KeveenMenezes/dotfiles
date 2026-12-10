@@ -18,6 +18,7 @@ brew "direnv"
 brew "docker"
 # Emulates the detach feature of screen
 brew "dtach"
+brew "btop"
 # Modern, maintained replacement for ls
 brew "eza"
 # Simple, fast and user-friendly alternative to find
