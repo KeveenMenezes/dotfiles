@@ -65,6 +65,7 @@
 #   task new-from-issue <owner/repo> <issue> [--epic E]   the task of a GitHub issue (opened if it exists): space
 #                                            and gh account from the repository; epic: the issue's parent epic
 #   task new-from-item <id>                  the task of an Azure work item (opened if it exists)
+#   task tickets                             tickets of the active tasks (owner/repo#n, AB#id): gh-dash marks their rows
 #   task issue-new [--github|--azure]        form: a new issue / work item assigned to me, then its task (N in the TUIs)
 #                                            a new task assigns its issue / work item to me and starts it (GitHub:
 #                                            branch linked; Azure: Active), in the background (TASK_TRACKER=0: off)
@@ -697,6 +698,22 @@ cmd_new_from_item() { # Azure work item id [--repo R…]: the task of a work ite
     cmd_new "$wid" "$(slugify "$title" | cut -c1-40)" --title "$title" "${repos[@]}" "${noopen[@]}" --work
 }
 
+cmd_tickets() { # the tickets of active tasks, one per line: owner/repo#n (issue), AB#id (work item). gh-dash runs it once
+    # per start (ticketsCommand) to mark rows that already have a task: front matter only, no herdr, no network.
+    local sp md t id
+    for sp in $(all_spaces); do
+        use_space "$sp"
+        for md in "$TASK_ROOT"/*/TASK.md; do [[ -L ${md%/TASK.md} || ! -f $md ]] && continue
+            t=$(fm_get "$md" status); [[ $t == active || $t == ativa ]] || continue
+            t=$(fm_get "$md" ticket); id=${md%/TASK.md}; id=${id##*/}
+            if [[ $t == *#* ]]; then echo "$t"
+            elif [[ $sp == work && $t =~ ^[0-9]+$ ]]; then echo "AB#$t"
+            elif [[ $sp == work && $id =~ ^([0-9]+)- ]]; then echo "AB#${BASH_REMATCH[1]}"
+            fi
+        done
+    done
+}
+
 cwd_or_pick_repos() { # prompt -> the clone this folder is in (current space), else the repositories picked with fzf
     local top
     top=$(git rev-parse --show-toplevel 2>/dev/null) || top=""
@@ -1100,6 +1117,7 @@ path) shift; cmd_path "$@" ;;
 review) shift; cmd_review "$@" ;;
 new-from-issue) shift; cmd_new_from_issue "$@" ;;
 new-from-item) shift; cmd_new_from_item "$@" ;;
+tickets) shift; cmd_tickets "$@" ;;
 issue-new) shift; cmd_issue_new "$@" ;;
 __tracker-start) shift; cmd_tracker_start "$@" ;;
 pick | hub) shift; cmd_hub "$@" ;;

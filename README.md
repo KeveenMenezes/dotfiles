@@ -542,6 +542,7 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
 | `task review <owner/repo> <pr> [--review]` | Task of a PR (ticket from the branch), creating it if needed; `--review` hands `/code-review` to the task's reviewer |
 | `task issue-new [--github\|--azure]` | Form: a new issue / work item assigned to me, then its task (`N` in the TUIs) |
 | `task new-from-issue <owner/repo> <issue> [--epic E]` / `task new-from-item <id>` | Task of a GitHub issue / Azure work item, opened if it exists (`T` in the TUIs) |
+| `task tickets` | Tickets of the active tasks (`owner/repo#n`, `AB#id`): gh-dash marks their rows |
 | `task capture [text]` | Line in the current task's log, else the Inbox |
 | `task status [epic] [--pr] [--json] [--all]` | Per epic, active tasks (● on screen, parked) with upstream state, live roles, Next step and, with `--pr`, each worktree's PR / checks / review (looked up in parallel, each with its folder's gh account via direnv; the text streams task by task, and an org IP allow list shows as `gh blocked … (VPN off?)`); `--all` adds done tasks and the board column |
 | `task handoff <id> <pane\|agent>` | Asks an existing conversation to write what it knows about the task into TASK.md (moving old sessions over) |
@@ -586,12 +587,16 @@ names in `GH_DASH_CONFIG`; gh-dash merges it over `config.yml`). Sections are WI
 (`boardsSections`; `azure: {organization, project}`, empty = the `az devops configure` defaults). It calls the
 Azure DevOps REST API with the `az login` token: one `az account get-access-token` per run, started in the
 background when gh-dash opens and kept in memory only; a section is two requests (WIQL, then the items), the list
-shows in ~0.7 s. Keys: `T` / `enter` task, `N` new work item (Boards keys win over universal ones), `a` assign to me, `o`
-browser (`$BROWSER`: the work Chrome profile), `/` search (WIQL), `r` reload. Links of every view open through
+shows in ~0.7 s. Keys: `T` / `enter` task, `N` new work item (Boards keys win over universal ones), `a` assign to me, `e` change the
+state (the states the item's type allows, `1`–`9` in the footer, `esc` cancels), `o` browser (`$BROWSER`: the work Chrome profile), `/` search (WIQL), `r` reload. Links of every view open through
 `BROWSER=~/.local/bin/chrome-open` in the work space.
 
+Issues and work items that already have a task carry a task mark () before the title: `ticketsCommand:
+~/.local/bin/task tickets` in `config.yml`, run once when gh-dash starts (~50 ms, local files only).
+
 Updating gh-dash: in the clone, `git fetch upstream --tags && git rebase <new tag>` on `boards` (the fork adds files
-and a few one-line hooks in `ui.go`, `modelUtils.go`, `parser.go`, `context.go`, `keys.go`, `footer.go`), then
+and a few one-line hooks in `ui.go`, `modelUtils.go`, `parser.go`, `context.go`, `keys.go`, `footer.go`,
+`issuerow.go`), then
 `./install.sh` (or `go build -o gh-dash .`).
 
 ### Claude Code setup

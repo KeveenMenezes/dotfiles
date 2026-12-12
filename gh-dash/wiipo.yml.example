@@ -13,7 +13,8 @@ boardsSections:
 
 keybindings:
   # Boards keys win over universal ones: N here creates a work item, N elsewhere a GitHub issue.
-  # Built in: o browser, a assign to me, / search (WIQL), r reload, s next view.
+  # Built in: o browser, a assign to me, e change state (1-9 in the footer), / search (WIQL), r reload, s next view.
+  # Rows with a task carry a task mark (ticketsCommand in config.yml).
   boards:
     - key: T
       name: open task

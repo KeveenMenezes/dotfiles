@@ -341,6 +341,9 @@ check "tracker: noted in the task's Log" grep -q 'tracker: AB#120 assigned to me
 check "pr-body: AB# for a work item" grep -q '^AB#120$' <<<"$("$TASK" pr-body 120-dev-board-item 2>/dev/null)"
 (printf 'New knob\n\n\n' | TASK_FZF="$T/fzfbin/fzf" "$TASK" issue-new --azure --no-open >/dev/null 2>&1)
 check "issue-new --azure: creates the work item assigned to me" grep -q 'POST .*/wit/workitems/\$User%20Story.*System.AssignedTo' "$T/curl.log"
+tk_list=$("$TASK" tickets 2>/dev/null | tr '\n' ' ')
+check "tickets: an issue task as owner/repo#n (gh-dash marks the row)" grep -q 'me/tool-b#50 ' <<<"$tk_list"
+check "tickets: a work item task as AB#id" grep -q 'AB#120 ' <<<"$tk_list"
 for t in 120-dev-board-item 120-new-knob; do printf '%s\n' "$t" | "$TASK" close "$t" >/dev/null 2>&1; done # (the board
 cd "$T/personal/projects" || exit 1 # checks below count the tasks)
 for t in tool-b-50-fix-the-widget "$(basename "$(ls -d "$T"/personal/tasks/tool-b-*-add-a-knob)")"; do printf '%s\n' "$t" | "$TASK" close "$t" >/dev/null 2>&1; done
