@@ -26,7 +26,8 @@ issuesSections:
 # Without this, when opened inside a repo it filters to that repo only; here we want the whole org
 smartFilteringAtLaunch: false
 
-# Our fork: issues and work items that already have a task get a task mark (`task tickets`, local, ~50 ms, once per run)
+# Our fork: issues and work items that already have a task get a task mark (`task tickets`, local, ~50 ms, at start
+# and on every refresh)
 ticketsCommand: ~/.local/bin/task tickets
 
 defaults:

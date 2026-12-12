@@ -230,10 +230,15 @@ if [ ! -e "$HOME/.config/gh-dash/config.yml" ]; then
 fi
 # the work space's layer (Boards view; GH_DASH_CONFIG in the Wiipo .envrc points to it)
 [ -e "$HOME/.config/gh-dash/wiipo.yml" ] || cp "$DOTFILES_DIR/gh-dash/wiipo.yml.example" "$HOME/.config/gh-dash/wiipo.yml"
-# gh-dash is our fork (KeveenMenezes/gh-dash, branch boards: the Azure Boards view) when its clone exists: built
-# here and installed as a local extension; otherwise upstream. Updating it = rebase boards on the new tag, rerun.
+# gh-dash is our fork (KeveenMenezes/gh-dash, branch boards: the Azure Boards view, the task marks): cloned if
+# missing, built here and installed as a local extension; upstream only without go. Updating it = rebase boards on
+# the new tag, rerun.
 GHD_FORK="$HOME/Documents/personal/projects/gh-dash"
 if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
+    if [ ! -d "$GHD_FORK/.git" ] && command -v go >/dev/null 2>&1; then
+        git clone -q -b boards https://github.com/KeveenMenezes/gh-dash.git "$GHD_FORK" &&
+            git -C "$GHD_FORK" remote add upstream https://github.com/dlvhdr/gh-dash.git
+    fi
     if [ -d "$GHD_FORK/.git" ] && command -v go >/dev/null 2>&1; then
         if (cd "$GHD_FORK" && go build -o gh-dash .); then
             ext="$HOME/.local/share/gh/extensions/gh-dash"

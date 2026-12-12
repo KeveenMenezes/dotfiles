@@ -36,7 +36,7 @@ This repository contains configuration files and scripts for customizing your de
 
 - **bin/pr-view** — PR panel for the terminal (fzf + delta): header with state, review, CI and size; Description, Checks, Comments and one entry per file with its diff in the preview; actions to open the task, review with Claude or open the browser. Used by Ctrl+click, `prefix ctrl+r` and gh-dash `V`.
 
-- **gh-dash** — our fork, [KeveenMenezes/gh-dash](https://github.com/KeveenMenezes/gh-dash) (branch `boards` on the upstream tag), cloned in `~/Documents/personal/projects/gh-dash`; `install.sh` builds it and installs it as the `gh dash` extension. It adds a third view, **Boards** (Azure Boards), present only where the config has `boardsSections` (the work space). `prefix ctrl+p` opens it. See [Issue → task](#issue--task-one-flow).
+- **gh-dash** — our fork, [KeveenMenezes/gh-dash](https://github.com/KeveenMenezes/gh-dash) (branch `boards` on the upstream tag), cloned in `~/Documents/personal/projects/gh-dash` (by `install.sh` if missing); `install.sh` builds it and installs it as the `gh dash` extension. It adds a third view, **Boards** (Azure Boards), present only where the config has `boardsSections` (the work space). `prefix ctrl+p` opens it. See [Issue → task](#issue--task-one-flow).
 - **bin/chrome-open** — opens URLs in the work Chrome profile (`TASK_WORK_CHROME_PROFILE`); the Wiipo `.envrc` exports `BROWSER` to it.
 
 - **bin/kb-ota** — builds Bluetooth (OTA) firmware packages for the keyboard from the CI `.uf2` (see [Keyboard firmware over Bluetooth](#keyboard-firmware-over-bluetooth-no-cable)).
@@ -592,7 +592,8 @@ state (the states the item's type allows, `1`–`9` in the footer, `esc` cancels
 `BROWSER=~/.local/bin/chrome-open` in the work space.
 
 Issues and work items that already have a task carry a task mark () before the title: `ticketsCommand:
-~/.local/bin/task tickets` in `config.yml`, run once when gh-dash starts (~50 ms, local files only).
+~/.local/bin/task tickets` in `config.yml`, run when gh-dash starts and on every refresh (`r`, `R`, the 5-minute refetch: ~50 ms, local
+files only), so a task made with `T` gets its mark on the next `r`.
 
 Updating gh-dash: in the clone, `git fetch upstream --tags && git rebase <new tag>` on `boards` (the fork adds files
 and a few one-line hooks in `ui.go`, `modelUtils.go`, `parser.go`, `context.go`, `keys.go`, `footer.go`,
