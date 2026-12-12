@@ -144,7 +144,7 @@ native = "next_tab"
 desc = "tasks"
 
 [T.t]
-desc = "the task hub: every task and epic, its actions (? for the keys)"
+desc = "task hub: all tasks and epics"
 bind = "prefix+ctrl+t"
 
 [T.n]

@@ -12,9 +12,11 @@ PYTHON*, site and the current folder), so each one puts its own folder on sys.pa
 """
 import json
 import os
+import re
 import socket
 import sys
 import time
+import unicodedata
 
 DIR = os.path.dirname(os.path.realpath(__file__))
 HERDR = os.environ.get("HERDR_BIN_PATH") or "/opt/homebrew/bin/herdr"
@@ -47,6 +49,47 @@ _CONTROLE = {c: " " for c in [*range(0x00, 0x20), 0x7f, *range(0x80, 0xa0)]}
 def clean(txt):
     """Text that is safe to put on screen: no escapes (OSC 52, CSI that erases a line…) and no tabs."""
     return str(txt if txt is not None else "").translate(_CONTROLE)
+
+
+# escape sequences that take no column: CSI (colors, erase), ESC 7/8 (save/restore cursor), OSC
+_ESCAPE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|[78]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
+
+
+def _colunas(ch):
+    if unicodedata.combining(ch):
+        return 0
+    return 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
+
+
+def largura(txt):
+    """Columns the text takes on screen (escape sequences take none)."""
+    return sum(_colunas(ch) for ch in _ESCAPE.sub("", txt))
+
+
+def cortar(txt, colunas):
+    """The text in at most `colunas` columns, ending in "…" when cut. Escape sequences all stay (a color
+    reset or a saved cursor after the cut still applies); only visible characters past the limit go."""
+    if largura(txt) <= colunas:
+        return txt
+    out, usadas, cortado, i = [], 0, False, 0
+    while i < len(txt):
+        m = _ESCAPE.match(txt, i)
+        if m:
+            out.append(m.group())
+            i = m.end()
+            continue
+        ch = txt[i]
+        i += 1
+        if cortado:
+            continue
+        w = _colunas(ch)
+        if usadas + w > colunas - 1:
+            out.append("…")
+            cortado = True
+            continue
+        out.append(ch)
+        usadas += w
+    return "".join(out)
 
 
 class HerdrError(RuntimeError):

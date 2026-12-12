@@ -404,7 +404,7 @@ def parse_teclas(buf):
                     j += 1
                 if j >= len(buf):
                     return out, buf[i:]
-                out.append(FINAIS.get(chr(buf[j]), "?"))
+                out.append(FINAIS.get(chr(buf[j]), "unknown"))  # Home, Delete, PgUp, F1…: ignored
                 i = j + 1
                 continue
             out.append("esc")  # ESC + key (alt+x): closes
@@ -446,7 +446,7 @@ class Teclado:
         self.fila += teclas
         while self.resto:  # split sequence: waits 30 ms for the rest
             if not select.select([self.fd], [], [], 0.03)[0]:
-                self.fila.append("esc" if self.resto == b"\x1b" else "?")
+                self.fila.append("esc" if self.resto == b"\x1b" else "unknown")
                 self.resto = b""
                 break
             mais = os.read(self.fd, 64)
@@ -485,12 +485,12 @@ def itens_do_grupo(no):
 
 
 def tela(caminho, no, rodape="", corpo=None, cursor=False):
-    """cursor: a body line saved the cursor (ESC 7) where typing goes; it comes back there after the footer."""
-    try:
-        cols = os.get_terminal_size().columns
-    except OSError:
-        cols = LARGURA
-    out = ["\x1b[H\x1b[2J\x1b[?25l"]
+    """cursor: a body line saved the cursor (ESC 7) where typing goes; it comes back there after the footer.
+    Redraws over the old frame (each line erases its own tail, then the rest of the screen) inside a
+    synchronized update, instead of clearing first: no flicker per key. Every line is cut to the popup's
+    width, so nothing wraps and pushes the panel down."""
+    cols = colunas()
+    out = ["\x1b[?2026h\x1b[H\x1b[?25l"]
     trilha = f"{fg('accent', True)} ctrl+a{R}"
     for k, d in caminho:
         trilha += f"{fg('dim')} › {R}{fg('accent', True)}{MOSTRA.get(k, k)}{R} {fg('mauve')}{clean(d)}{R}"
@@ -500,7 +500,7 @@ def tela(caminho, no, rodape="", corpo=None, cursor=False):
     else:
         itens = itens_do_grupo(no)
         kw = max([len(k) for k, *_ in itens] or [1])
-        vis = [len(d) + kw + 4 + (len(h) + 2 if h else 0) for _, d, _, h in itens]
+        vis = [hlib.largura(d) + kw + 4 + (hlib.largura(h) + 2 if h else 0) for _, d, _, h in itens]
         largura_item = max(vis or [10]) + 2
         ncol = max(1, min(3, (cols - 1) // largura_item)) if len(itens) > 9 else 1
         nlin = -(-len(itens) // ncol)
@@ -513,21 +513,37 @@ def tela(caminho, no, rodape="", corpo=None, cursor=False):
                 k, d, grupo, dica = itens[idx]
                 cel = f" {fg('accent', True)}{k:>{kw}}{R} {fg('dim')}→{R} {fg('mauve' if grupo else 'text')}{d}{R}"
                 if dica:
-                    cel += f"  {fg('overlay')}{dica}{R}"
+                    cel += f"  {fg('dim')}{dica}{R}"
                 linha += cel + " " * (largura_item - vis[idx])
             out.append(linha.rstrip() + "\n")
     out.append("\n" + (rodape or rodape_padrao()))
+    linhas = "".join(out).split("\n")
+    tela_ = "\x1b[K\r\n".join(hlib.cortar(linha, cols - 1) for linha in linhas)  # raw tty: \n needs \r
+    tela_ += "\x1b[K\x1b[J"  # the footer's tail and whatever the old frame had below it
     if cursor:
-        out.append("\x1b8\x1b[?25h")  # back to the input line, cursor shown
-    sys.stdout.write("".join(out).replace("\n", "\r\n"))  # tty in raw mode: \n does not return the cursor
+        tela_ += "\x1b8\x1b[?25h"  # back to the input line, cursor shown
+    sys.stdout.write(tela_ + "\x1b[?2026l")
     sys.stdout.flush()
+
+
+def colunas():
+    try:
+        return os.get_terminal_size().columns
+    except OSError:
+        return LARGURA
 
 
 def ler_texto(teclado, caminho, no, pergunta, inicial=""):
     texto = inicial
     while True:
+        visivel = clean(texto)
+        cabe = colunas() - 6  # " › " before it, the cursor after it, one column spare
+        if hlib.largura(visivel) > cabe:  # long input: its end, where the cursor is
+            while hlib.largura(visivel) > cabe - 1:
+                visivel = visivel[1:]
+            visivel = "…" + visivel
         tela(caminho, no, rodape=f"{fg('dim')} enter confirm · esc cancel{R}",
-             corpo=[f"{fg('text')}{clean(pergunta)}{R}", "", f"{fg('accent', True)}›{R} {clean(texto)}{R}\x1b7"], cursor=True)
+             corpo=[f"{fg('text')}{clean(pergunta)}{R}", "", f"{fg('accent', True)}›{R} {visivel}{R}\x1b7"], cursor=True)
         k = next(teclado)
         if k == "enter":
             return texto
@@ -628,12 +644,16 @@ def menu():
                 pilha.append(pilha[-1][k])
         tela(caminho, pilha[-1])  # draws before reading the herdr context
         ctx = Ctx.carregar()
-        rodape = ""
+        rodape, desenhado = "", True  # the first frame is already on screen
         while True:
             no = pilha[-1]
-            tela(caminho, no, rodape)
-            rodape = ""
+            if not desenhado:
+                tela(caminho, no, rodape)
+            rodape, desenhado = "", False
             k = next(teclado)
+            if k == "unknown":  # a key with no meaning here: nothing changes on screen
+                desenhado = True
+                continue
             if k in ("esc", "eof"):
                 return
             if k == "bs":
@@ -779,8 +799,11 @@ def check(arvore, binds, acoes, base=DIR):
             if sticky and k in "hjkl" and a == "info":
                 erros.append(f"{onde}: in a sticky group h/j/k/l must be actions")
         for k, d, _, h in itens_do_grupo(no):
-            if len(d) + len(k) + 6 + (len(h) + 2 if h else 0) > LARGURA - 2:
-                avisos.append(f"{caminho or 'root'} {k}: long description, will be cut off in the popup")
+            # as tela() draws it: " k → desc  hint", cut at the popup's width - 1
+            largura = len(k) + 4 + hlib.largura(d) + (hlib.largura(h) + 2 if h else 0)
+            if largura > LARGURA - 1:
+                erros.append(f"{caminho or 'root'} {k}: description {largura - (LARGURA - 1)} columns too long "
+                             f"for the {LARGURA}-column popup (it would be cut with …)")
 
     visitar(arvore, "")
     return erros, avisos

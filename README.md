@@ -176,7 +176,7 @@ below, `prefix` = `ctrl+b`.
 | `ctrl+a t a` | previous tab |
 | `ctrl+a t p` | next tab |
 | `ctrl+a T` | **tasks** |
-| `ctrl+a T t` | the task hub: every task and epic, its actions (? for the keys) (`^b ^t`) |
+| `ctrl+a T t` | task hub: all tasks and epics (`^b ^t`) |
 | `ctrl+a T n` | new task (ticket, title, repos) |
 | `ctrl+a T c` | capture to the task log (`^b ^n`) |
 | `ctrl+a T a` | add a repository to the task |

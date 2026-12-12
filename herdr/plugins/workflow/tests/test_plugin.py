@@ -48,6 +48,10 @@ class TestParseTeclas(unittest.TestCase):
         self.assertEqual(wk.parse_teclas("çé".encode())[0], ["ç", "é"])
         self.assertEqual(wk.parse_teclas(b"\x1bx")[0], ["esc", "x"])
 
+    def test_keys_without_meaning_are_unknown_not_question_mark(self):
+        # Home, Delete, PgUp, F1: "?" would look like a typed "?" in a prompt or a key in the menu
+        self.assertEqual(wk.parse_teclas(b"\x1b[H\x1b[3~\x1b[5~\x1bOP")[0], ["unknown"] * 4)
+
 
 class TestKeyboard(unittest.TestCase):
     def setUp(self):
@@ -65,6 +69,10 @@ class TestKeyboard(unittest.TestCase):
         os.write(self.w, b"\x1b[")
         threading.Timer(0.01, os.write, (self.w, b"A")).start()
         self.assertEqual(next(self.t), "up")
+
+    def test_unfinished_sequence_is_unknown(self):
+        os.write(self.w, b"\x1b[1")
+        self.assertEqual(next(self.t), "unknown")
 
     def test_lone_esc(self):
         os.write(self.w, b"\x1b")
@@ -136,9 +144,79 @@ class TestCheck(unittest.TestCase):
         e = self.erros({"a": {"bind": "prefix+shift+h"}}, acoes={"outra": {}})
         self.assertTrue(any("does not exist in herdr-plugin.toml" in x for x in e), e)
 
+    def test_description_too_wide_for_the_popup_is_an_error(self):
+        e = self.erros({"a": {"desc": "x" * (wk.LARGURA - 5), "api": "m"}})
+        self.assertTrue(any("too long" in x for x in e), e)
+        self.assertEqual(self.erros({"a": {"desc": "x" * (wk.LARGURA - 6), "api": "m"}}), [])
+
     def test_duplicate_warning(self):
         _, avisos = wk.check({"a": {"desc": "x", "tool": "/opt/homebrew/bin/lazygit"}}, binds_fixture(), {}, base=PLUGIN)
         self.assertTrue(any("use bind" in a for a in avisos), avisos)
+
+
+# ── panel drawing ─────────────────────────────────────────────────────────────
+ESCAPE = __import__("re").compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|[78])")
+
+
+class TestTela(unittest.TestCase):
+    def desenhar(self, *args, cols=40, **kw):
+        import contextlib
+        import io
+        saida = io.StringIO()
+        antes = wk.colunas
+        wk.colunas = lambda: cols
+        try:
+            with contextlib.redirect_stdout(saida):
+                wk.tela(*args, **kw)
+        finally:
+            wk.colunas = antes
+        return saida.getvalue()
+
+    def linhas_visiveis(self, saida):
+        return [ESCAPE.sub("", linha) for linha in saida.split("\r\n")]
+
+    def test_width(self):
+        self.assertEqual(hlib.largura(hlib.fg("accent") + "日本a" + hlib.R + "\x1b7"), 5)
+        self.assertEqual(hlib.cortar("abc", 3), "abc")
+        cortado = hlib.cortar(hlib.fg("accent") + "abcdef" + hlib.R + "\x1b7", 4)
+        self.assertEqual(ESCAPE.sub("", cortado), "abc…")
+        self.assertTrue(cortado.endswith(hlib.R + "\x1b7"), repr(cortado))  # the reset and the saved cursor stay
+        self.assertEqual(hlib.cortar("日本語x", 5), "日本…")
+
+    def test_no_line_wraps_and_nothing_is_cleared(self):
+        no = {"a": {"desc": "a description far longer than forty columns can hold", "api": "m"},
+              "g": {"desc": "group", "b": {"desc": "b", "api": "m"}}}
+        saida = self.desenhar([("g", "a group with a long name too")], no,
+                              rodape="a footer that is also much longer than the popup is wide", cols=40)
+        self.assertNotIn("\x1b[2J", saida)  # no clear per key: each line erases its own tail
+        self.assertTrue(saida.startswith("\x1b[?2026h") and saida.endswith("\x1b[?2026l"), repr(saida[-20:]))
+        self.assertIn("\x1b[J", saida)
+        for linha in self.linhas_visiveis(saida):
+            self.assertLessEqual(hlib.largura(linha), 39, linha)
+        self.assertIn("…", saida)
+
+    def test_hints_use_the_readable_dim_color(self):
+        antes = wk.bindings
+        wk.bindings = lambda: {"prefix+g": {"description": "lazygit", "type": "popup"}}
+        try:
+            saida = self.desenhar([], {"a": {"bind": "prefix+g"}}, cols=62)
+        finally:
+            wk.bindings = antes
+        self.assertNotIn(hlib.fg("overlay"), saida)
+        self.assertIn(hlib.fg("dim"), saida)
+
+    def test_prompt_ignores_unknown_keys_and_keeps_the_end_of_long_input(self):
+        telas = []
+        antes = wk.tela
+        wk.tela = lambda *a, **kw: telas.append(kw["corpo"][-1])
+        try:
+            texto = wk.ler_texto(iter(["a", "unknown", "b", "enter"]), [], {}, "name?")
+            self.assertEqual(texto, "ab")
+            wk.ler_texto(iter(["enter"]), [], {}, "name?", "x" * 200 + "END")
+        finally:
+            wk.tela = antes
+        self.assertIn("END", telas[-1])
+        self.assertIn("…", telas[-1])
 
 
 # ── security: placeholders, env and injection ─────────────────────────────────
