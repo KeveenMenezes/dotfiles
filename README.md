@@ -37,7 +37,7 @@ This repository contains configuration files and scripts for customizing your de
 - **bin/pr-view** — PR panel for the terminal (fzf + delta): header with state, review, CI and size; Description, Checks, Comments and one entry per file with its diff in the preview; actions to open the task, review with Claude or open the browser. Used by Ctrl+click, `prefix ctrl+r` and gh-dash `V`.
 
 - **gh-dash** — our fork, [KeveenMenezes/gh-dash](https://github.com/KeveenMenezes/gh-dash) (branch `boards` on the upstream tag), cloned in `~/Documents/personal/projects/gh-dash` (by `install.sh` if missing); `install.sh` builds it and installs it as the `gh dash` extension. It adds a third view, **Boards** (Azure Boards), present only where the config has `boardsSections` (the work space). `prefix ctrl+p` opens it. See [Issue → task](#issue--task-one-flow).
-- **bin/chrome-open** — opens URLs in the work Chrome profile (`TASK_WORK_CHROME_PROFILE`); the Wiipo `.envrc` exports `BROWSER` to it.
+- **bin/chrome-open** — opens URLs in the work Chrome profile (`TASK_WORK_CHROME_PROFILE_DIR`, the profile's folder from `chrome://version`; the display name in `TASK_WORK_CHROME_PROFILE` only works where macOS lets it read Chrome's Local State); the Wiipo `.envrc` exports `BROWSER` to it.
 
 - **bin/kb-ota** — builds Bluetooth (OTA) firmware packages for the keyboard from the CI `.uf2` (see [Keyboard firmware over Bluetooth](#keyboard-firmware-over-bluetooth-no-cable)).
 

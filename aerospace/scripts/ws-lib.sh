@@ -21,7 +21,9 @@ open_term() {
     local dir=$2 before new; shift 2
     aerospace workspace "$WS"
     before=$(ids)
-    ghostty_window "$dir" "/opt/homebrew/bin/direnv exec $dir $*"
+    # Ghostty has launchd's PATH (/usr/bin:/bin:…): the tools run commands by bare name (gh-dash runs gh, task).
+    # A fixed PATH, not ours: the command is one string, and a PATH with a space would split it
+    ghostty_window "$dir" "/usr/bin/env PATH=/opt/homebrew/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin /opt/homebrew/bin/direnv exec $dir $*"
     for _ in {1..40}; do  # up to 4 s for the window to show up in the workspace
         sleep 0.1
         new=$(comm -13 <(echo "$before") <(ids) | head -1)

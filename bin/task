@@ -134,24 +134,29 @@ fm_get() { # file key -- pure bash: the status/board/hub refreshes call it ~15 t
     done <"$1"
 }
 
-fm_set() { # file key value
-    local tmp
-    tmp=$(mktemp)
-    awk -v k="$2" -v v="$3" '
-        NR==1 && $0=="---" {f=1; print; next}
-        f && $0=="---" { if (!done) print k": "v; f=0; print; next }
-        f && index($0, k": ")==1 { print k": "v; done=1; next }
-        { print }' "$1" >"$tmp" && { cmp -s "$tmp" "$1" || cat "$tmp" >"$1"; } # unchanged: keep the mtime (idle clock)
-    rm -f "$tmp"
-}
+fm_set() { fm_write set "$@"; } # file key value
+fm_del() { grep -q "^$2: " "$1" && fm_write del "$@"; return 0; } # file key
 
-fm_del() { # file key
-    grep -q "^$2: " "$1" || return 0
-    local tmp
-    tmp=$(mktemp)
-    awk -v k="$2" 'NR==1 && $0=="---" {f=1; print; next} f && $0=="---" {f=0} f && index($0, k": ")==1 {next} {print}' "$1" >"$tmp" &&
-        cat "$tmp" >"$1"
-    rm -f "$tmp"
+fm_write() { # set|del file key [value]: under the file's flock, like memory.py's mem_log, rewritten in place (same
+    # inode). The background tracker writes TASK.md while the foreground open (and the agent's `task log`) write it
+    # too: unlocked, one read-modify-write could drop the other's change. Unchanged: not written (keeps the mtime).
+    perl -e '
+        use Fcntl ":flock";
+        my ($mode, $f, $k, $v) = @ARGV;
+        open(my $fh, "+<", $f) or exit 1;
+        flock($fh, LOCK_EX) or exit 1;
+        my @l = <$fh>;
+        my (@o, $in, $done);
+        for my $i (0 .. $#l) {
+            (my $c = $l[$i]) =~ s/\n\z//;
+            if ($i == 0 && $c eq "---") { $in = 1 }
+            elsif ($in && $c eq "---") { push @o, "$k: $v\n" if $mode eq "set" && !$done; $in = 0 }
+            elsif ($in && index($c, "$k: ") == 0) { next if $mode eq "del"; push @o, "$k: $v\n"; $done = 1; next }
+            push @o, $l[$i];
+        }
+        my $new = join "", @o;
+        exit 0 if $new eq join "", @l;
+        seek($fh, 0, 0); print $fh $new; truncate($fh, tell($fh));' -- "$1" "$2" "$3" "${4-}"
 }
 
 task_dir() { printf '%s/%s' "$TASK_ROOT" "$1"; }
