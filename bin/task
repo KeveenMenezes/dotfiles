@@ -303,7 +303,7 @@ cmd_open() {
     return 0
 }
 
-popup_close() { # bin/issues runs the TUIs with TASK_IN_POPUP=1: once the task is on screen, the popup goes (herdr kills
+popup_close() { # herdr's prefix+ctrl+p runs gh-dash with TASK_IN_POPUP=1: once the task is on screen, the popup goes (herdr kills
     # the popup's processes, this one included, so it is the last step)
     [[ ${TASK_IN_POPUP:-} == 1 && -S ${HERDR_SOCKET_PATH:-$HOME/.config/herdr/herdr.sock} ]] || return 0
     python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import hlib; hlib.api("popup.close", {})' \
@@ -727,7 +727,7 @@ form_read() { # prompt [default] -> a line typed by the user (readline; empty ke
     printf '%s' "${v:-${2:-}}"
 }
 
-cmd_issue_new() { # --github|--azure: the form behind N in gh-dash / ado-dash. A new issue (assigned to me) or work
+cmd_issue_new() { # --github|--azure: the form behind N in gh-dash (Issues / Boards). A new issue (assigned to me) or work
     # item, then its task, opened: the TUI never needs a number typed or copied.
     local kind=github noopen=()
     while (($#)); do

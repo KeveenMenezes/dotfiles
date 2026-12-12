@@ -346,7 +346,7 @@ desc = "current branch PR"
 bind = "prefix+ctrl+r"
 
 [g.d]
-desc = "issues → task"
+desc = "gh dash (PRs · Issues · Boards)"
 bind = "prefix+ctrl+p"
 
 [g.w]

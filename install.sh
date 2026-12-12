@@ -228,14 +228,31 @@ if [ ! -e "$HOME/.config/gh-dash/config.yml" ]; then
     cp "$DOTFILES_DIR/gh-dash/config.yml.example" "$HOME/.config/gh-dash/config.yml"
     echo -e "${YELLOW}📝 Edit ~/.config/gh-dash/config.yml (YOUR_ORG and repoPaths)${NC}"
 fi
+# the work space's layer (Boards view; GH_DASH_CONFIG in the Wiipo .envrc points to it)
+[ -e "$HOME/.config/gh-dash/wiipo.yml" ] || cp "$DOTFILES_DIR/gh-dash/wiipo.yml.example" "$HOME/.config/gh-dash/wiipo.yml"
+# gh-dash is our fork (KeveenMenezes/gh-dash, branch boards: the Azure Boards view) when its clone exists: built
+# here and installed as a local extension; otherwise upstream. Updating it = rebase boards on the new tag, rerun.
+GHD_FORK="$HOME/Documents/personal/projects/gh-dash"
 if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
-    gh extension list | grep -q 'dlvhdr/gh-dash' || gh extension install dlvhdr/gh-dash
+    if [ -d "$GHD_FORK/.git" ] && command -v go >/dev/null 2>&1; then
+        if (cd "$GHD_FORK" && go build -o gh-dash .); then
+            ext="$HOME/.local/share/gh/extensions/gh-dash"
+            if [ "$(readlink "$ext" 2>/dev/null)" != "$GHD_FORK" ]; then
+                gh extension remove dash >/dev/null 2>&1 || true
+                (cd "$GHD_FORK" && gh extension install .)
+            fi
+        else
+            echo -e "${YELLOW}⚠️  gh-dash fork did not build ($GHD_FORK)${NC}"
+        fi
+    else
+        gh extension list | grep -q 'gh dash' || gh extension install dlvhdr/gh-dash
+    fi
     gh alias set co 'pr checkout' --clobber >/dev/null
 fi
 
 # Tasks (bin/task), PR panel and keyboard map; the task config is local (work paths)
 echo -e "\n${GREEN}🗂️  Setting up task, pr-view and keymap-view...${NC}"
-for cmd in task pr-view keymap-view kb-ota issues ado-dash; do
+for cmd in task pr-view keymap-view kb-ota chrome-open; do
     create_symlink "$DOTFILES_DIR/bin/$cmd" "$HOME/.local/bin/$cmd"
 done
 mkdir -p "$HOME/.config/task/layouts"

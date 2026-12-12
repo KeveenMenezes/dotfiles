@@ -36,7 +36,8 @@ This repository contains configuration files and scripts for customizing your de
 
 - **bin/pr-view** — PR panel for the terminal (fzf + delta): header with state, review, CI and size; Description, Checks, Comments and one entry per file with its diff in the preview; actions to open the task, review with Claude or open the browser. Used by Ctrl+click, `prefix ctrl+r` and gh-dash `V`.
 
-- **bin/issues** + **bin/ado-dash** — the tracker TUI of the folder's space (`prefix ctrl+p`): gh-dash outside `~/Documents/wiipo`, `ado-dash` (Azure Boards in fzf: my open work items, preview, `N` / `T` like gh-dash) inside it. See [Issue → task](#issue--task-one-flow).
+- **gh-dash** — our fork, [KeveenMenezes/gh-dash](https://github.com/KeveenMenezes/gh-dash) (branch `boards` on the upstream tag), cloned in `~/Documents/personal/projects/gh-dash`; `install.sh` builds it and installs it as the `gh dash` extension. It adds a third view, **Boards** (Azure Boards), present only where the config has `boardsSections` (the work space). `prefix ctrl+p` opens it. See [Issue → task](#issue--task-one-flow).
+- **bin/chrome-open** — opens URLs in the work Chrome profile (`TASK_WORK_CHROME_PROFILE`); the Wiipo `.envrc` exports `BROWSER` to it.
 
 - **bin/kb-ota** — builds Bluetooth (OTA) firmware packages for the keyboard from the CI `.uf2` (see [Keyboard firmware over Bluetooth](#keyboard-firmware-over-bluetooth-no-cable)).
 
@@ -227,7 +228,7 @@ below, `prefix` = `ctrl+b`.
 | `ctrl+a g` | **git** |
 | `ctrl+a g g` | lazygit (`^b ^g`) |
 | `ctrl+a g p` | current branch PR (`^b ^r`) |
-| `ctrl+a g d` | issues → task: gh-dash or ado-dash by folder (`^b ^p`) |
+| `ctrl+a g d` | gh dash: PRs · Issues · Boards (`^b ^p`) |
 | `ctrl+a g w` | **worktrees** |
 | `ctrl+a g w n` | new worktree |
 | `ctrl+a g w o` | open worktree |
@@ -263,7 +264,7 @@ below, `prefix` = `ctrl+b`.
 
 </details>
 
-AeroSpace keeps only `alt-h/j/k/l` (window focus); everything else uses `ctrl+alt+⌘` (sent by the keyboard's Fluxo layer), which leaves `alt+1..9` to herdr. Workspaces: 1 code, 2 infra, 3 term, 4 personal, 5 client, 6 work, 7 observability, 8 obsidian, 9 scratch. 4/5/6 are Chrome profiles (`aerospace/scripts/chrome-profile.sh <workspace> <profile name>`: goes to the workspace and opens a window of that profile if it has none; new windows are routed by the profile at the end of the title). `ctrl+alt+⌘+shift+I` enters the infra mode: then `w` opens the Wiipo infra workspace (resterm · lazysql · lazydocker · issues, i.e. ado-dash) and `p` the personal one, `infra-personal` (issues, i.e. gh-dash · lazydocker). `aerospace/scripts/infra.sh` opens each tool in its own Ghostty window (no herdr) with the direnv environment of `~/Documents/wiipo` or `~/Documents/personal`, so gh, AWS, databases and Kibana are the right accounts, all in an accordion ("carousel", `alt-h/l` between them); pressing it again only focuses the workspace. Any workspace: `ctrl+alt+⌘+W` then `a` for accordion, `b`/`v` back to tiles. Also `ctrl+alt+⌘` + `F` fullscreen, `B` previous workspace, `T` float/tile, and the `S`/`W`/`R`/`M` modes (service, windows, resize, move). `ctrl+alt+⌘+V` is Vorssaint's clipboard history (set in Vorssaint → Settings → Clipboard history).
+AeroSpace keeps only `alt-h/j/k/l` (window focus); everything else uses `ctrl+alt+⌘` (sent by the keyboard's Fluxo layer), which leaves `alt+1..9` to herdr. Workspaces: 1 code, 2 infra, 3 term, 4 personal, 5 client, 6 work, 7 observability, 8 obsidian, 9 scratch. 4/5/6 are Chrome profiles (`aerospace/scripts/chrome-profile.sh <workspace> <profile name>`: goes to the workspace and opens a window of that profile if it has none; new windows are routed by the profile at the end of the title). `ctrl+alt+⌘+shift+I` enters the infra mode: then `w` opens the Wiipo infra workspace (resterm · lazysql · lazydocker · gh dash, with Boards) and `p` the personal one, `infra-personal` (gh dash · lazydocker). `aerospace/scripts/infra.sh` opens each tool in its own Ghostty window (no herdr) with the direnv environment of `~/Documents/wiipo` or `~/Documents/personal`, so gh, AWS, databases and Kibana are the right accounts, all in an accordion ("carousel", `alt-h/l` between them); pressing it again only focuses the workspace. Any workspace: `ctrl+alt+⌘+W` then `a` for accordion, `b`/`v` back to tiles. Also `ctrl+alt+⌘` + `F` fullscreen, `B` previous workspace, `T` float/tile, and the `S`/`W`/`R`/`M` modes (service, windows, resize, move). `ctrl+alt+⌘+V` is Vorssaint's clipboard history (set in Vorssaint → Settings → Clipboard history).
 
 | Keys | Action |
 | --- | --- |
@@ -281,7 +282,7 @@ AeroSpace keeps only `alt-h/j/k/l` (window focus); everything else uses `ctrl+al
 | `prefix b` | Toggle sidebar |
 | `prefix f` | Floating shell popup |
 | `prefix ctrl+g` / `prefix ctrl+d` | lazygit / lazydocker popup |
-| `prefix ctrl+s` / `prefix ctrl+p` | lazysql (secrets from Keychain) / issues → task popup (`issues`) |
+| `prefix ctrl+s` / `prefix ctrl+p` | lazysql (secrets from Keychain) / gh dash popup (PRs · Issues · Boards) |
 | `prefix ctrl+t` | Task picker: tasks, projects, zoxide folders (`ctrl-n` new task, `ctrl-x` close task) |
 | `prefix ctrl+n` | Quick capture: one line into the current task's log, or the Inbox |
 | `prefix ctrl+e` | yazi file manager popup in the pane's folder (`c c` copies the path) |
@@ -304,7 +305,7 @@ The split keyboard ([zmk-for-crosses](https://github.com/KeveenMenezes/zmk-for-c
 	- **Left hand, herdr:**
 		- top row: PR of current branch · yazi · lazygit · previous tab · next tab · split right
 		- home row: quick capture · show/hide sidebar · sidebar picker · pane ← · pane → · split down
-		- bottom row: keyboard map · goto · issues → task · pane ↓ · pane ↑ · floating shell
+		- bottom row: keyboard map · goto · gh dash · pane ↓ · pane ↑ · floating shell
 		- tabs ◀ ▶ sit above panes ← → (`E`, `A`), panes ↓ ↑ below them (`J`, `K`): the shape of the number layer's arrows; the inner index column makes room (split right, split down, floating shell)
 	- **Right thumbs:** task hub · tab picker · notified agent.
 	- **Right hand, AeroSpace** (sent as `ctrl+alt+⌘`): workspaces on the same keys as the digits of the number layer (code 1 … scratch 9; 4/5/6 = Chrome profiles personal/client/work), the service/windows/resize/move modes and, in the outer two columns, fullscreen · previous workspace · resize · clipboard (Vorssaint) · infra screen · float/tile.
@@ -562,13 +563,13 @@ gh-dash keys: `N` new issue + task (anywhere), `T` the selected issue's or PR's 
 From "I have a bug / an idea" to a task with its implementer, without leaving the terminal or copying a number.
 The same keys in both spaces:
 
-1. `prefix ctrl+p` (or `ctrl+a g d`) opens the tracker of the folder's space in a popup (`bin/issues`): **gh-dash**
-   (opens on PRs; `s` switches to issues, one section "Mine": open issues that involve me) outside `~/Documents/wiipo`, **ado-dash**
-   (Azure Boards: my open work items, assigned to or created by me) inside it. Each runs under its folder's
-   direnv, so gh and az are the right accounts.
-2. `N` — a new issue / work item: a short form in the terminal (title, description; GitHub: the repository of the
-   folder, else a picker, and an optional epic, of which it becomes a sub-issue; Azure: type, optional parent),
-   created **assigned to me**, then its task. `T` (or `enter` in ado-dash) — the task of the selected one.
+1. `prefix ctrl+p` (or `ctrl+a g d`) opens **gh-dash** in a popup, under the folder's direnv (gh account, and in
+   `~/Documents/wiipo` the Boards view and the work Chrome profile). It opens on PRs; `s` cycles **PRs → Issues →
+   Boards** (Boards only in the work space). Issues: one section "Mine", open issues that involve me. Boards: my
+   open work items (assigned to or created by me) with type, state, assignee and a sidebar with the description.
+2. `N` — a new issue (Boards view: a new work item): a short form in the terminal (title, description; GitHub: the
+   repository of the folder, else a picker, and an optional epic, of which it becomes a sub-issue; Azure: type,
+   optional parent), created **assigned to me**, then its task. `T` — the task of the selected issue / work item.
 3. The task opens (or the existing one, if the issue already has a task) and the popup closes.
 4. In the background (`task __tracker-start`, log in `~/.local/state/task/tracker.log`), the tracker follows:
    GitHub — assigned to me and the task branch linked to the issue (the issue's Development panel; the board
@@ -578,9 +579,20 @@ The same keys in both spaces:
 A task's space comes from where its repository is cloned (`~/Documents/personal/projects` → personal), not from
 the folder the TUI runs in; its gh account from the repository's owner (`TASK_WORK_GH_ORGS`: the work orgs).
 Its epic: the GitHub epic the issue is a sub-issue of (else the loose one), or the Azure parents, as for
-`task new`. ado-dash keys: `N` new, `T`/`enter` task, `a` assign to me, `o` browser, `r` reload, `/` search,
-`P` gh-dash (PRs), `q` quit. It calls the REST API with the `az login` token (kept in memory only; the list
-loads in ~1 s).
+`task new`.
+
+**The Boards view** (fork, `gh-dash/wiipo.yml.example` → `~/.config/gh-dash/wiipo.yml`, which the Wiipo `.envrc`
+names in `GH_DASH_CONFIG`; gh-dash merges it over `config.yml`). Sections are WIQL conditions on the project
+(`boardsSections`; `azure: {organization, project}`, empty = the `az devops configure` defaults). It calls the
+Azure DevOps REST API with the `az login` token: one `az account get-access-token` per run, started in the
+background when gh-dash opens and kept in memory only; a section is two requests (WIQL, then the items), the list
+shows in ~0.7 s. Keys: `T` / `enter` task, `N` new work item (Boards keys win over universal ones), `a` assign to me, `o`
+browser (`$BROWSER`: the work Chrome profile), `/` search (WIQL), `r` reload. Links of every view open through
+`BROWSER=~/.local/bin/chrome-open` in the work space.
+
+Updating gh-dash: in the clone, `git fetch upstream --tags && git rebase <new tag>` on `boards` (the fork adds files
+and a few one-line hooks in `ui.go`, `modelUtils.go`, `parser.go`, `context.go`, `keys.go`, `footer.go`), then
+`./install.sh` (or `go build -o gh-dash .`).
 
 ### Claude Code setup
 

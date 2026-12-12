@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# chrome-open URL…: opens URLs in the work Chrome profile (TASK_WORK_CHROME_PROFILE, its display name, from the task
+# config), else the default browser. The Wiipo .envrc exports BROWSER to it, so gh and gh-dash (PRs, issues, Boards)
+# open links there.
+set -uo pipefail
+(($#)) || { echo "usage: chrome-open URL…" >&2; exit 2; }
+# shellcheck disable=SC1090 # the user's config
+profile=${TASK_WORK_CHROME_PROFILE-$(source "${TASK_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/task/config.sh}" 2>/dev/null
+    echo "${TASK_WORK_CHROME_PROFILE:-}")}
+state=${CHROME_LOCAL_STATE:-"$HOME/Library/Application Support/Google/Chrome/Local State"}
+chrome=${CHROME_BIN:-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"}
+dir=""
+[[ -n $profile && -r $state ]] && dir=$(python3 -I -c '
+import json, sys
+cache = json.load(open(sys.argv[1]))["profile"]["info_cache"]
+print(next(k for k, v in cache.items() if (v.get("name") or "").casefold() == sys.argv[2].casefold()))
+' "$state" "$profile" 2>/dev/null)
+if [[ -n $dir && -x $chrome ]]; then # the Chrome binary hands the URLs to the running Chrome and exits
+    "$chrome" --profile-directory="$dir" "$@" >/dev/null 2>&1 &
+    disown
+else
+    exec /usr/bin/open "$@"
+fi

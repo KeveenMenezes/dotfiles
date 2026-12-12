@@ -3,7 +3,8 @@
 # The real file is not versioned (it has the work org and paths; this repository is
 # public). install.sh copies this template when there is no config yet; replace YOUR_ORG
 # and the paths. Colors come in through the theme block at the end (run `theme prometheus`, `theme catppuccin`, `theme kanagawa`, `theme gruvbox` or `theme zenwritten`).
-# In herdr: prefix+ctrl+p opens it in a popup (bin/issues: gh-dash outside the work folder).
+# In herdr: prefix+ctrl+p opens it in a popup, under the folder's direnv. gh-dash is our fork (KeveenMenezes/gh-dash):
+# in the work space, wiipo.yml (GH_DASH_CONFIG) adds the Boards view (Azure Boards), so `s` cycles PRs → Issues → Boards.
 # Reference: https://www.gh-dash.dev/configuration/
 
 
@@ -39,7 +40,7 @@ repoPaths:
   YOUR_ORG/*: ~/code/YOUR_ORG/*
 
 # Keys that connect gh-dash to tasks (bin/task) and the PR panel (bin/pr-view): T the selected issue's / PR's task,
-# N a new issue and its task. bin/issues (prefix+ctrl+p) opens gh-dash; the popup closes once a task opens.
+# N a new issue and its task (in the Boards view, a new work item: wiipo.yml). The popup closes once a task opens.
 # They only pass repo and number; the rest (branch, title) is read via gh, without interpolating free text into the shell.
 keybindings:
   prs:

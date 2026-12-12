@@ -308,7 +308,7 @@ TASK_PR_CACHE_TTL=0 "$TASK" status --json --pr >/dev/null 2>&1
 check "PR cache: a failed lookup keeps the last answer, marked stale" grep -q 'repo-a #7 open .* · stale ' <<<"$(E2E_GH_IPBLOCK=1 TASK_PR_CACHE_TTL=0 "$TASK" status --pr 2>/dev/null)"
 check "status --pr: an org IP allow list is named (not a raw GraphQL error)" grep -qF 'repo-a: gh blocked by the acme IP allow list (VPN off?)' <<<"$(E2E_GH_IPBLOCK=1 "$TASK" status --pr 2>/dev/null)"
 
-echo "issue → task (the N / T keys of gh-dash and ado-dash)"
+echo "issue → task (the N / T keys of gh-dash: Issues and Boards)"
 cd "$T/personal/projects" || exit 1
 npost=$(grep -c 'sub_issues -F' "$T/gh.log")
 E2E_GH_PARENT=me/tool-b#5 "$TASK" new-from-issue me/tool-b 50 --no-open >/dev/null 2>&1

@@ -101,11 +101,11 @@ height = "90%"
 [[keys.command]]
 key = "prefix+ctrl+p"
 type = "popup"
-# bin/issues: the tracker TUI of the folder's space (ado-dash under ~/Documents/wiipo, else gh-dash), under its
-# direnv (gh / az accounts) and with /opt/homebrew/bin in PATH (gh-dash runs its actions as a bare `gh`).
-# --popup: the popup closes once N / T open a task.
-command = "~/.local/bin/issues --popup"
-description = "issues → task"
+# gh-dash (our fork) under the folder's direnv: gh account, and in ~/Documents/wiipo GH_DASH_CONFIG (the Boards view:
+# s cycles PRs → Issues → Boards) and BROWSER (the work Chrome profile). PATH: the herdr server has no
+# /opt/homebrew/bin, and gh-dash runs its actions as a bare `gh`. TASK_IN_POPUP: the popup closes once N / T open a task.
+command = "TASK_IN_POPUP=1 DIRENV_LOG_FORMAT= PATH=/opt/homebrew/bin:$HOME/.local/bin:$PATH /opt/homebrew/bin/direnv exec . /opt/homebrew/bin/gh dash"
+description = "gh dash (PRs · Issues · Boards)"
 width = "95%"
 height = "90%"
 

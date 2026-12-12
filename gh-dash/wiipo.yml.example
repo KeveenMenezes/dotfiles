@@ -1,0 +1,26 @@
+# gh-dash, work space: copied to ~/.config/gh-dash/wiipo.yml by install.sh (if missing). The Wiipo .envrc exports
+# GH_DASH_CONFIG to it, and gh-dash merges it over config.yml: there `s` cycles PRs → Issues → Boards (Azure Boards,
+# our fork KeveenMenezes/gh-dash; without boardsSections the Boards view does not exist).
+# Boards: the REST API with the az login token (one `az account get-access-token` per run, kept in memory only).
+# Filters are a WIQL condition on the project (a full "SELECT …" query is used as is).
+
+azure: {} # organization / project: empty = `az devops configure` defaults
+
+boardsSections:
+  - title: Mine
+    filters: "([System.AssignedTo] = @Me OR [System.CreatedBy] = @Me) AND [System.State] NOT IN ('Closed', 'Removed', 'Dropped', 'Done')"
+    limit: 50
+
+keybindings:
+  # Boards keys win over universal ones: N here creates a work item, N elsewhere a GitHub issue.
+  # Built in: o browser, a assign to me, / search (WIQL), r reload, s next view.
+  boards:
+    - key: T
+      name: open task
+      command: ~/.local/bin/task new-from-item {{.WorkItemId}}
+    - key: enter
+      name: open task
+      command: ~/.local/bin/task new-from-item {{.WorkItemId}}
+    - key: N
+      name: new work item + task
+      command: ~/.local/bin/task issue-new --azure

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Azure Boards over the REST API, with the token of `az login` (the folder's account, via direnv). `az boards` costs
-# ~1-2 s of Python start-up per call; the REST answers in ~0.3 s. Sourced by bin/task and bin/ado-dash; needs die
+# ~1-2 s of Python start-up per call; the REST answers in ~0.3 s. Sourced by bin/task (the Boards view itself is in our gh-dash fork); needs die
 # and warn (task/lib.sh). The token lives only in this process tree's memory (ADO_TOKEN) and reaches curl through
 # stdin, never the command line.
 #
