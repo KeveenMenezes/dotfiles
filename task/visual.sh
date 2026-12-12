@@ -203,16 +203,27 @@ visual_trail() { # [dir]: "● build ━ ○ check ─ ○ ship" for the task of
         done
         [[ $s == paused ]] && out="$G▮ paused$R"
     fi
+    # every 5 s from the tab bar: one jq for all tasks and the agents (it was one per task). Line 1 = blocked agents
+    # whose pane is in a task or epic folder (an agent blocked elsewhere is not this flag's business), then the
+    # state files with a proposal waiting; the status check runs only on those (fm_get is pure bash).
+    local files=() roots=() lines
     for sp in $(all_spaces); do
         use_space "$sp"
+        roots+=("$TASK_ROOT")
         for md in "$TASK_ROOT"/*/.task/state.json; do
-            [[ -f $md && ! -L ${md%/.task/state.json} ]] || continue
-            [[ $(fm_get "${md%/.task/state.json}/TASK.md" status) =~ ^(active|ativa)$ ]] || continue
-            jq -e '.ready != null' "$md" >/dev/null 2>&1 && n=$((n + 1))
+            [[ -f $md && ! -L ${md%/.task/state.json} ]] && files+=("$md")
         done
     done
-    b=$(hj agent list | jq '[.result.agents[]? | select(.agent_status == "blocked")] | length' 2>/dev/null || true)
-    n=$((n + ${b:-0}))
+    mapfile -t lines < <(jq -rn --argjson agents "$(hj agent list || echo null)" --arg roots "$(printf '%s\n' "${roots[@]}")" '
+        ($roots | split("\n") | map(select(. != ""))) as $roots
+        | ([$agents.result.agents[]? | select(.agent_status == "blocked")
+            | (.foreground_cwd // .cwd // "") as $d | select(any($roots[]; . as $r | $d | startswith($r + "/")))]
+           | length),
+          (inputs | select(.ready != null) | input_filename)' "${files[@]}" </dev/null 2>/dev/null)
+    n=${lines[0]:-0}
+    for md in "${lines[@]:1}"; do
+        [[ $(fm_get "${md%/.task/state.json}/TASK.md" status) =~ ^(active|ativa)$ ]] && n=$((n + 1))
+    done
     ((n > 0)) && out+="${out:+  }$RED⚑ $n$R"
     printf '%s' "$out"
 }
