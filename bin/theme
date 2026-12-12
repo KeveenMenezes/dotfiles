@@ -135,9 +135,12 @@ apply_map() { # theme ida(forward)|volta(back)
 
 block_remove() { # target
   [[ -f $1 ]] || return 0
+  # a marker is a line of its own (indented when block_add put it after a matching line): a comment that only
+  # mentions "# >>> tema" must not start a removal, or everything after it goes too
   rewrite "$1" awk -v ms="$MARK_START" -v me="$MARK_END" '
-    index($0, ms) { skip = 1; next }
-    index($0, me) { skip = 0; next }
+    { t = $0; sub(/^[ \t]+/, "", t); sub(/[ \t]+$/, "", t) }
+    t == ms { skip = 1; next }
+    t == me { skip = 0; next }
     !skip'
 }
 

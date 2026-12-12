@@ -2,7 +2,7 @@
 #
 # The real file is not versioned (it has the work org and paths; this repository is
 # public). install.sh copies this template when there is no config yet; replace YOUR_ORG
-# and the paths. Colors come in through the `# >>> tema` block (run `theme prometheus`, `theme catppuccin`, `theme kanagawa`, `theme gruvbox` or `theme zenwritten`).
+# and the paths. Colors come in through the theme block at the end (run `theme prometheus`, `theme catppuccin`, `theme kanagawa`, `theme gruvbox` or `theme zenwritten`).
 # In herdr: prefix+ctrl+p opens gh-dash in a popup.
 # Reference: https://www.gh-dash.dev/configuration/
 
