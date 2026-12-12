@@ -17,20 +17,30 @@ esac
 # pulse writes to $TMPDIR/wiipo-pulse.XXXXXX/state; with more than one open, the most recent wins
 tmp=${TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || echo /tmp)}
 state=${PULSE_STATE:-$(ls -t "${tmp%/}"/wiipo-pulse.*/state 2>/dev/null | head -n 1)}
-val() { sed -n "s/^$1=//p" "$state" | tr -d "'" | head -n 1; }
-
 if [ -z "$state" ] || [ ! -r "$state" ]; then
     echo "◌ pulse stopped"
     exit 0
 fi
-last=$(val last_check)
+# one read of the state file (key='value' lines); the first value of a key wins
+last='' vpn='' sso='' tun='' db='' gh='' ms=''
+while IFS='=' read -r k v || [ -n "$k" ]; do
+    v=${v#\'} v=${v%\'}  # pulse writes key='value'
+    case $k in
+    last_check) [ -n "$last" ] || last=$v ;;
+    vpn_state) [ -n "$vpn" ] || vpn=$v ;;
+    sso_state) [ -n "$sso" ] || sso=$v ;;
+    tun_state) [ -n "$tun" ] || tun=$v ;;
+    db_state) [ -n "$db" ] || db=$v ;;
+    gh_state) [ -n "$gh" ] || gh=$v ;;
+    db_ms) [ -n "$ms" ] || ms=$v ;;
+    esac
+done <"$state"
 case $last in '' | *[!0-9]*) last=0 ;; esac
 if [ $(($(date +%s) - last)) -gt 60 ]; then
     echo "◌ pulse stopped"
     exit 0
 fi
 
-vpn=$(val vpn_state) sso=$(val sso_state) tun=$(val tun_state) db=$(val db_state) gh=$(val gh_state) ms=$(val db_ms)
 if [ "$db" = ok ]; then
     if [ "$sso" != ok ]; then echo "◐ pulse sso expired"
     elif [ "$gh" = fail ]; then echo "◐ pulse github no access"
