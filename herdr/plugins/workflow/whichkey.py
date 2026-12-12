@@ -484,7 +484,8 @@ def itens_do_grupo(no):
     return itens
 
 
-def tela(caminho, no, rodape="", corpo=None):
+def tela(caminho, no, rodape="", corpo=None, cursor=False):
+    """cursor: a body line saved the cursor (ESC 7) where typing goes; it comes back there after the footer."""
     try:
         cols = os.get_terminal_size().columns
     except OSError:
@@ -516,6 +517,8 @@ def tela(caminho, no, rodape="", corpo=None):
                 linha += cel + " " * (largura_item - vis[idx])
             out.append(linha.rstrip() + "\n")
     out.append("\n" + (rodape or rodape_padrao()))
+    if cursor:
+        out.append("\x1b8\x1b[?25h")  # back to the input line, cursor shown
     sys.stdout.write("".join(out).replace("\n", "\r\n"))  # tty in raw mode: \n does not return the cursor
     sys.stdout.flush()
 
@@ -524,7 +527,7 @@ def ler_texto(teclado, caminho, no, pergunta, inicial=""):
     texto = inicial
     while True:
         tela(caminho, no, rodape=f"{fg('dim')} enter confirm · esc cancel{R}",
-             corpo=[f"{fg('text')}{clean(pergunta)}{R}", "", f"{fg('accent', True)}›{R} {clean(texto)}\x1b[?25h"])
+             corpo=[f"{fg('text')}{clean(pergunta)}{R}", "", f"{fg('accent', True)}›{R} {clean(texto)}{R}\x1b7"], cursor=True)
         k = next(teclado)
         if k == "enter":
             return texto
