@@ -6,6 +6,8 @@
 #     default fallback, Apple Symbols, is wider than the cell and spilled past the sidebar edge)
 #   - stores the plan quota (rate_limits 5h / 7d) for the herdr bar (claude-quota.sh)
 #   - prints a compact line for Claude Code itself
+# Claude Code calls this on every refresh: the cache and the herdr report are only written when what they hold
+# changes (the last report per pane is kept in $CACHE.panes/<pane>).
 export PATH="/opt/homebrew/bin:$PATH"
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/claude-quota"
 
@@ -16,13 +18,18 @@ $(jq -r '[
     (.rate_limits.five_hour.used_percentage // "-" | if type == "number" then floor else . end),
     (.rate_limits.five_hour.resets_at // "-"),
     (.rate_limits.seven_day.used_percentage // "-" | if type == "number" then floor else . end)
-  ] | @tsv')
+  ] | @tsv' 2>/dev/null)
 EOF
+# invalid JSON: jq prints nothing; write no blank quota, report nothing, print nothing
+case $ctx in '' | *[!0-9]*) exit 0 ;; esac
 
 # the quota covers the whole account: save it even outside herdr (e.g. another terminal)
 if [ "$h5" != - ]; then
-    mkdir -p "$(dirname "$CACHE")"
-    printf '%s %s %s\n' "$h5" "$h5r" "$d7" > "$CACHE.tmp" && mv "$CACHE.tmp" "$CACHE"
+    quota="$h5 $h5r $d7"
+    if [ "$(cat "$CACHE" 2>/dev/null)" != "$quota" ]; then
+        mkdir -p "$(dirname "$CACHE")"
+        printf '%s\n' "$quota" > "$CACHE.tmp.$$" && mv "$CACHE.tmp.$$" "$CACHE"
+    fi
 fi
 
 # context becomes one of three tokens, each with a fixed color in the sidebar (herdr does not accept colors from scripts)
@@ -36,11 +43,17 @@ if [ -n "$HERDR_PANE_ID" ]; then
         if [ "$l" = "$lvl" ]; then set -- "$@" --token "ctx_$l=ctx $ctx%" --token "ctx_bar_$l=$bar"
         else set -- "$@" --clear-token "ctx_$l" --clear-token "ctx_bar_$l"; fi
     done
-    "${HERDR_BIN_PATH:-herdr}" pane report-metadata "$HERDR_PANE_ID" --source claude-statusline "$@" >/dev/null 2>&1 &
+    # same model and percentage as the last report this minute: herdr already shows it. The minute makes it report
+    # again at least once a minute, for a herdr that restarted and lost the tokens while the pane id stayed.
+    last="$CACHE.panes/$HERDR_PANE_ID" now="$model $ctx $(($(date +%s) / 60))"
+    if [ "$(cat "$last" 2>/dev/null)" != "$now" ]; then
+        mkdir -p "$CACHE.panes" && printf '%s\n' "$now" > "$last"
+        "${HERDR_BIN_PATH:-herdr}" pane report-metadata "$HERDR_PANE_ID" --source claude-statusline "$@" >/dev/null 2>&1 &
+    fi
 fi
 
-# Claude Code line in Prometheus colors (green < 60% <= orange < 85% <= red)
-c() { if [ "$1" -ge 85 ]; then printf '\033[38;2;244;71;71m'; elif [ "$1" -ge 60 ]; then printf '\033[38;2;255;158;59m'; else printf '\033[38;2;152;195;121m'; fi; }
+# Claude Code line in Prometheus colors, the sidebar's bands (green < 50% <= peach < 80% <= red)
+c() { if [ "$1" -ge 80 ]; then printf '\033[38;2;244;71;71m'; elif [ "$1" -ge 50 ]; then printf '\033[38;2;255;125;77m'; else printf '\033[38;2;152;195;121m'; fi; }
 DIM='\033[38;2;107;107;107m'; SKY='\033[38;2;41;184;219m'; R='\033[0m'
 
 line=$(printf "${SKY}%s${R} ${DIM}ctx${R} $(c "$ctx")%s%%${R}" "$model" "$ctx")
