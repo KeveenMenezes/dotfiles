@@ -1,4 +1,4 @@
-local dir = "/Users/keveenmenezes/Documents/personal/agent-manager.nvim"
+local dir = "/Users/keveenmenezes/Documents/personal/projects/agent-manager.nvim"
 
 return {
   {

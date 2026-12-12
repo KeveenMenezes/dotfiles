@@ -101,7 +101,9 @@ height = "90%"
 [[keys.command]]
 key = "prefix+ctrl+p"
 type = "popup"
-command = "/opt/homebrew/bin/direnv exec . /opt/homebrew/bin/gh dash" # direnv: the folder's gh account (work under ~/Documents/wiipo)
+# direnv: the folder's gh account (work under ~/Documents/wiipo). PATH: the herdr server has no /opt/homebrew/bin,
+# and gh-dash runs its actions (assign, comment, close…) as a bare `gh`, which failed without it.
+command = "PATH=/opt/homebrew/bin:$PATH /opt/homebrew/bin/direnv exec . /opt/homebrew/bin/gh dash"
 description = "gh dash (PRs)"
 width = "95%"
 height = "90%"

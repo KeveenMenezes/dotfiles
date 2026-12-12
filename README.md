@@ -117,7 +117,7 @@ change focus run after the menu closes. With `ui.popup_follows_focus` an open po
 instead of staying hidden on the tab it opened in.
 The installed herdr is a local build: 0.9.5 plus the commits of the fork
 [KeveenMenezes/herdr](https://github.com/KeveenMenezes/herdr), branch `keveen/main` (worktree
-`~/Documents/personal/herdr-worktrees/keveen`, built with `cargo build --release` using Rust from `rustup` (Brewfile) and Zig 0.16.0 unpacked from ziglang.org into `~/.local/share/zig`; Homebrew ships a newer zig; point `ZIG` at it: `ZIG=$(find ~/.local/share/zig -maxdepth 2 -name zig -type f) cargo build --release`):
+`~/Documents/personal/projects/herdr` (linked from `~/Documents/wiipo/projects/herdr`, where the work tasks reach it), built with `cargo build --release` using Rust from `rustup` (Brewfile) and Zig 0.16.0 unpacked from ziglang.org into `~/.local/share/zig`; Homebrew ships a newer zig; point `ZIG` at it: `ZIG=$(find ~/.local/share/zig -maxdepth 2 -name zig -type f) cargo build --release`):
 `client.action.invoke` (menu leaves with `native = "<action>"`: copy mode, help, settings, detach, sidebar,
 swap panes, native dialogs…), `ui.popup_follows_focus` (an open popup follows the focused tab instead of being
 left hidden on its own), popup `position` (the `ctrl+a` menu sits at the bottom right), `pane.move_to_edge`
@@ -577,9 +577,9 @@ The sidebar shows, for each Claude agent: state, where it runs, what it is doing
 3. Optional machine-only files: `~/.gitconfig.local` and `nushell/autoload/local.nu` (see the `.example` templates).
 4. Android SDK (optional): `./android/install-sdk.sh`.
 5. Aspire CLI (after the .NET SDK): `dotnet tool install -g Aspire.Cli`.
-6. Repositories the configs read from: `gh repo clone KeveenMenezes/zmk-for-crosses ~/Documents/personal/zmk-for-crosses`
+6. Repositories the configs read from: `gh repo clone KeveenMenezes/zmk-for-crosses ~/Documents/personal/projects/zmk-for-crosses`
    (branch `feat/fluxo`; `keymap-view` reads its `img/crosses.yaml`) and `gh repo clone KeveenMenezes/agent-manager.nvim
-   ~/Documents/personal/agent-manager.nvim` (private; Neovim skips the plugin without it).
+   ~/Documents/personal/projects/agent-manager.nvim` (private; Neovim skips the plugin without it).
 7. Keyboard (Crosses): macOS must see it as ANSI, `sudo defaults write /Library/Preferences/com.apple.keyboardtype
    keyboardtype -dict-add "24926-7504-0" -int 40` (then reconnect it), with the "Brazilian – Pro" input source.
 8. Claude Code: see [Claude Code setup](#claude-code-setup).

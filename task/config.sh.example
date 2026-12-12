@@ -11,7 +11,7 @@ TASK_REPOS_DIR="$HOME/Documents/empresa/projects"
 # Personal space: tasks of personal projects, whose epics are GitHub issues with sub-issues.
 # Keep it under the folder whose .envrc selects the personal gh / Claude accounts.
 TASK_PERSONAL_ROOT="$HOME/Documents/personal/tasks"
-TASK_PERSONAL_REPOS_DIR="$HOME/Documents/personal"
+TASK_PERSONAL_REPOS_DIR="$HOME/Documents/personal/projects"
 TASK_PERSONAL_BRANCH_PREFIX=feat
 
 # Other folders with projects (shown in the picker as projects, without a task)
