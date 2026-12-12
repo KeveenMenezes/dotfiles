@@ -605,16 +605,17 @@ def buscar(pilha, caminho, fd, antigo):
     """fzf with the current group's leaves; returns (stack, path, key) of the chosen one, or None."""
     base = pilha[-1]
     prefixo_teclas = " ".join(MOSTRA.get(k, k) for k, _ in caminho)
-    linhas = []
+    achadas = []
     for teclas, folha in folhas(base):
         trilha, no = [], base
         for t in teclas[:-1]:
             no = no[t]
             trilha.append(clean(no.get("desc", t)))
-        atalho = " ".join(MOSTRA.get(t, t) for t in teclas)
-        texto = " › ".join([*trilha, clean(descricao(teclas[-1], folha))])
-        linhas.append(f"{json.dumps(list(teclas))}\t{rgb('accent', ('ctrl+a ' + prefixo_teclas + ' ' + atalho).replace('  ', ' '), True)}"
-                      f"  {rgb('text', texto)}")
+        atalho = " ".join(["ctrl+a", *prefixo_teclas.split(), *(MOSTRA.get(t, t) for t in teclas)])
+        achadas.append((teclas, atalho, " › ".join([*trilha, clean(descricao(teclas[-1], folha))])))
+    largura = max((len(a) for _, a, _ in achadas), default=0)  # the descriptions start in one column
+    linhas = [f"{json.dumps(list(teclas))}\t{rgb('accent', atalho.ljust(largura), True)}  {rgb('text', texto)}"
+              for teclas, atalho, texto in achadas]
     termios.tcsetattr(fd, termios.TCSANOW, antigo)
     try:
         r = hlib.fzf(linhas, label="search commands", footer="enter run · esc back")
