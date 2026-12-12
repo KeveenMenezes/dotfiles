@@ -206,7 +206,9 @@ visual_trail() { # [dir]: "● build ━ ○ check ─ ○ ship" for the task of
     # every 5 s from the tab bar: one jq for all tasks and the agents (it was one per task). Line 1 = blocked agents
     # whose pane is in a task or epic folder (an agent blocked elsewhere is not this flag's business), then the
     # state files with a proposal waiting; the status check runs only on those (fm_get is pure bash).
-    local files=() roots=() lines
+    # Agent list that is not JSON counts as no agents; a state file jq cannot read (half-written) makes the one jq
+    # fail, and then each file is read alone as before, so one bad file loses only its own count.
+    local files=() roots=() lines res agents prog jqargs
     for sp in $(all_spaces); do
         use_space "$sp"
         roots+=("$TASK_ROOT")
@@ -214,12 +216,20 @@ visual_trail() { # [dir]: "● build ━ ○ check ─ ○ ship" for the task of
             [[ -f $md && ! -L ${md%/.task/state.json} ]] && files+=("$md")
         done
     done
-    mapfile -t lines < <(jq -rn --argjson agents "$(hj agent list || echo null)" --arg roots "$(printf '%s\n' "${roots[@]}")" '
-        ($roots | split("\n") | map(select(. != ""))) as $roots
-        | ([$agents.result.agents[]? | select(.agent_status == "blocked")
+    agents=$(hj agent list)
+    prog='($roots | split("\n") | map(select(. != ""))) as $roots
+        | ([($agents | try fromjson catch null) | .result.agents[]? | select(.agent_status == "blocked")
             | (.foreground_cwd // .cwd // "") as $d | select(any($roots[]; . as $r | $d | startswith($r + "/")))]
            | length),
-          (inputs | select(.ready != null) | input_filename)' "${files[@]}" </dev/null 2>/dev/null)
+          (inputs | select(.ready != null) | input_filename)'
+    jqargs=(--arg agents "$agents" --arg roots "$(printf '%s\n' "${roots[@]}")" "$prog")
+    if ! res=$(jq -rn "${jqargs[@]}" "${files[@]}" </dev/null 2>/dev/null); then
+        res=$(jq -rn "${jqargs[@]}" </dev/null 2>/dev/null)
+        for md in "${files[@]}"; do
+            jq -e '.ready != null' "$md" >/dev/null 2>&1 && res+=$'\n'"$md"
+        done
+    fi
+    mapfile -t lines <<<"$res"
     n=${lines[0]:-0}
     for md in "${lines[@]:1}"; do
         [[ $(fm_get "${md%/.task/state.json}/TASK.md" status) =~ ^(active|ativa)$ ]] && n=$((n + 1))
