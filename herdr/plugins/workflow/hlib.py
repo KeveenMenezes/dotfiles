@@ -223,6 +223,7 @@ def vivo(pid):
 def _passo(spec, limite):
     """Runs one step; True if it worked (or failed for good, already reported), False if still ui_busy."""
     import subprocess
+    espera = 0.01  # ui_busy: retries at 10, 20, 40, 80, 100, 100… ms (a closing popup takes tens of ms)
     while True:
         try:
             if "api" in spec:
@@ -246,13 +247,31 @@ def _passo(spec, limite):
         if time.monotonic() > limite:
             notificar("herdr: popup busy", "another popup stayed open; try again")
             return False
-        time.sleep(0.01)
+        time.sleep(espera)
+        espera = min(espera * 2, 0.1)
+
+
+def esperar_sair(pid, segundos):
+    """Waits for the process to exit (at most `segundos`): kqueue NOTE_EXIT, no polling; polls where it is missing."""
+    import select
+    if hasattr(select, "kqueue"):
+        kq = select.kqueue()
+        try:
+            ev = select.kevent(pid, filter=select.KQ_FILTER_PROC, flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT,
+                               fflags=select.KQ_NOTE_EXIT)
+            kq.control([ev], 1, segundos)
+            return
+        except OSError:
+            return  # already gone (ESRCH)
+        finally:
+            kq.close()
+    limite = time.monotonic() + segundos
+    while vivo(pid) and time.monotonic() < limite:
+        time.sleep(0.005)
 
 
 def _rodar_apos_sair(pid, spec):
-    limite = time.monotonic() + 3
-    while vivo(pid) and time.monotonic() < limite:  # waits for the popup to exit
-        time.sleep(0.005)
+    esperar_sair(pid, 3)  # the popup has to be gone before a focus change (see apos_sair)
     for passo in spec.get("seq", [spec]):
         if not _passo(passo, time.monotonic() + 1.5):
             return
