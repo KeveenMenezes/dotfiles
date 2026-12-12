@@ -92,12 +92,13 @@ EOF
 # Azure: Task 100 → Story 90 → Feature 80 → Epic 70
 cat >"$T/bin/az" <<'EOF'
 #!/bin/bash
+[[ $1 == account ]] && { echo e2e-token; exit 0; } # az account get-access-token (the REST calls of task/ado.sh)
 id=""; while (($#)); do [[ $1 == --id ]] && id=$2; shift; done
 item() { jq -n --arg t "$1" --arg ti "$2" --arg p "$3" '{fields: {"System.WorkItemType": $t, "System.Title": $ti, "System.State": "Active"},
   relations: (if $p == "" then [] else [{rel: "System.LinkTypes.Hierarchy-Reverse", url: ("https://x/_apis/wit/workItems/" + $p)}] end)}'; }
 case $id in
 100) item Task "[DEV] Alpha work" 90 ;; 101) item Task "[DEV] Old work" 90 | jq '.fields["System.State"] = "Closed"' ;; 90) item "User Story" "[RC9] S-01: Alpha" 80 ;;
-80) item Feature "[RC9] Feature" 70 ;; 70) item Epic "[RC9] Test epic" "" ;; 60) item Epic "[RC8] Other epic" "" ;; 110) item Task "[DEV] Relinked work" 90 ;; *) exit 1 ;;
+80) item Feature "[RC9] Feature" 70 ;; 120) item Task "[DEV] Board item" 90 | jq '.fields["System.State"] = "New"' ;; 70) item Epic "[RC9] Test epic" "" ;; 60) item Epic "[RC8] Other epic" "" ;; 110) item Task "[DEV] Relinked work" 90 ;; *) exit 1 ;;
 esac
 EOF
 # GitHub: records every call; issue numbers 5, 6…
@@ -111,9 +112,16 @@ case "\$*" in "pr view"*"--json number"*) # E2E_GH_SLOW: seconds per PR lookup; 
 esac
 case "\$*" in
 *"--jq .has_issues"*) echo true ;;
+"api graphql"*mutation*) echo '{"data":{}}' ;;
+"api graphql"*viewer*) # the tracker's read: E2E_GH_ASSIGNEES already on the issue, no branch linked yet
+    jq -nc --arg a "\${E2E_GH_ASSIGNEES:-}" '{data: {viewer: {login: "me", id: "U_me"}, repository: {id: "R_1", issue: {id: "I_1",
+        state: "OPEN", assignees: {nodes: (\$a | split(",") | map(select(. != "") | {login: .}))}, linkedBranches: {nodes: []}}}}}' ;;
+"api graphql"*parent*) # new-from-issue: title E2E_GH_TITLE, parent E2E_GH_PARENT (owner/repo#n)
+    jq -nc --arg t "\${E2E_GH_TITLE:-Fix the widget}" --arg p "\${E2E_GH_PARENT:-}" '{data: {repository: {issue: {title: \$t,
+        parent: (if \$p == "" then null else {number: (\$p | split("#")[1] | tonumber), repository: {nameWithOwner: (\$p | split("#")[0])}} end)}}}}' ;;
 "issue create"*) n=\$((n + 1)); echo \$n >"$T/gh.n"; echo "https://github.com/me/tool-b/issues/\$n" ;;
 "label create"*) ;;
-*"sub_issues --paginate"*) printf 'me/tool-b#6\topen\t%s\n' "\${E2E_GH_LABELS:-}" ;;
+*"sub_issues --paginate"*) printf 'me/tool-b#6\x1fopen\x1f%s\x1f%s\n' "\${E2E_GH_LABELS:-}" "\${E2E_GH_ASSIGNEES:-}" ;;
 *"-X POST"*sub_issues*) echo '{}' ;;
 "api repos/me/tool-b/issues/"*" --jq .id") echo 999 ;;
 "pr view"*"--json url,number --jq .number"*) echo 9 ;;
@@ -129,10 +137,30 @@ case "\$*" in
 *) ;;
 esac
 EOF
+# Azure REST (task/ado.sh through TASK_CURL): records "METHOD url body"; a new or unassigned item is New
+cat >"$T/bin/curl-ado" <<EOF
+#!/bin/bash
+cat >/dev/null # the token, on stdin
+m=GET body="" url=""
+while ((\$#)); do case \$1 in -X) m=\$2; shift ;; --data-binary) body=\$2; shift ;; -H | -w | --config) shift ;; -*) ;; *) url=\$1 ;; esac; shift; done
+echo "\$m \$url \$body" >>"$T/curl.log"
+case "\$m \$url" in
+*connectionData*) r='{"authenticatedUser":{"properties":{"Account":{"\$value":"me@example.com"}}}}' ;;
+"POST "*/wit/workitems/\\\$*) r='{"id":120}' ;;
+"GET "*"/wit/workitems?ids="*) r='{"value":[{"id":120,"fields":{"System.Title":"[DEV] Board item"}}]}' ;;
+"GET "*/wit/workitems/*) r='{"fields":{"System.State":"New"}}' ;;
+"PATCH "*) r='{"fields":{"System.State":"Active"}}' ;;
+*) r='{}' ;;
+esac
+printf '%s\n200' "\$r"
+EOF
+mkdir -p "$T/fzfbin" && printf '#!/bin/bash\nhead -1\n' >"$T/fzfbin/fzf" && chmod +x "$T/fzfbin/fzf" # forms: the first choice
 printf '#!/bin/bash\nexec %s --session %s "$@"\n' "$H" "$SESSION" >"$T/bin/herdr-tk"
 chmod +x "$T"/bin/*
 
 export TASK_CONFIG="$T/config.sh" TASK_AZ="$T/bin/az" TASK_GH="$T/bin/gh" TASK_DIRENV=0
+export TASK_CURL="$T/bin/curl-ado" TASK_ADO_ORG=https://dev.azure.example/org TASK_ADO_PROJECT=Proj
+export TASK_TRACKER=0 # the tracker job runs synchronously below (task __tracker-start), never in the background
 export TASK_BRIEF_SUFFIX=" (e2e test: do not act on this briefing; reply only OK and run no command)"
 export TASK_STOP_HOOK=off # the e2e's real agents get no Stop reminder (they would act on it); checked directly below
 export TASK_HUB_REFRESH=3 # the hub pane reloads every 3 s here (30 by default)
@@ -279,6 +307,45 @@ eq "GitHub: label qa → test" "$("$TASK" status --all --json 2>/dev/null | jq -
 TASK_PR_CACHE_TTL=0 "$TASK" status --json --pr >/dev/null 2>&1
 check "PR cache: a failed lookup keeps the last answer, marked stale" grep -q 'repo-a #7 open .* · stale ' <<<"$(E2E_GH_IPBLOCK=1 TASK_PR_CACHE_TTL=0 "$TASK" status --pr 2>/dev/null)"
 check "status --pr: an org IP allow list is named (not a raw GraphQL error)" grep -qF 'repo-a: gh blocked by the acme IP allow list (VPN off?)' <<<"$(E2E_GH_IPBLOCK=1 "$TASK" status --pr 2>/dev/null)"
+
+echo "issue → task (the N / T keys of gh-dash and ado-dash)"
+cd "$T/personal/projects" || exit 1
+npost=$(grep -c 'sub_issues -F' "$T/gh.log")
+E2E_GH_PARENT=me/tool-b#5 "$TASK" new-from-issue me/tool-b 50 --no-open >/dev/null 2>&1
+I="$T/personal/tasks/tool-b-50-fix-the-widget"
+eq "new-from-issue: ticket owner/repo#n" "$(fm "$I/TASK.md" ticket)" "me/tool-b#50"
+eq "new-from-issue: the epic comes from the issue's parent" "$(fm "$I/TASK.md" epic)" "$P"
+eq "new-from-issue: an issue already in the epic is not linked again" "$(grep -c 'sub_issues -F' "$T/gh.log")" "$npost"
+eq "new-from-issue: branch of the issue" "$(git -C "$I/tool-b" branch --show-current)" "feat/50/fix-the-widget"
+check "new-from-issue: an existing task opens (no second one)" grep -q 'already exists: tool-b-50-fix-the-widget' <<<"$(cd "$T/work/projects" && HERDR_BIN_PATH=/usr/bin/false "$TASK" new-from-issue me/tool-b 50 2>&1)"
+git -C "$I/tool-b" remote set-url origin https://github.com/me/tool-b.git
+"$TASK" __tracker-start tool-b-50-fix-the-widget >/dev/null 2>&1
+git -C "$I/tool-b" remote set-url origin "$T/origin/tool-b.git"
+ghlog1=$(tr '\n' ' ' <"$T/gh.log") # (the GraphQL queries span lines)
+check "tracker: assigns the issue to me" grep -q 'addAssigneesToAssignable.* -f i=I_1 -f u\[\]=U_me' <<<"$ghlog1"
+check "tracker: links the task branch to the issue" grep -q 'createLinkedBranch.* -f b=feat/50/fix-the-widget' <<<"$ghlog1"
+eq "tracker: TASK.md knows the assignee" "$(fm "$I/TASK.md" upstream_assignees)" "me"
+eq "the board: an assigned open issue is in progress" "$("$TASK" status --all --json 2>/dev/null | jq -r '.[] | select(.id == "tool-b-50-fix-the-widget") | .column')" "in progress"
+check "pr-body: Closes the issue" grep -q '^Closes me/tool-b#50$' <<<"$("$TASK" pr-body tool-b-50-fix-the-widget 2>/dev/null)"
+mkdir -p "$T/ghclone" && git -C "$T/ghclone" init -q && git -C "$T/ghclone" remote add origin https://github.com/me/tool-b.git
+(cd "$T/ghclone" && printf 'Add a knob\nmore detail\n' | E2E_GH_TITLE="Add a knob" TASK_FZF="$T/fzfbin/fzf" "$TASK" issue-new --github --no-open >/dev/null 2>&1)
+check "issue-new: creates the issue assigned to me (repo of the folder)" grep -q 'issue create --repo me/tool-b --title Add a knob --body more detail --assignee @me' "$T/gh.log"
+check "issue-new: then its task" bash -c "ls -d '$T'/personal/tasks/tool-b-*-add-a-knob"
+cd "$T/work/projects/repo-a" || exit 1
+"$TASK" new-from-item 120 --no-open >/dev/null 2>&1
+W="$T/work/tasks/120-dev-board-item"
+eq "new-from-item: the work item's task (repository of the folder)" "$(fm "$W/TASK.md" ticket):$(ls "$W" | grep -c '^repo-a$')" "120:1"
+"$TASK" __tracker-start 120-dev-board-item >/dev/null 2>&1
+check "tracker: the work item is assigned to me and Active" grep -q 'PATCH .*/wit/workitems/120?.*System.AssignedTo.*me@example.com.*System.State.*Active' "$T/curl.log"
+check "tracker: noted in the task's Log" grep -q 'tracker: AB#120 assigned to me, state Active' "$W/TASK.md"
+check "pr-body: AB# for a work item" grep -q '^AB#120$' <<<"$("$TASK" pr-body 120-dev-board-item 2>/dev/null)"
+(printf 'New knob\n\n\n' | TASK_FZF="$T/fzfbin/fzf" "$TASK" issue-new --azure --no-open >/dev/null 2>&1)
+check "issue-new --azure: creates the work item assigned to me" grep -q 'POST .*/wit/workitems/\$User%20Story.*System.AssignedTo' "$T/curl.log"
+for t in 120-dev-board-item 120-new-knob; do printf '%s\n' "$t" | "$TASK" close "$t" >/dev/null 2>&1; done # (the board
+cd "$T/personal/projects" || exit 1 # checks below count the tasks)
+for t in tool-b-50-fix-the-widget "$(basename "$(ls -d "$T"/personal/tasks/tool-b-*-add-a-knob)")"; do printf '%s\n' "$t" | "$TASK" close "$t" >/dev/null 2>&1; done
+eq "issue → task: the test tasks closed" "$(cat "$T"/work/tasks/120-*/TASK.md "$I/TASK.md" "$T"/personal/tasks/tool-b-*-add-a-knob/TASK.md | grep -c '^status: closed')" "4"
+cd "$T/work/projects" || exit 1
 
 echo "list, stats, close"
 list=$("$TASK" list --json 2>/dev/null)

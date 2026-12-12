@@ -1,0 +1,20 @@
+#!/bin/sh
+# issues — the one entry to the issues → task flow: the tracker TUI of the folder's space, under that folder's direnv
+# (its gh / az accounts). The work folder (TASK_WORK_DIR, default ~/Documents/wiipo) opens ado-dash (Azure Boards);
+# everything else, gh-dash (GitHub). Same keys in both: N new issue + task, T its task, q quits.
+#
+#   issues [--popup]        --popup: run from a herdr popup (prefix+ctrl+p); it closes once a task opens
+#
+# Callers: herdr prefix+ctrl+p (which-key g d) and the AeroSpace infra workspaces (aerospace/scripts/infra.sh).
+export PATH="/opt/homebrew/bin:$HOME/.local/bin:$PATH"
+self=$(readlink -f "$0")
+bin=$(dirname "$self")
+[ "${1:-}" = --popup ] && export TASK_IN_POPUP=1
+work=${TASK_WORK_DIR:-$HOME/Documents/wiipo}
+case $PWD/ in
+"$work"/*) tui="$bin/ado-dash" ;;
+*) tui="gh dash" ;;
+esac
+export DIRENV_LOG_FORMAT=
+# shellcheck disable=SC2086 # tui is a command with its arguments
+exec direnv exec . $tui

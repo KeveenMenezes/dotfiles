@@ -1206,13 +1206,16 @@ cmd_pr() { # <id|.> sync | comments [--send] | drafts [--post [--yes]] | body [-
 
 cmd_pr_body() { # <id|.> [--post [--yes]]: the PR description: summary + the change map as Mermaid (posted only with --post
     # and the user's confirmation)
-    local id=${1:-} post=${2:-} yes=${3:-} dir md body wt b n
+    local id=${1:-} post=${2:-} yes=${3:-} dir md body wt b n ticket closes=""
     cycle_id "$id"
     id=$CYCLE_ID
     dir=$(task_dir "$id")
     md="$dir/TASK.md"
-    body=$(printf '## %s\n\n%s\n\n## Change map\n\n`A --> B`: A depends on B.\n\n```mermaid\n%s\n```\n' \
-        "$(t_title "$md")" "$(awk '/^## Context/{f=1; next} /^## /{f=0} f' "$md" | sed '/^[[:space:]]*$/N;/^\n$/D')" \
+    ticket=$(fm_get "$md" ticket)
+    if [[ $ticket == */*#* ]]; then closes="Closes $ticket" # GitHub closes the issue when the PR merges
+    elif [[ $TASK_SPACE == work && $ticket =~ ^[0-9]+$ ]]; then closes="AB#$ticket"; fi # Azure Boards links the PR
+    body=$(printf '## %s\n\n%s%s\n\n## Change map\n\n`A --> B`: A depends on B.\n\n```mermaid\n%s\n```\n' \
+        "$(t_title "$md")" "${closes:+$closes$'\n\n'}" "$(awk '/^## Context/{f=1; next} /^## /{f=0} f' "$md" | sed '/^[[:space:]]*$/N;/^\n$/D')" \
         "$(python3 -I "$DOT/task/map.py" "$(map_file "$id")" mermaid)")
     if [[ $post != --post ]]; then printf '%s\n' "$body"; return 0; fi
     if [[ $yes != --yes ]]; then

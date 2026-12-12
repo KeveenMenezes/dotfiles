@@ -62,7 +62,12 @@
 #   task migrate [--apply [file]] [--include-busy] [--drop-links]
 #   task path <id>                           path of the task folder
 #   task review <owner/repo> <pr> [--review] opens the PR's task (creates it if needed); --review opens Claude reviewing
-#   task new-from-issue <owner/repo> <issue> new task from an issue
+#   task new-from-issue <owner/repo> <issue> [--epic E]   the task of a GitHub issue (opened if it exists): space
+#                                            and gh account from the repository; epic: the issue's parent epic
+#   task new-from-item <id>                  the task of an Azure work item (opened if it exists)
+#   task issue-new [--github|--azure]        form: a new issue / work item assigned to me, then its task (N in the TUIs)
+#                                            a new task assigns its issue / work item to me and starts it (GitHub:
+#                                            branch linked; Azure: Active), in the background (TASK_TRACKER=0: off)
 #   task pick                                picker (tasks, projects, zoxide) for a herdr popup
 #   task capture [text]                      notes in the current task's log (or the Inbox); without text, prompts
 #   task log [<dir|id>] "text"               a Log entry in TASK.md / EPIC.md; the newest 8 stay, older ones move to
@@ -106,6 +111,8 @@ source "$DOT/task/hub.sh"
 source "$DOT/task/relink.sh"
 # shellcheck source=../task/visual.sh
 source "$DOT/task/visual.sh"
+# shellcheck source=../task/ado.sh
+source "$DOT/task/ado.sh"
 use_space "$(space_of_path "$PWD")"
 
 # ── TASK.md ──────────────────────────────────────────────────────────────────
@@ -292,10 +299,19 @@ cmd_open() {
     if ((agent)); then
         role_up task "$id" implementer >/dev/null && info "implementer: $(agent_name_for task "$id" implementer)"
     fi
+    ((focus)) && popup_close
+    return 0
+}
+
+popup_close() { # bin/issues runs the TUIs with TASK_IN_POPUP=1: once the task is on screen, the popup goes (herdr kills
+    # the popup's processes, this one included, so it is the last step)
+    [[ ${TASK_IN_POPUP:-} == 1 && -S ${HERDR_SOCKET_PATH:-$HOME/.config/herdr/herdr.sock} ]] || return 0
+    python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import hlib; hlib.api("popup.close", {})' \
+        "$DOT/herdr/plugins/workflow" >/dev/null 2>&1 || true
 }
 
 cmd_new() {
-    local ticket="" slug="" base="" variant="" title="" open=1 repos=() id r epic="" space="" eref erepo enum n wt_ticket
+    local ticket="" slug="" base="" variant="" title="" open=1 repos=() id r epic="" space="" eref erepo enum n wt_ticket crepo linked=0
     while (($#)); do
         case $1 in
         --repo) repos+=("$2"); shift 2 ;;
@@ -306,6 +322,7 @@ cmd_new() {
         --personal) space=personal; shift ;;
         --work) space=work; shift ;;
         --no-open) open=0; shift ;;
+        --sub-issue-linked) linked=1; shift ;; # (new-from-issue) the issue is already a sub-issue of the epic
         *) if [[ -z $ticket ]]; then ticket=$1; elif [[ -z $slug ]]; then slug=$1; else die "extra argument: $1"; fi; shift ;;
         esac
     done
@@ -333,15 +350,22 @@ cmd_new() {
         erepo=${eref%#*}
         enum=${eref##*#}
         n=${ticket##*#}
+        crepo=$erepo
+        [[ $ticket == */*#* ]] && crepo=${ticket%#*} # owner/repo#n: an issue in another repository than the epic's
         if [[ -z $n ]]; then
             n=$(gh_issue_create "$erepo" "$title")
             [[ -n $n ]] || die "could not create the issue in $erepo"
             info "issue created: $erepo#$n"
         fi
-        gh_add_sub_issue "$erepo" "$enum" "$erepo" "$n" 2>/dev/null || warn "could not link $erepo#$n as a sub-issue of $eref (already linked?)"
-        ticket="$erepo#$n"
+        ((linked)) || gh_add_sub_issue "$erepo" "$enum" "$crepo" "$n" 2>/dev/null ||
+            warn "could not link $crepo#$n as a sub-issue of $eref (already linked?)"
+        ticket="$crepo#$n"
         wt_ticket=$n
-        id="${erepo#*/}-$n-$slug"
+        id="${crepo#*/}-$n-$slug"
+    elif [[ $ticket == */*#* ]]; then # a GitHub issue outside a GitHub epic (any space): <repo>-<n>-<slug>
+        wt_ticket=${ticket##*#}
+        r=${ticket%#*}
+        id="${r#*/}-$wt_ticket-$slug"
     else
         id="${ticket:+$ticket-}$slug"
     fi
@@ -356,6 +380,7 @@ cmd_new() {
     [[ -n $epic ]] || { epic=$(loose_epic); fm_set "$(task_dir "$id")/TASK.md" epic "$epic"; write_task_claude_md "$id"; }
     refresh_epic_block "$epic"
     info "task ready: $(task_dir "$id") (epic $epic)"
+    tracker_start_bg "$id"
     if ((open)); then cmd_open "$id"; fi
     return 0
 }
@@ -560,7 +585,7 @@ find_task_by_branch() { # branch -> id of the task that already has a worktree o
 cmd_review() { # owner/repo number [--review]
     local repo=${1:?usage: task review <owner/repo> <pr> [--review]} number=${2:?usage: task review <owner/repo> <pr>} review=0
     [[ ${3:-} == --review ]] && review=1
-    gh_use_account_for "$repo"
+    gh_use_repo_account "$repo"
     local json branch title rname ticket id slug d e have="" variant="" name
     json=$(gh pr view "$number" --repo "$repo" --json headRefName,title) || die "could not read PR $repo#$number"
     branch=$(jq -r .headRefName <<<"$json")
@@ -601,18 +626,235 @@ cmd_review() { # owner/repo number [--review]
     fi
 }
 
-cmd_new_from_issue() { # owner/repo number
-    local repo=${1:?usage: task new-from-issue <owner/repo> <issue>} number=${2:?usage: task new-from-issue <owner/repo> <issue>} title rname repos=()
-    gh_use_account_for "$repo"
-    title=$(gh issue view "$number" --repo "$repo" --json title -q .title) || die "could not read issue $repo#$number"
-    rname=${repo#*/}
-    if [[ -d $TASK_REPOS_DIR/$rname/.git ]]; then
-        repos=(--repo "$rname")
-    else
-        while read -r r; do [[ -n $r ]] && repos+=(--repo "$r"); done < <(pick_repos "repositories for issue #$number")
+find_task_by_ticket() { # ticket [repo] -> id of the task with that ticket (current space); with repo, only a task
+    # that has that repository's worktree (tasks made before tickets were owner/repo#n kept only the number)
+    local md
+    for md in "$TASK_ROOT"/*/TASK.md; do [[ -L ${md%/TASK.md} ]] && continue;
+        [[ -f $md && $(fm_get "$md" ticket) == "$1" ]] || continue
+        [[ -z ${2:-} || -e ${md%/TASK.md}/$2/.git ]] || continue
+        md=${md%/TASK.md}; echo "${md##*/}"; return 0
+    done
+    return 0
+}
+
+GH_ISSUE_Q='query($o: String!, $r: String!, $n: Int!) { repository(owner: $o, name: $r) { issue(number: $n) {
+    title parent { number repository { nameWithOwner } } } } }'
+
+cmd_new_from_issue() { # owner/repo number [--epic E] [--repo R…]: the task of a GitHub issue (opened if it exists).
+    # Space and gh account come from the repository, not from the folder this runs in.
+    local repo=${1:?usage: task new-from-issue <owner/repo> <issue>} number=${2:?usage: task new-from-issue <owner/repo> <issue>}
+    local epic="" repos=() json title parent pref ticket id rname linked=() r noopen=()
+    shift 2
+    while (($#)); do
+        case $1 in
+        --epic) epic=$2; shift 2 ;;
+        --no-open) noopen=(--no-open); shift ;;
+        --repo) repos+=(--repo "$2"); shift 2 ;;
+        *) die "unknown option: $1" ;;
+        esac
+    done
+    use_space "$(space_of_repo "$repo")"
+    ticket="$repo#$number"
+    id=$(find_task_by_ticket "$ticket")
+    [[ -n $id ]] || id=$(find_task_by_ticket "$number" "${repo#*/}")
+    if [[ -n $id ]]; then info "the task of $ticket already exists: $id"; cmd_open "$id"; return; fi
+    gh_use_repo_account "$repo"
+    json=$("${TASK_GH:-gh}" api graphql -f query="$GH_ISSUE_Q" -F o="${repo%%/*}" -F r="${repo#*/}" -F n="$number") ||
+        die "could not read issue $ticket"
+    title=$(jq -r '.data.repository.issue.title // empty' <<<"$json")
+    [[ -n $title ]] || die "issue not found: $ticket"
+    parent=$(jq -r '.data.repository.issue.parent | if . then "\(.repository.nameWithOwner)#\(.number)" else "" end' <<<"$json")
+    if [[ -z $epic && -n $parent ]]; then # a sub-issue of a known GitHub epic: that epic
+        pref=$(epic_find_by_ref "$parent")
+        [[ -n $pref ]] && { epic=$pref; linked=(--sub-issue-linked); }
+    fi
+    if ((${#repos[@]} == 0)); then
+        rname=${repo#*/}
+        if [[ -d $TASK_REPOS_DIR/$rname/.git ]]; then
+            repos=(--repo "$rname")
+        else
+            while read -r r; do [[ -n $r ]] && repos+=(--repo "$r"); done < <(pick_repos "repositories for $ticket")
+        fi
     fi
     ((${#repos[@]})) || die "no repository chosen"
-    cmd_new "$number" "$(slugify "$title" | cut -c1-40)" --title "$title" "${repos[@]}"
+    cmd_new "$ticket" "$(slugify "$title" | cut -c1-40)" --title "$title" "${repos[@]}" \
+        ${epic:+--epic "$epic"} "${linked[@]}" "${noopen[@]}" "--$TASK_SPACE"
+}
+
+cmd_new_from_item() { # Azure work item id [--repo R…]: the task of a work item (opened if it exists)
+    local wid=${1:?usage: task new-from-item <id>} repos=() id title r noopen=()
+    [[ $wid =~ ^[0-9]+$ ]] || die "not a work item id: $wid"
+    shift
+    while (($#)); do case $1 in --repo) repos+=(--repo "$2"); shift 2 ;; --no-open) noopen=(--no-open); shift ;;
+        *) die "unknown option: $1" ;; esac; done
+    use_space work
+    id=$(find "$TASK_ROOT" -mindepth 1 -maxdepth 1 -type d -name "$wid-*" -exec basename {} \; | head -1)
+    if [[ -n $id ]]; then info "the task of AB#$wid already exists: $id"; cmd_open "$id"; return; fi
+    title=$(ado_items "$wid" System.Title | jq -r '.value[0].fields["System.Title"] // empty') || true
+    [[ -n $title ]] || die "work item not found: $wid"
+    ((${#repos[@]})) || while read -r r; do [[ -n $r ]] && repos+=(--repo "$r"); done < <(cwd_or_pick_repos "repositories for AB#$wid")
+    ((${#repos[@]})) || die "no repository chosen"
+    cmd_new "$wid" "$(slugify "$title" | cut -c1-40)" --title "$title" "${repos[@]}" "${noopen[@]}" --work
+}
+
+cwd_or_pick_repos() { # prompt -> the clone this folder is in (current space), else the repositories picked with fzf
+    local top
+    top=$(git rev-parse --show-toplevel 2>/dev/null) || top=""
+    if [[ -n $top ]]; then
+        top=$(git_main_of "$top")
+        [[ $(dirname "$top") == "$(cd "$TASK_REPOS_DIR" && pwd -P)" || $(dirname "$top") == "$TASK_REPOS_DIR" ]] &&
+            { basename "$top"; return 0; }
+    fi
+    pick_repos "$1"
+}
+
+gh_repo_of() { # dir -> owner/repo of its GitHub origin
+    git -C "$1" remote get-url origin 2>/dev/null | sed -nE 's#^(https://|git@|ssh://git@)github\.com[:/]([^/]+/[^/]+)$#\2#p' | sed 's/\.git$//'
+}
+
+gh_personal_repos() { # owner/repo of the clones whose owner is not a work org (both repositories folders), unique
+    local m r
+    for m in "${TASK_PERSONAL_REPOS_DIR:-/nonexistent}"/*/ "$WORK_REPOS"/*/; do
+        [[ -d $m/.git ]] || continue
+        r=$(gh_repo_of "$m")
+        [[ -n $r && $(gh_space_of_owner "$r") == personal ]] && echo "$r"
+    done | awk '!seen[$0]++'
+}
+
+form_read() { # prompt [default] -> a line typed by the user (readline; empty keeps the default)
+    local v
+    read -rep "$1${2:+ [$2]}: " v || return 1
+    printf '%s' "${v:-${2:-}}"
+}
+
+cmd_issue_new() { # --github|--azure: the form behind N in gh-dash / ado-dash. A new issue (assigned to me) or work
+    # item, then its task, opened: the TUI never needs a number typed or copied.
+    local kind=github noopen=()
+    while (($#)); do
+        case $1 in --azure) kind=azure ;; --github) kind=github ;; --no-open) noopen=(--no-open) ;;
+        *) die "usage: task issue-new [--github|--azure] [--no-open]" ;; esac
+        shift
+    done
+    if [[ $kind == azure ]]; then issue_new_azure; else issue_new_github; fi
+}
+
+issue_new_github() {
+    local repo title body epics epic="" url n
+    repo=$(gh_repo_of "$PWD")
+    [[ -n $repo && $(gh_space_of_owner "$repo") == personal ]] || repo=""
+    if [[ -z $repo ]]; then
+        repo=$(gh_personal_repos | "${TASK_FZF:-fzf}" --prompt "new issue in › " --height 60% --layout=reverse) || die "no repository chosen"
+    fi
+    printf '\033[1mnew issue in %s\033[0m (assigned to you; then its task)\n' "$repo" >&2
+    title=$(form_read "title") || exit 1
+    [[ -n $title ]] || die "empty title"
+    body=$(form_read "description (optional)") || exit 1
+    if [[ -n ${TASK_PERSONAL_ROOT:-} ]]; then
+        use_space personal
+        epics=$(for md in "$(epics_dir)"/*/EPIC.md; do
+            [[ -f $md && $(fm_get "$md" source) == github && $(fm_get "$md" status) != closed ]] || continue
+            md=${md%/EPIC.md}; printf '%s\t%s\n' "${md##*/}" "$(epic_label "${md##*/}")"
+        done)
+        if [[ -n $epics ]]; then
+            epic=$(printf '-\t(no epic)\n%s\n' "$epics" | "${TASK_FZF:-fzf}" --with-nth 2 --delimiter '\t' --prompt "epic › " \
+                --height 40% --layout=reverse | cut -f1) || epic="-"
+            [[ $epic == - ]] && epic=""
+        fi
+    fi
+    gh_use_repo_account "$repo"
+    url=$("${TASK_GH:-gh}" issue create --repo "$repo" --title "$title" --body "$body" --assignee @me) ||
+        die "could not create the issue in $repo"
+    n=$(sed -nE 's#.*/issues/([0-9]+)$#\1#p' <<<"$url" | tail -1)
+    [[ -n $n ]] || die "gh did not return the issue number ($url)"
+    info "issue created: $repo#$n"
+    cmd_new_from_issue "$repo" "$n" ${epic:+--epic "$epic"} "${noopen[@]}"
+}
+
+issue_new_azure() {
+    local type title desc parent wid repos=() r
+    use_space work
+    type=$(printf 'User Story\nBug\nTask\n' | "${TASK_FZF:-fzf}" --prompt "new work item › " --height 30% --layout=reverse) || die "nothing chosen"
+    title=$(form_read "title") || exit 1
+    [[ -n $title ]] || die "empty title"
+    desc=$(form_read "description (optional)") || exit 1
+    parent=$(form_read "parent id (optional)") || exit 1
+    [[ -z $parent || $parent =~ ^[0-9]+$ ]] || die "not a work item id: $parent"
+    while read -r r; do [[ -n $r ]] && repos+=(--repo "$r"); done < <(cwd_or_pick_repos "repositories")
+    ((${#repos[@]})) || die "no repository chosen"
+    wid=$(ado_create "$type" "$title" "$desc" "$parent") || wid=""
+    [[ $wid =~ ^[0-9]+$ ]] || die "could not create the work item"
+    info "work item created: AB#$wid ($type)"
+    cmd_new "$wid" "$(slugify "$title" | cut -c1-40)" --title "$title" "${repos[@]}" "${noopen[@]}" --work
+}
+
+# ── tracker: the issue / work item follows the task ──────────────────────────
+tracker_start_bg() { # id: assigns the issue / work item to me and marks it started, in the background (the task opens
+    # meanwhile). Its own session: closing the popup it was started from does not kill it. TASK_TRACKER=0: off.
+    local ticket log
+    [[ ${TASK_TRACKER:-1} == 1 ]] || return 0
+    ticket=$(fm_get "$(task_dir "$1")/TASK.md" ticket)
+    [[ $ticket == */*#* || ($TASK_SPACE == work && $ticket =~ ^[0-9]+$) ]] || return 0
+    log="${XDG_STATE_HOME:-$HOME/.local/state}/task/tracker.log"
+    mkdir -p "${log%/*}"
+    python3 -I -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' "$SELF" __tracker-start "$1" \
+        </dev/null >>"$log" 2>&1 &
+    disown 2>/dev/null || true
+}
+
+GH_TRACK_Q='query($o: String!, $r: String!, $n: Int!) { viewer { login id } repository(owner: $o, name: $r) { id
+    issue(number: $n) { id state assignees(first: 20) { nodes { login } } linkedBranches(first: 20) { nodes { ref { name } } } } } }'
+
+cmd_tracker_start() { # id: the work behind tracker_start_bg (synchronous; the result goes to the task's Log)
+    local id=${1:?usage: task __tracker-start <id>} md ticket
+    require_task "$id"
+    md="$(task_dir "$id")/TASK.md"
+    ticket=$(fm_get "$md" ticket)
+    printf '%s %s %s\n' "$(date '+%F %T')" "$id" "$ticket" >&2
+    if [[ $ticket == */*#* ]]; then
+        tracker_github "$id" "$ticket"
+    elif [[ $TASK_SPACE == work && $ticket =~ ^[0-9]+$ ]]; then
+        local st
+        st=$(ado_start "$ticket") || { mem_log "$md" "tracker: could not update AB#$ticket (see ~/.local/state/task/tracker.log)"; return 1; }
+        mem_log "$md" "tracker: AB#$ticket assigned to me, state $st"
+    fi
+}
+
+tracker_github() { # id owner/repo#n: assigns it to me and links the task branch to it (createLinkedBranch at the
+    # worktree's HEAD, so the first push fast-forwards it)
+    local id=$1 ticket=$2 repo n d e wt="" branch="" oid="" q me meid rid iid who out=()
+    local GH=${TASK_GH:-gh}
+    repo=${ticket%#*} n=${ticket##*#} d=$(task_dir "$id")
+    for e in "$d"/*; do
+        [[ -e $e/.git && $(gh_repo_of "$e") == "$repo" ]] && { wt=$e; break; }
+    done
+    if [[ -n $wt ]]; then
+        branch=$(git -C "$wt" branch --show-current 2>/dev/null) || branch=""
+        oid=$(git -C "$wt" rev-parse HEAD 2>/dev/null) || oid=""
+    fi
+    gh_use_repo_account "$repo"
+    q=$("$GH" api graphql -f query="$GH_TRACK_Q" -F o="${repo%%/*}" -F r="${repo#*/}" -F n="$n") ||
+        { mem_log "$d/TASK.md" "tracker: could not read $ticket"; return 1; }
+    me=$(jq -r '.data.viewer.login' <<<"$q") meid=$(jq -r '.data.viewer.id' <<<"$q")
+    rid=$(jq -r '.data.repository.id' <<<"$q") iid=$(jq -r '.data.repository.issue.id // empty' <<<"$q")
+    [[ -n $iid ]] || { mem_log "$d/TASK.md" "tracker: issue not found: $ticket"; return 1; }
+    who=$(jq -r '[.data.repository.issue.assignees.nodes[].login] | join(",")' <<<"$q")
+    if [[ ",$who," != *",$me,"* ]]; then
+        if "$GH" api graphql -f query='mutation($i: ID!, $u: [ID!]!) { addAssigneesToAssignable(input: {assignableId: $i,
+            assigneeIds: $u}) { clientMutationId } }' -f i="$iid" -f "u[]=$meid" >/dev/null; then
+            who=${who:+$who,}$me
+            out+=("assigned to $me")
+        else out+=("could not assign it"); fi
+    fi
+    if [[ -n $branch && -n $oid ]] && ! jq -e --arg b "$branch" 'any(.data.repository.issue.linkedBranches.nodes[]; .ref.name == $b)' <<<"$q" >/dev/null; then
+        if "$GH" api graphql -f query='mutation($i: ID!, $r: ID!, $o: GitObjectID!, $b: String!) { createLinkedBranch(input:
+            {issueId: $i, repositoryId: $r, oid: $o, name: $b}) { linkedBranch { id } } }' \
+            -f i="$iid" -f r="$rid" -f o="$oid" -f b="$branch" >/dev/null; then
+            out+=("branch $branch linked")
+        else out+=("could not link branch $branch"); fi
+    fi
+    fm_set "$d/TASK.md" upstream_assignees "$who"
+    ((${#out[@]})) && mem_log "$d/TASK.md" "tracker: $ticket $(IFS=';'; echo "${out[*]}" | sed 's/;/, /g')"
+    return 0
 }
 
 # ── picker (popup) ───────────────────────────────────────────────────────────
@@ -857,6 +1099,9 @@ migrate) shift; cmd_migrate "$@" ;;
 path) shift; cmd_path "$@" ;;
 review) shift; cmd_review "$@" ;;
 new-from-issue) shift; cmd_new_from_issue "$@" ;;
+new-from-item) shift; cmd_new_from_item "$@" ;;
+issue-new) shift; cmd_issue_new "$@" ;;
+__tracker-start) shift; cmd_tracker_start "$@" ;;
 pick | hub) shift; cmd_hub "$@" ;;
 new-wizard) shift; cmd_new_wizard "$@" ;;
 capture) shift; cmd_capture "$@" ;;

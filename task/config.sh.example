@@ -14,6 +14,11 @@ TASK_PERSONAL_ROOT="$HOME/Documents/personal/tasks"
 TASK_PERSONAL_REPOS_DIR="$HOME/Documents/personal/projects"
 TASK_PERSONAL_BRANCH_PREFIX=feat
 
+# GitHub organizations of the work account: their repositories use the work folder's gh account (its direnv),
+# every other owner the personal one; a task on a GitHub issue goes to the space where the repo is cloned
+# (personal first), else to its owner's. Empty: the logged-in accounts are probed.
+TASK_WORK_GH_ORGS=""
+
 # Other folders with projects (shown in the picker as projects, without a task)
 TASK_PROJECT_DIRS=()
 

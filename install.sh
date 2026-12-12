@@ -235,7 +235,7 @@ fi
 
 # Tasks (bin/task), PR panel and keyboard map; the task config is local (work paths)
 echo -e "\n${GREEN}🗂️  Setting up task, pr-view and keymap-view...${NC}"
-for cmd in task pr-view keymap-view kb-ota; do
+for cmd in task pr-view keymap-view kb-ota issues ado-dash; do
     create_symlink "$DOTFILES_DIR/bin/$cmd" "$HOME/.local/bin/$cmd"
 done
 mkdir -p "$HOME/.config/task/layouts"

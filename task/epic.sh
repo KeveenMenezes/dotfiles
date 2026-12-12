@@ -294,6 +294,28 @@ gh_personal() { # gh with the personal account (direnv of the personal repositor
     fi
 }
 
+gh_space_of_owner() { # owner/repo -> the space whose gh account owns it: work for TASK_WORK_GH_ORGS, else personal
+    [[ -n ${TASK_PERSONAL_ROOT:-} ]] || { echo work; return 0; }
+    if [[ " ${TASK_WORK_GH_ORGS:-} " == *" ${1%%/*} "* ]]; then echo work; else echo personal; fi
+}
+
+space_of_repo() { # owner/repo -> the space a task on it belongs to: where it is cloned (personal first), else its owner's
+    local r=${1#*/}
+    [[ -n ${TASK_PERSONAL_ROOT:-} && -n ${TASK_PERSONAL_REPOS_DIR:-} && -d $TASK_PERSONAL_REPOS_DIR/$r/.git ]] && { echo personal; return 0; }
+    [[ -d $WORK_REPOS/$r/.git ]] && { echo work; return 0; }
+    gh_space_of_owner "$1"
+}
+
+gh_use_repo_account() { # owner/repo: exports the GH_TOKEN of the account that owns the repo (the direnv of its space's
+    # folder), whatever folder this runs from; no probing. Without TASK_WORK_GH_ORGS, probes the logged-in accounts.
+    local dir tok
+    [[ -n ${TASK_WORK_GH_ORGS:-} ]] || { gh_use_account_for "$1"; return 0; }
+    [[ ${TASK_DIRENV:-1} == 1 ]] && command -v direnv >/dev/null || return 0
+    if [[ $(gh_space_of_owner "$1") == work ]]; then dir=$WORK_ROOT; else dir=${TASK_PERSONAL_REPOS_DIR:-$HOME}; fi
+    tok=$(cd "$dir" && DIRENV_LOG_FORMAT= direnv exec . printenv GH_TOKEN 2>/dev/null) || tok=""
+    if [[ -n $tok ]]; then export GH_TOKEN=$tok; else unset GH_TOKEN; fi
+}
+
 gh_require_issues() { # owner/repo: issues must be enabled (changing that is the user's call)
     [[ $(gh_personal api "repos/$1" --jq .has_issues 2>/dev/null) == true ]] ||
         die "$1 has issues disabled; enable them (gh repo edit $1 --enable-issues) and run again"
@@ -312,21 +334,23 @@ gh_add_sub_issue() { # owner/repo parent-number child-owner/repo child-number
 }
 
 gh_sync_epic() { # epic id: copies the sub-issues' state into the tasks (upstream_state)
-    local e=$1 ref repo n t ticket st key lab
+    local e=$1 ref repo n t ticket st key lab who
     ref=$(fm_get "$(epic_dir "$e")/EPIC.md" ref)
     repo=${ref%#*}
     n=${ref##*#}
-    declare -A states=() labels=()
-    while IFS=$'\t' read -r key st lab; do states[$key]=$st; labels[$key]=$lab; done < <(
+    declare -A states=() labels=() assignees=()
+    # fields split by \x1f: a tab is IFS whitespace and an empty labels field would collapse into the next one
+    while IFS=$'\x1f' read -r key st lab who; do states[$key]=$st; labels[$key]=$lab; assignees[$key]=$who; done < <(
         gh_personal api "repos/$repo/issues/$n/sub_issues" --paginate \
             --jq '.[] | [(.repository_url | split("/") | .[-2:] | join("/")) + "#" + (.number | tostring), .state,
-                ([.labels[]?.name] | join(","))] | @tsv' 2>/dev/null)
+                ([.labels[]?.name] | join(",")), ([.assignees[]?.login] | join(","))] | join("\u001f")' 2>/dev/null)
     for t in "$TASK_ROOT"/*/TASK.md; do [[ -L ${t%/TASK.md} ]] && continue;
         [[ -f $t && $(fm_get "$t" epic) == "$e" ]] || continue
         ticket=$(fm_get "$t" ticket)
         if [[ -n ${states[$ticket]:-} ]]; then
             fm_set "$t" upstream_state "${states[$ticket]}"
             fm_set "$t" upstream_labels "${labels[$ticket]:-}" # the epic board: label qa/test → test
+            fm_set "$t" upstream_assignees "${assignees[$ticket]:-}" # assigned and open → in progress
             mark_done_if_finished "$t" "${states[$ticket]}"
         fi
     done
@@ -770,7 +794,7 @@ STATUS_COLUMN_JQ='def prflags: .pr_review = any(.prs[]; test("awaiting review"))
         (if (.state | test("^closed$"; "i")) or .pr_merged then "done"
          elif (.labels | test("(^|,)(qa|test)(,|$)"; "i")) then "test"
          elif .pr_review then "review"
-         elif .pr_draft then "in progress"
+         elif .pr_draft or ((.assignees // "") != "") then "in progress"
          else "planned" end)
     else
         (if (.state | test("^(closed|done|removed)$"; "i")) then "done"
@@ -809,7 +833,7 @@ cmd_status() { # [epic] [--pr] [--json] [--all]  (--all: done and parked tasks t
                 --arg idle "$(task_idle_s "$id")" --arg prs "$prs" --arg wts "$wts" --argjson ag "$agents" --argjson ws "$ws_json" --argjson tb "$tabs_json" \
                 --arg si "$(fm_get "$md" session_implementer)" --arg st "$(fm_get "$md" session_tester)" --arg sr "$(fm_get "$md" session_reviewer)" \
                 --arg source "$([[ $(fm_get "$md" ticket) == *'#'* ]] && echo github || echo azure)" \
-                --arg labels "$(fm_get "$md" upstream_labels)" --arg acc "$(accept_count "$id")" --argjson cyc "$(state_read "$id" 2>/dev/null || echo '{}')" "
+                --arg labels "$(fm_get "$md" upstream_labels)" --arg assignees "$(fm_get "$md" upstream_assignees)" --arg acc "$(accept_count "$id")" --argjson cyc "$(state_read "$id" 2>/dev/null || echo '{}')" "
                 $STATUS_COLUMN_JQ $LABEL_JQ $TASK_WS_JQ"'
                 ($ag.result.agents // []) as $a |
                 def st($s): if $s == "" then null else ($a | map(select(.agent_session.value == $s)) | first | .agent_status // null) end;
@@ -817,7 +841,7 @@ cmd_status() { # [epic] [--pr] [--json] [--all]  (--all: done and parked tasks t
                  parked: $parked, idle_s: ($idle | tonumber),
                  open: ((($ws.result.workspaces // []) | any(task_ws($label; $wslabel))) or (($tb.result.tabs // []) | any(.label == $label))),
                  roles: ({implementer: st($si), tester: st($st), reviewer: st($sr)} | with_entries(select(.value))),
-                 source: $source, labels: $labels, stage: ($cyc.stage // null), rounds: ($cyc.rounds // 0),
+                 source: $source, labels: $labels, assignees: $assignees, stage: ($cyc.stage // null), rounds: ($cyc.rounds // 0),
                  accept: (if $acc == "" then null else $acc end),
                  needs: ([(if ($cyc.ready.kind // "") == "plan" then "approve plan" + (if ($cyc.ready.check // "") == "no" then " (check no)" else "" end) elif ($cyc.ready.next // "") == "ship" then
                               "ship?" + (if $acc != "" and ($acc | split("/") | .[0] != .[1]) then " (acceptance \($acc))" else "" end)

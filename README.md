@@ -36,6 +36,8 @@ This repository contains configuration files and scripts for customizing your de
 
 - **bin/pr-view** — PR panel for the terminal (fzf + delta): header with state, review, CI and size; Description, Checks, Comments and one entry per file with its diff in the preview; actions to open the task, review with Claude or open the browser. Used by Ctrl+click, `prefix ctrl+r` and gh-dash `V`.
 
+- **bin/issues** + **bin/ado-dash** — the tracker TUI of the folder's space (`prefix ctrl+p`): gh-dash outside `~/Documents/wiipo`, `ado-dash` (Azure Boards in fzf: my open work items, preview, `N` / `T` like gh-dash) inside it. See [Issue → task](#issue--task-one-flow).
+
 - **bin/kb-ota** — builds Bluetooth (OTA) firmware packages for the keyboard from the CI `.uf2` (see [Keyboard firmware over Bluetooth](#keyboard-firmware-over-bluetooth-no-cable)).
 
 - **bin/keymap-view** — text map of the keyboard layers, read from the keymap-drawer YAML of the keyboard repo (`prefix ctrl+k`).
@@ -51,7 +53,7 @@ This repository contains configuration files and scripts for customizing your de
 
 - **lazysql/** — `config.toml.example`: template for `~/Library/Application Support/lazysql/config.toml`. The real file is not linked: lazysql writes saved connections into it.
 
-- **gh-dash/** — `config.yml.example`: template for `~/.config/gh-dash/config.yml` (PR sections per org). The real file is not versioned because it has the work org and paths.
+- **gh-dash/** — `config.yml.example`: template for `~/.config/gh-dash/config.yml` (PR sections, one "Mine" issues section, the `N` / `T` keys of the [issue → task](#issue--task-one-flow) flow). The real file is not versioned because it has the work org and paths.
 
 - **nushell/** — login shell (`~/Library/Application Support/nushell`)
 	- `config.nu`: vi mode, Prom-Wiki colors, zoxide (`cd` = `z`), aliases.
@@ -225,7 +227,7 @@ below, `prefix` = `ctrl+b`.
 | `ctrl+a g` | **git** |
 | `ctrl+a g g` | lazygit (`^b ^g`) |
 | `ctrl+a g p` | current branch PR (`^b ^r`) |
-| `ctrl+a g d` | gh dash (PRs) (`^b ^p`) |
+| `ctrl+a g d` | issues → task: gh-dash or ado-dash by folder (`^b ^p`) |
 | `ctrl+a g w` | **worktrees** |
 | `ctrl+a g w n` | new worktree |
 | `ctrl+a g w o` | open worktree |
@@ -261,7 +263,7 @@ below, `prefix` = `ctrl+b`.
 
 </details>
 
-AeroSpace keeps only `alt-h/j/k/l` (window focus); everything else uses `ctrl+alt+⌘` (sent by the keyboard's Fluxo layer), which leaves `alt+1..9` to herdr. Workspaces: 1 code, 2 infra, 3 term, 4 personal, 5 client, 6 work, 7 observability, 8 obsidian, 9 scratch. 4/5/6 are Chrome profiles (`aerospace/scripts/chrome-profile.sh <workspace> <profile name>`: goes to the workspace and opens a window of that profile if it has none; new windows are routed by the profile at the end of the title). `ctrl+alt+⌘+shift+I` enters the infra mode: then `w` opens the Wiipo infra workspace (resterm · lazysql · lazydocker · gh dash) and `p` the personal one, `infra-personal` (gh dash · lazydocker). `aerospace/scripts/infra.sh` opens each tool in its own Ghostty window (no herdr) with the direnv environment of `~/Documents/wiipo` or `~/Documents/personal`, so gh, AWS, databases and Kibana are the right accounts, all in an accordion ("carousel", `alt-h/l` between them); pressing it again only focuses the workspace. Any workspace: `ctrl+alt+⌘+W` then `a` for accordion, `b`/`v` back to tiles. Also `ctrl+alt+⌘` + `F` fullscreen, `B` previous workspace, `T` float/tile, and the `S`/`W`/`R`/`M` modes (service, windows, resize, move). `ctrl+alt+⌘+V` is Vorssaint's clipboard history (set in Vorssaint → Settings → Clipboard history).
+AeroSpace keeps only `alt-h/j/k/l` (window focus); everything else uses `ctrl+alt+⌘` (sent by the keyboard's Fluxo layer), which leaves `alt+1..9` to herdr. Workspaces: 1 code, 2 infra, 3 term, 4 personal, 5 client, 6 work, 7 observability, 8 obsidian, 9 scratch. 4/5/6 are Chrome profiles (`aerospace/scripts/chrome-profile.sh <workspace> <profile name>`: goes to the workspace and opens a window of that profile if it has none; new windows are routed by the profile at the end of the title). `ctrl+alt+⌘+shift+I` enters the infra mode: then `w` opens the Wiipo infra workspace (resterm · lazysql · lazydocker · issues, i.e. ado-dash) and `p` the personal one, `infra-personal` (issues, i.e. gh-dash · lazydocker). `aerospace/scripts/infra.sh` opens each tool in its own Ghostty window (no herdr) with the direnv environment of `~/Documents/wiipo` or `~/Documents/personal`, so gh, AWS, databases and Kibana are the right accounts, all in an accordion ("carousel", `alt-h/l` between them); pressing it again only focuses the workspace. Any workspace: `ctrl+alt+⌘+W` then `a` for accordion, `b`/`v` back to tiles. Also `ctrl+alt+⌘` + `F` fullscreen, `B` previous workspace, `T` float/tile, and the `S`/`W`/`R`/`M` modes (service, windows, resize, move). `ctrl+alt+⌘+V` is Vorssaint's clipboard history (set in Vorssaint → Settings → Clipboard history).
 
 | Keys | Action |
 | --- | --- |
@@ -279,7 +281,7 @@ AeroSpace keeps only `alt-h/j/k/l` (window focus); everything else uses `ctrl+al
 | `prefix b` | Toggle sidebar |
 | `prefix f` | Floating shell popup |
 | `prefix ctrl+g` / `prefix ctrl+d` | lazygit / lazydocker popup |
-| `prefix ctrl+s` / `prefix ctrl+p` | lazysql (secrets from Keychain) / gh dash popup |
+| `prefix ctrl+s` / `prefix ctrl+p` | lazysql (secrets from Keychain) / issues → task popup (`issues`) |
 | `prefix ctrl+t` | Task picker: tasks, projects, zoxide folders (`ctrl-n` new task, `ctrl-x` close task) |
 | `prefix ctrl+n` | Quick capture: one line into the current task's log, or the Inbox |
 | `prefix ctrl+e` | yazi file manager popup in the pane's folder (`c c` copies the path) |
@@ -302,7 +304,7 @@ The split keyboard ([zmk-for-crosses](https://github.com/KeveenMenezes/zmk-for-c
 	- **Left hand, herdr:**
 		- top row: PR of current branch · yazi · lazygit · previous tab · next tab · split right
 		- home row: quick capture · show/hide sidebar · sidebar picker · pane ← · pane → · split down
-		- bottom row: keyboard map · goto · gh dash · pane ↓ · pane ↑ · floating shell
+		- bottom row: keyboard map · goto · issues → task · pane ↓ · pane ↑ · floating shell
 		- tabs ◀ ▶ sit above panes ← → (`E`, `A`), panes ↓ ↑ below them (`J`, `K`): the shape of the number layer's arrows; the inner index column makes room (split right, split down, floating shell)
 	- **Right thumbs:** task hub · tab picker · notified agent.
 	- **Right hand, AeroSpace** (sent as `ctrl+alt+⌘`): workspaces on the same keys as the digits of the number layer (code 1 … scratch 9; 4/5/6 = Chrome profiles personal/client/work), the service/windows/resize/move modes and, in the outer two columns, fullscreen · previous workspace · resize · clipboard (Vorssaint) · infra screen · float/tile.
@@ -537,7 +539,8 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
 | `task epic new --github owner/repo "title" [--short S]` | Personal epic: issue labeled `epic` (issues must be enabled on the repository) |
 | `task add-repo <id> <repo> [--variant V \| --branch B]` | One more worktree |
 | `task review <owner/repo> <pr> [--review]` | Task of a PR (ticket from the branch), creating it if needed; `--review` hands `/code-review` to the task's reviewer |
-| `task new-from-issue <owner/repo> <issue>` | Task from an issue (title via `gh`) |
+| `task issue-new [--github\|--azure]` | Form: a new issue / work item assigned to me, then its task (`N` in the TUIs) |
+| `task new-from-issue <owner/repo> <issue> [--epic E]` / `task new-from-item <id>` | Task of a GitHub issue / Azure work item, opened if it exists (`T` in the TUIs) |
 | `task capture [text]` | Line in the current task's log, else the Inbox |
 | `task status [epic] [--pr] [--json] [--all]` | Per epic, active tasks (● on screen, parked) with upstream state, live roles, Next step and, with `--pr`, each worktree's PR / checks / review (looked up in parallel, each with its folder's gh account via direnv; the text streams task by task, and an org IP allow list shows as `gh blocked … (VPN off?)`); `--all` adds done tasks and the board column |
 | `task handoff <id> <pane\|agent>` | Asks an existing conversation to write what it knows about the task into TASK.md (moving old sessions over) |
@@ -551,7 +554,33 @@ layout, park / auto-park / WIP, the board (data and keys), the bg tab with the b
 and the relayout plan. `E2E_GROUPS_BIN=<herdr with --group>` adds the workspace-per-task checks on a second
 isolated session (`tkg`); without it they are reported as skipped.
 
-gh-dash keys: `T` open the PR's task, `I` review it with Claude, `V` PR panel, `N` (issue) new task.
+gh-dash keys: `N` new issue + task (anywhere), `T` the selected issue's or PR's task, `I` review the PR with Claude,
+`V` PR panel.
+
+### Issue → task (one flow)
+
+From "I have a bug / an idea" to a task with its implementer, without leaving the terminal or copying a number.
+The same keys in both spaces:
+
+1. `prefix ctrl+p` (or `ctrl+a g d`) opens the tracker of the folder's space in a popup (`bin/issues`): **gh-dash**
+   (opens on PRs; `s` switches to issues, one section "Mine": open issues that involve me) outside `~/Documents/wiipo`, **ado-dash**
+   (Azure Boards: my open work items, assigned to or created by me) inside it. Each runs under its folder's
+   direnv, so gh and az are the right accounts.
+2. `N` — a new issue / work item: a short form in the terminal (title, description; GitHub: the repository of the
+   folder, else a picker, and an optional epic, of which it becomes a sub-issue; Azure: type, optional parent),
+   created **assigned to me**, then its task. `T` (or `enter` in ado-dash) — the task of the selected one.
+3. The task opens (or the existing one, if the issue already has a task) and the popup closes.
+4. In the background (`task __tracker-start`, log in `~/.local/state/task/tracker.log`), the tracker follows:
+   GitHub — assigned to me and the task branch linked to the issue (the issue's Development panel; the board
+   shows an assigned open issue "in progress"); Azure — assigned to me and `Active`. `task pr-body` adds
+   `Closes owner/repo#n` / `AB#id`, so the merge closes it.
+
+A task's space comes from where its repository is cloned (`~/Documents/personal/projects` → personal), not from
+the folder the TUI runs in; its gh account from the repository's owner (`TASK_WORK_GH_ORGS`: the work orgs).
+Its epic: the GitHub epic the issue is a sub-issue of (else the loose one), or the Azure parents, as for
+`task new`. ado-dash keys: `N` new, `T`/`enter` task, `a` assign to me, `o` browser, `r` reload, `/` search,
+`P` gh-dash (PRs), `q` quit. It calls the REST API with the `az login` token (kept in memory only; the list
+loads in ~1 s).
 
 ### Claude Code setup
 

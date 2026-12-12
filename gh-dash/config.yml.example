@@ -3,7 +3,7 @@
 # The real file is not versioned (it has the work org and paths; this repository is
 # public). install.sh copies this template when there is no config yet; replace YOUR_ORG
 # and the paths. Colors come in through the theme block at the end (run `theme prometheus`, `theme catppuccin`, `theme kanagawa`, `theme gruvbox` or `theme zenwritten`).
-# In herdr: prefix+ctrl+p opens gh-dash in a popup.
+# In herdr: prefix+ctrl+p opens it in a popup (bin/issues: gh-dash outside the work folder).
 # Reference: https://www.gh-dash.dev/configuration/
 
 
@@ -17,9 +17,10 @@ prSections:
   - title: Merged (7 days)
     filters: is:merged author:@me org:YOUR_ORG merged:>={{ nowModify "-1w" }}
 
+# One issues section: everything open that involves me (assigned, created, mentioned). T opens its task.
 issuesSections:
-  - title: Assigned to me
-    filters: is:open assignee:@me org:YOUR_ORG
+  - title: Mine
+    filters: is:open involves:@me
 
 # Without this, when opened inside a repo it filters to that repo only; here we want the whole org
 smartFilteringAtLaunch: false
@@ -37,7 +38,8 @@ defaults:
 repoPaths:
   YOUR_ORG/*: ~/code/YOUR_ORG/*
 
-# Keys that connect gh-dash to tasks (bin/task) and the PR panel (bin/pr-view).
+# Keys that connect gh-dash to tasks (bin/task) and the PR panel (bin/pr-view): T the selected issue's / PR's task,
+# N a new issue and its task. bin/issues (prefix+ctrl+p) opens gh-dash; the popup closes once a task opens.
 # They only pass repo and number; the rest (branch, title) is read via gh, without interpolating free text into the shell.
 keybindings:
   prs:
@@ -51,6 +53,12 @@ keybindings:
       name: PR panel
       command: ~/.local/bin/pr-view {{.RepoName}} {{.PrNumber}}
   issues:
-    - key: N
-      name: new task
+    - key: T
+      name: open task
       command: ~/.local/bin/task new-from-issue {{.RepoName}} {{.IssueNumber}}
+  # N works anywhere (no row needed, an empty section too): a form in the terminal creates the issue assigned to
+  # you (repository of the folder, else a picker) and opens its task. Universal keys get no issue variables.
+  universal:
+    - key: N
+      name: new issue + task
+      command: ~/.local/bin/task issue-new --github
