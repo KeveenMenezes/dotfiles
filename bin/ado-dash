@@ -34,6 +34,25 @@ task_root() { # the work space's task folder (task's config)
     (TASK_ROOT="" && source "${TASK_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/task/config.sh}" 2>/dev/null && echo "${TASK_ROOT:-}")
 }
 
+browse() { # id: the work item in the browser, in the work Chrome profile (TASK_WORK_CHROME_PROFILE, its display name)
+    local url profile dir
+    url="$ADO_ORG/$(jq -rn --arg s "$ADO_PROJECT" '$s | @uri')/_workitems/edit/${1:?id}"
+    # shellcheck disable=SC1090 # the user's config
+    profile=${TASK_WORK_CHROME_PROFILE-$(source "${TASK_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/task/config.sh}" 2>/dev/null
+        echo "${TASK_WORK_CHROME_PROFILE:-}")}
+    [[ -n $profile ]] && dir=$(python3 -I -c '
+import json, os, sys
+state = os.path.expanduser("~/Library/Application Support/Google/Chrome/Local State")
+cache = json.load(open(state))["profile"]["info_cache"]
+print(next(k for k, v in cache.items() if (v.get("name") or "").casefold() == sys.argv[1].casefold()))
+' "$profile" 2>/dev/null)
+    if [[ -n ${dir:-} ]]; then # the Chrome binary hands the URL to the running Chrome and exits
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --profile-directory="$dir" "$url" >/dev/null 2>&1 &
+    else
+        open "$url"
+    fi
+}
+
 # ── subcommands called by fzf (data in $ADV_DIR) ─────────────────────────────
 fetch() { # -> $ADV_DIR/items.json (newest change first); the first one also learns who I am ($ADV_DIR/me), alongside
     local ids
@@ -93,6 +112,7 @@ case ${1:-} in
 __list) shift; list "$@"; exit ;;
 __preview) shift; preview "$@"; exit ;;
 __assign) shift; assign "$@"; exit ;;
+__open) shift; browse "$@"; exit ;;
 -h | --help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$SELF"; exit 0 ;;
 esac
 
@@ -104,9 +124,9 @@ export ADV_DIR ADV_TASK_ROOT
 trap 'rm -rf "$ADV_DIR"' EXIT
 
 KEYS=N,T,a,o,r,P,q,/,j,k
-WEB="$ADO_ORG/$(jq -rn --arg s "$ADO_PROJECT" '$s | @uri')/_workitems/edit"
-# fzf is up at once; the list comes in with start:reload (~1 s)
-echo "-	${C_DIM}loading…${R}" | fzf --ansi --delimiter=$'\t' --with-nth=2 --no-sort --layout=reverse --cycle --no-input \
+# fzf is up at once; the list comes in with start:reload (~1 s). --with-shell: fzf runs the binds with $SHELL, which
+# is nu in herdr (nu's `open` reads a file, `[[` does not exist)
+echo "-	${C_DIM}loading…${R}" | fzf --ansi --delimiter=$'\t' --with-nth=2 --no-sort --layout=reverse --cycle --no-input --with-shell "/bin/bash -c" \
     --border=rounded --border-label=" Azure Boards · $ADO_PROJECT · mine " \
     --header "N new · T/enter task · a assign · o browser · r reload · / search · P PRs · q quit" \
     --preview "$SELF __preview {1}" --preview-window 'right,50%,wrap' \
@@ -116,7 +136,7 @@ echo "-	${C_DIM}loading…${R}" | fzf --ansi --delimiter=$'\t' --with-nth=2 --no
     --bind "T:execute($TASK new-from-item {1})+reload($SELF __list)" \
     --bind "enter:execute($TASK new-from-item {1})+reload($SELF __list)" \
     --bind "a:execute-silent($SELF __assign {1})+reload($SELF __list)" \
-    --bind "o:execute-silent(open '$WEB/{1}')" \
+    --bind "o:execute-silent($SELF __open {1})" \
     --bind "r:reload($SELF __list --fetch)" \
     --bind "P:execute(gh dash)" \
     --bind "/:show-input+unbind($KEYS)" \

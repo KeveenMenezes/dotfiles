@@ -18,6 +18,8 @@ TASK_PERSONAL_BRANCH_PREFIX=feat
 # every other owner the personal one; a task on a GitHub issue goes to the space where the repo is cloned
 # (personal first), else to its owner's. Empty: the logged-in accounts are probed.
 TASK_WORK_GH_ORGS=""
+# Chrome profile (its display name) where ado-dash opens work items (o). Empty: the default browser.
+TASK_WORK_CHROME_PROFILE=""
 
 # Other folders with projects (shown in the picker as projects, without a task)
 TASK_PROJECT_DIRS=()
