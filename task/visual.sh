@@ -216,7 +216,7 @@ visual_trail() { # [dir]: "● build ━ ○ check ─ ○ ship" for the task of
             [[ -f $md && ! -L ${md%/.task/state.json} ]] && files+=("$md")
         done
     done
-    agents=$(hj agent list)
+    agents=$(hj agent list || true)  # set -e: a failing herdr CLI must not blank the whole trail
     prog='($roots | split("\n") | map(select(. != ""))) as $roots
         | ([($agents | try fromjson catch null) | .result.agents[]? | select(.agent_status == "blocked")
             | (.foreground_cwd // .cwd // "") as $d | select(any($roots[]; . as $r | $d | startswith($r + "/")))]
