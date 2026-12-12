@@ -20,9 +20,10 @@ ESTADO = {"working": ("◐", "yellow"), "blocked": ("▲", "red"), "done": ("✓
 LUGAR = 58  # width of the "workspace › tab · pane" column
 
 
-def largura(txt, n):
-    txt = clean(txt)
-    return txt[: n - 1] + "…" if len(txt) > n else txt.ljust(n)
+def coluna(txt, n):
+    """The text in exactly n screen columns: cut with "…" or padded (by display width, not len())."""
+    txt = hlib.cortar(clean(txt), n)
+    return txt + " " * max(0, n - hlib.largura(txt))
 
 
 def linhas(alvo):
@@ -60,14 +61,15 @@ def linhas(alvo):
         partes = [(ws_label, cor_ws, False), (" › ", "dim", False), (tab_label, "text", True)]
         if nome != tab_label:
             partes += [(" · ", "dim", False), (nome, "text", False)]
-        cru = "".join(t for t, _, _ in partes)
-        if len(cru) > LUGAR:  # shortens the workspace, the longest piece
-            partes[0] = (ws_label[: max(8, len(ws_label) - (len(cru) - LUGAR)) - 1] + "…", cor_ws, False)
-            cru = "".join(t for t, _, _ in partes)
-        lugar = "".join(rgb(c, t, b) for t, c, b in partes) + " " * max(0, LUGAR - len(cru))
+        sobra = hlib.largura("".join(t for t, _, _ in partes)) - LUGAR
+        if sobra > 0:  # shortens the workspace first, the longest piece; a long tab is cut below
+            partes[0] = (hlib.cortar(ws_label, max(8, hlib.largura(ws_label) - sobra)), cor_ws, False)
+        lugar = hlib.cortar("".join(rgb(c, t, b) for t, c, b in partes), LUGAR)
+        lugar += " " * max(0, LUGAR - hlib.largura(lugar))
+        # the warning goes before the title: fzf cuts the end of a long line, and the warning matters more
+        aviso = rgb("peach", "⚠ closes the workspace") + "  " if fecha else ""
         visivel = "  ".join([
-            rgb(cor, icone), lugar, rgb("dim", largura(quem, 6)),
-            rgb("dim", largura(titulo, 70).rstrip()) + (rgb("peach", "  ⚠ closes the workspace") if fecha else ""),
+            rgb(cor, icone), lugar, rgb("dim", coluna(quem, 6)), aviso + rgb("dim", coluna(titulo, 70).rstrip()),
         ])
         rotulo = f" {ws_label} › {tab_label}" + (f" · {nome} " if nome != tab_label else " ")
         out.append("\t".join([p["pane_id"], "1" if fecha else "0", rotulo, visivel, ws_label]))
