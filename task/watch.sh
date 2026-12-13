@@ -20,13 +20,17 @@ watch_due() { # stamp-file every-seconds: true (and the stamp touched) when the 
     : >"$f"
 }
 watch_herdr() { hj workspace list >/dev/null; } # the herdr server answers
+# epic sync rewrites every task folder's hooks with the paths of the checkout that runs it, so only the home
+# checkout (TASK_DOTFILES, ~/dotfiles) may sync or be installed: from a worktree it would re-point them all there
+watch_home() { [[ $(cd "$DOT" && pwd -P) == "$(cd "${TASK_DOTFILES:-$HOME/dotfiles}" 2>/dev/null && pwd -P)" ]]; }
 
 watch_tick() {
     local c s md id st n=0 agents
     c=$(watch_cache)
     if watch_due "$c/sync.stamp" "${TASK_WATCH_SYNC_EVERY:-900}"; then
         local err
-        if err=$( (TASK_NO_AUTOPARK=1 epic_sync --all >/dev/null) 2>&1); then watch_say "epic sync: done"
+        if ! watch_home; then watch_say "epic sync: skipped (this checkout, $DOT, is not ${TASK_DOTFILES:-~/dotfiles}: it would re-point every task folder's hooks here)"
+        elif err=$( (TASK_NO_AUTOPARK=1 epic_sync --all >/dev/null) 2>&1); then watch_say "epic sync: done"
         else watch_say "epic sync: failed ($(sed 's/\x1b\[[0-9;]*m//g' <<<"$err" | grep -v '→' | tail -1))"; fi
     fi
     if watch_herdr; then
@@ -69,14 +73,15 @@ watch_blocked() { # a notification per agent that turned blocked in a task or ep
     jq -c '.[]' <<<"$new" | while IFS= read -r a; do
         local name dir
         name=$(jq -r .name <<<"$a") dir=$(jq -r .dir <<<"$a")
-        [[ ${TASK_NOTIFY:-1} == 1 ]] && hj notification show "$name blocked" --body "${dir#"$HOME"/} — it waits on you" --sound request >/dev/null
+        [[ ${TASK_NOTIFY:-1} == 1 ]] && hj notification show "$name blocked" --body "${dir#"$HOME"/} — it waits on you" --sound request >/dev/null || true
         watch_say "blocked: $name (${dir#"$HOME"/})"
     done
     printf '%s\n' "$now" >"$f"
 }
 
 watch_plist() { # -> the launchd plist for this checkout
-    render "$DOT/task/launchd/task-watch.plist" "LABEL=$WATCH_LABEL" "TASK=$DOT/bin/task" "PATH=$PATH" \
+    # BASH: the bash running this (bin/task's Homebrew bash 4+), never macOS's /bin/bash 3.2
+    render "$DOT/task/launchd/task-watch.plist" "LABEL=$WATCH_LABEL" "BASH=$BASH" "TASK=$DOT/bin/task" "PATH=$PATH" \
         "LOG=$HOME/Library/Logs/task-watch.log" "HOME=$HOME"
 }
 
@@ -86,6 +91,8 @@ cmd_watch() { # [--once] [--interval S] | install | uninstall | status
     f="$dir/$WATCH_LABEL.plist"
     case ${1:-} in
     install)
+        watch_home || die "task watch install: run it from ${TASK_DOTFILES:-~/dotfiles} (this checkout is $DOT; its epic sync would re-point every task folder's hooks here)"
+        ((BASH_VERSINFO[0] >= 4)) || die "task watch install: needs bash 4+ (this is $BASH $BASH_VERSION)"
         mkdir -p "$dir"
         watch_plist >"$f.tmp"
         plutil -lint "$f.tmp" >/dev/null || { rm -f "$f.tmp"; die "the rendered plist does not lint"; }

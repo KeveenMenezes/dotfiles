@@ -32,7 +32,7 @@ cat >"$T/bin/herdr" <<'EOF'
 case "$1 $2" in
 "workspace list") echo '{"result":{"workspaces":[]}}' ;;
 "agent list") cat "$HERDR_AGENTS" 2>/dev/null || echo '{"result":{"agents":[]}}' ;;
-"notification show") echo "$3" >>"$HERDR_LOG" ;;
+"notification show") [[ -e $HERDR_NOTIFY_FAIL ]] && exit 3; echo "$3" >>"$HERDR_LOG" ;;
 *) echo '{"result":{}}' ;;
 esac
 EOF
@@ -48,7 +48,7 @@ EOF
 printf '#!/bin/bash\nexit 1\n' >"$T/bin/az"
 chmod +x "$T"/bin/*
 export TASK_CONFIG="$T/config.sh" XDG_CACHE_HOME="$T/cache" HERDR_BIN_PATH="$T/bin/herdr" HERDR_UP="$T/herdr.up" \
-    HERDR_AGENTS="$T/agents.json" HERDR_LOG="$T/notifications" TASK_GH="$T/bin/gh" TASK_DIRENV=0 TASK_NOTIFY=1 \
+    HERDR_AGENTS="$T/agents.json" HERDR_LOG="$T/notifications" HERDR_NOTIFY_FAIL="$T/notify.fail" TASK_DOTFILES="$DOT" TASK_GH="$T/bin/gh" TASK_DIRENV=0 TASK_NOTIFY=1 \
     TASK_CYCLE_ROLES=0 TASK_STOP_HOOK=on PATH="$T/bin:$PATH" TASK_LAUNCHAGENTS="$T/la" TASK_WATCH_LAUNCHCTL=0
 unset TASK_PERSONAL_ROOT HERDR_ENV
 cat >"$T/tasks/_epics/e1/EPIC.md" <<'EOF'
@@ -198,11 +198,29 @@ eq "blocked again later: notified again" "$(wc -l <"$HERDR_LOG" | tr -d ' ')" 2
 jq -n '{result: {agents: [{pane_id: "w9:p1", agent_status: "blocked", cwd: "/elsewhere"}]}}' >"$HERDR_AGENTS"
 "$TASK" watch --once >/dev/null 2>&1
 eq "an agent blocked outside task folders: not ours" "$(wc -l <"$HERDR_LOG" | tr -d ' ')" 2
+jq -n --arg d "$A/repo" '{result: {agents: [{pane_id: "w1:p2", name: "t1-rev", agent_status: "blocked", cwd: $d}]}}' >"$HERDR_AGENTS"
+: >"$HERDR_NOTIFY_FAIL"
+out=$("$TASK" watch --once 2>&1)
+eq "the notice fails (herdr restarting): the pass goes on, exit 0" "$?" 0
+has "and the ship tasks are still checked" "$out" 'ship: 1 task'
+rm -f "$HERDR_NOTIFY_FAIL" "$HERDR_UP"
+rm -f "$XDG_CACHE_HOME/task/sync.stamp"
+out=$(TASK_DOTFILES="$T/other-dotfiles" "$TASK" watch --once 2>&1)
+has "from a checkout other than ~/dotfiles: no epic sync (it would re-point the hooks)" "$out" 'epic sync: skipped'
+check "and no install from there" bash -c "! TASK_DOTFILES='$T/other-dotfiles' '$TASK' watch install >/dev/null 2>&1"
+check "nothing installed" test ! -e "$T/la/dev.task.watch.plist"
 "$TASK" watch install >/dev/null 2>&1
 P="$T/la/dev.task.watch.plist"
 check "install: the plist in LaunchAgents" test -f "$P"
 check "install: it lints" plutil -lint "$P"
 eq "install: runs this checkout's task watch" "$(plutil -extract ProgramArguments.1 raw "$P")" "$TASK"
+interp=$(plutil -extract ProgramArguments.0 raw "$P")
+check "install: the interpreter is bash 4+, never /bin/bash 3.2" "$interp" -c '((BASH_VERSINFO[0] >= 4))'
+rm -f "$A/.task/pr.json" "$XDG_CACHE_HOME/task/sync.stamp"
+out=$(PATH="$(plutil -extract EnvironmentVariables.PATH raw "$P")" "$interp" "$(plutil -extract ProgramArguments.1 raw "$P")" watch --once 2>&1)
+eq "the rendered command (interpreter + task) runs a pass: exit 0" "$?" 0
+has "its epic sync works" "$out" 'epic sync: done'
+eq "and its pr_sync writes pr.json" "$(jq -r '.prs[0].url' "$A/.task/pr.json" 2>/dev/null)" "https://github.com/o/r/pull/7"
 check "the versioned template lints once rendered" bash -c "plutil -lint '$P'"
 "$TASK" watch uninstall >/dev/null 2>&1
 check "uninstall: the plist is gone" test ! -e "$P"
@@ -223,6 +241,13 @@ out=$(TASK_ROOTS="$T/tasks" TASK_CLAUDE_DIRS="$T/claude" python3 -I "$DOT/task/s
 eq "stats: the calls by subcommand (a mention is no call, a repeated message counts once)" \
     "$(jq -cS '.summary.task_calls.by_subcommand' <<<"$out" 2>/dev/null)" '{"accept list":1,"log":1,"review-finding list":1,"stage":1}'
 has "stats: text output has the line" "$(TASK_ROOTS="$T/tasks" TASK_CLAUDE_DIRS="$T/claude" python3 -I "$DOT/task/stats.py" --days 1 2>/dev/null)" 'task calls by the agents'
+nsj() { TASK_ROOTS="$T/tasks" TASK_CLAUDE_DIRS="$T/claude" python3 -I "$DOT/task/stats.py" --days 1 --json 2>/dev/null | jq -r '.summary.active_tasks_with_next_step'; }
+eq "stats: a task with the agent's Next step line counts" "$(nsj)" "1/1"
+cp "$A/TASK.md" "$T/TASK.md.keep"
+grep -v '^Write the code, then the tests\.$' "$T/TASK.md.keep" >"$A/TASK.md"
+check "(the generated block is still there)" grep -q 'auto:start' "$A/TASK.md"
+eq "stats: only the generated block is no Next step" "$(nsj)" "0/1"
+mv "$T/TASK.md.keep" "$A/TASK.md"
 
 echo "instructions"
 out=$(cat "$DOT"/task/roles/{implementer,tester,reviewer}.md "$DOT/task/templates/CLAUDE-task.md")

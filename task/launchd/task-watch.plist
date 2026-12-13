@@ -1,14 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- `task watch install` renders this into ~/Library/LaunchAgents/{{LABEL}}.plist ({{…}}: this checkout, the PATH
-     of the shell that installed it). It runs `task watch` at login and brings it back if it exits. -->
+<!-- `task watch install` renders this into ~/Library/LaunchAgents/{{LABEL}}.plist ({{…}}: this checkout, the bash 4+
+     that ran the install (never /bin/bash 3.2: bin/task needs bash 4), the PATH of the shell that installed it).
+     It runs `task watch` at login and brings it back if it exits. -->
 <plist version="1.0">
 <dict>
   <key>Label</key>
   <string>{{LABEL}}</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/bin/bash</string>
+    <string>{{BASH}}</string>
     <string>{{TASK}}</string>
     <string>watch</string>
   </array>

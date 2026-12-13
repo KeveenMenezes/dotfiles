@@ -194,7 +194,9 @@ def main():
             if fm.get("status") in ("active", "ativa"):
                 txt = open(md, encoding="utf-8").read()
                 m = re.search(r"^## Next step\n(.*?)(?=^## |\Z)", txt, re.S | re.M)
-                tasks_md.append(bool(m and m.group(1).strip()))
+                # the agent's own lines only: the block between the auto markers is written by task
+                own = re.sub(r"<!-- auto:start.*?<!-- auto:end -->", "", m.group(1), flags=re.S) if m else ""
+                tasks_md.append(bool(own.strip()))
     # the task cycle: hours per stage (exits left out; older stage names counted as their new stage) and per task:
     # lead time build → ship, the user's gates and interventions, tokens, findings, rounds, checks skipped
     norm = {"plan": "build", "dev": "build", "docs": "build", "review": "check", "test": "check", "pr": "ship"}
