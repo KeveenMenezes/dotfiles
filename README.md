@@ -32,7 +32,7 @@ This repository contains configuration files and scripts for customizing your de
 
 - **claude/skills/** — Claude Code skills linked into `~/.claude/skills`: `background-panes` (live panes for background jobs), `run-panes` (apps the user asked to run by hand: each in its own pane of a `run` tab, `run-pool.sh up|wait|focus|status|read|restart|stop`; they keep running after the agent), `multi-agent-panes` (one monitor pane per subagent) and `stacked-branches` (the checks before rebasing a branch whose base PR was merged; moved out of the global CLAUDE.md, which keeps one line). The official `herdr` skill is generated from the installed binary, not versioned.
 
-- **bin/task** + **task/** — work organized as Epic → Task → role agents (see [Tasks](#tasks)). `task/lib.sh` holds the herdr/git helpers, `task/epic.sh` epics, spaces and role agents, `task/layout.sh` where tasks live in herdr (park, auto-park, WIP, bg tab, relayout), `task/board.sh` the live board, `task/roles/` the role prompts, `task/templates/` TASK.md / EPIC.md / CLAUDE.md, `task/memory.py` Log rotation and size limits (baton's when installed), `task/baton.sh` the hand-off to baton (`TASK_BATON`), `task/hooks/session-start.sh` the hook that brings the epic's Goal and Shared decisions (and TASK.md after a compaction) into the agents, `task/hooks/post-tool.sh` the hook that writes the Log lines and checks TASK.md's size, `task/cycle-summary.sh` the cycle summary (briefings, session start, the Next step block), `task/watch.sh` + `task/launchd/` the `task watch` daemon, `task/stats.py` the token report, `task/tests/e2e.sh` the end-to-end test, `task/tests/unit.sh` the unit test (no herdr, no Claude), `task/tests/vault.sh` the notes vault in both layouts and `task doctor migrate`, `task/hooks/note.sh` how the hooks find a note in either layout, `task/config.sh.example` the template for `~/.config/task/config.sh`.
+- **bin/task** + **task/** — work organized as Epic → Task → role agents (see [Tasks](#tasks)). `task/lib.sh` holds the herdr/git helpers, `task/epic.sh` epics, spaces and role agents, `task/layout.sh` where tasks live in herdr (park, auto-park, WIP, bg tab, relayout), `task/board.sh` the live board, `task/roles/` the role prompts, `task/templates/` TASK.md / EPIC.md / CLAUDE.md, `task/memory.py` Log rotation and size limits (baton's when installed), `task/baton.sh` the hand-off to baton (`TASK_BATON`), `task/hooks/session-start.sh` the hook that brings the epic's Goal and Shared decisions (and TASK.md after a compaction) into the agents, `task/hooks/post-tool.sh` the hook that writes the Log lines and checks TASK.md's size, `task/hooks/agent-state.sh` the hook that feeds baton's agent registry (working / idle / blocked per Claude session, for mux tmux and none), `task/cycle-summary.sh` the cycle summary (briefings, session start, the Next step block), `task/watch.sh` + `task/launchd/` the `task watch` daemon, `task/stats.py` the token report, `task/tests/e2e.sh` the end-to-end test, `task/tests/unit.sh` the unit test (no herdr, no Claude), `task/tests/vault.sh` the notes vault in both layouts and `task doctor migrate`, `task/hooks/note.sh` how the hooks find a note in either layout, `task/config.sh.example` the template for `~/.config/task/config.sh`.
 
 - **bin/pr-view** — PR panel for the terminal (fzf + delta): header with state, review, CI and size; Description, Checks, Comments and one entry per file with its diff in the preview; actions to open the task, review with Claude or open the browser. Used by Ctrl+click, `prefix ctrl+r` and gh-dash `V`.
 
@@ -420,8 +420,8 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   [baton](https://github.com/KeveenMenezes/baton) when it is in `PATH` (`go install
   github.com/KeveenMenezes/baton/cmd/baton@latest`), with the same output; `task/baton.sh` passes it the roots
   (`BATON_ROOTS`). baton runs on herdr the effects of a cycle move that find the task already open (relabel,
-  notifications, the implementer's messages, roles parked, started and briefed); the ones it hands back (close,
-  park, the tester's preflight, the map pane, a task that is not on screen) come in the `BATON_EFFECTS` file and
+  notifications, the implementer's messages, roles parked, started and briefed, the tester's preflight and start);
+  the ones it hands back (close, park, the map pane, a task that is not on screen) come in the `BATON_EFFECTS` file and
   `task/baton.sh` runs them. `TASK_BATON_EFFECTS=bash` sends every effect back to the bash. `task watch` runs
   `baton watch` (same stamps, log and launchd label; it calls back `task epic sync --all`, `task autopark` and the
   hidden `task __cycle-tick <id> [--sync]`). `TASK_BATON=0` keeps the bash path, `TASK_BATON=1` requires baton, `TASK_BATON_BIN` picks the
@@ -432,7 +432,11 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   environment wins (`BATON_ROOTS` and the values `task/baton.sh` passes), so `config.sh` stays the source for `task`.
   A value `config.sh` sets but does not pass to baton (it sets them without export, e.g. `TASK_MODEL_<role>`) is
   taken from `config.toml` when there; `baton config show` says where each value came from. An invalid
-  `config.toml` stops every baton command (`baton config check` names the error).
+  `config.toml` stops every baton command (`baton config check` names the error). This repo versions it as
+  `baton/config.toml` (linked by `install.sh`): the Claude accounts, the work space's preflight checks
+  (`[[preflight]]`: the VPN and the DB tunnel, shell commands with a message) and the tester's Wiipo tools
+  (`[roles.tester] brief`: swap, wsql, lookup); none of those values is in the code any more, here or in baton.
+  `task preflight` asks baton (`baton preflight`), which runs those checks and the GitHub one.
 - **Spaces:** work (`TASK_ROOT`, Azure, `feature/`) and personal (`TASK_PERSONAL_ROOT` under
   `~/Documents/personal`, GitHub, `feat/`). The folders' `.envrc` pick the gh and Claude accounts, so agents
   only need the right working folder.
@@ -513,8 +517,8 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   the hub or the cycle panel, or `task approve <id>`) and **ship**. After the approval the implementer codes, tests
   and documents, then `task ready . check` starts the **check** by itself: a fresh reviewer (effort high, the
   review skills) records findings with `task review-finding` (`.task/review.json`); an open blocking finding sends the
-  task back to build (round + 1, the plan stays approved); otherwise `task preflight` (VPN, DB tunnel, GitHub; else
-  "blocked: env") and the tester runs the acceptance criteria, recording each with `task accept . pass|fail`; a
+  task back to build (round + 1, the plan stays approved); otherwise `task preflight` (the `[[preflight]]` checks of
+  `baton/config.toml` and GitHub; else "blocked: env") and the tester runs the acceptance criteria, recording each with `task accept . pass|fail`; a
   failure goes back to build by itself, all clear proposes ship. In ship, a colleague's PR round goes back to build and the plan is approved again. The state is
   `.task/state.json`, written only by `task` under a lock; the stage is never derived from Azure/GitHub; older
   6-stage values still read (`task migrate-stage --to-3` rewrites them).
@@ -595,7 +599,7 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
 | `task park <id> [--force]` / `task autopark [epic…] [--dry-run]` | Parks a task (off screen, sessions kept) / parks those done upstream or idle >= 8h with a Next step |
 | `task pick` / `task hub --pane <epic>` | The hub (ctrl+a T t) / the hub pane of an epic's control tab; `task board [epic] [--json\|--once]` prints the Azure/GitHub columns |
 | `task stage <id\|.> [stage]` / `task ready <id\|.> <next> [--note T]` / `task approve <id>` | Shows or sets the stage (build check ship · done discarded paused) / the agent's signal (plan for approval, the check, ship) / approves the plan |
-| `task review-finding <id> add\|set\|list` / `task preflight <id>` | The check's findings (`.task/review.json`) / VPN, DB tunnel, GitHub before the tester |
+| `task review-finding <id> add\|set\|list` / `task preflight <id>` | The check's findings (`.task/review.json`) / the `[[preflight]]` checks of `baton/config.toml` and GitHub before the tester |
 | `task epic new` / `task epic close <epic>` / `task move <task> <epic>` | New epic (wizard or flags), archive an epic, move a task between epics |
 | `task panels <id\|.>` | Adds the cycle + map panels to a task already on screen (idle implementer only) |
 | `task migrate-stage [epic] [--apply]` / `--unset-inferred` / `--to-3 [--apply]` | Empty state for tasks without one / unsets stages inferred from upstream / rewrites older values (all dry run by default) |
