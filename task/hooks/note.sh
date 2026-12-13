@@ -1,16 +1,18 @@
 # shellcheck shell=bash disable=SC2034 # HOOK_NOTE and HOOK_CODE are for the hooks that source this
 # Sourced by the hooks (they do not load the task library): finds a task's or epic's note from a folder, in either
 # layout, with no config — the old one (<folder>/TASK.md, EPIC.md) or the vault one, where the code folder's CLAUDE.md
-# names the note ("The note is `<vault>/tasks/<id>/<id>.md` …": task new / baton doctor migrate write it). A folder
-# inside the vault note's own folder works too.
+# names the note ("The note is `<vault>/tasks/<id>/<id>.md` …": task new / baton doctor migrate write it). A bare
+# <X>/<X>.md is never taken for a note (a repo's docs/docs.md, the code root's tasks/<id>/<id>.md): with cwd outside
+# the code folder (the agent cd'd into the vault note's folder) the session's project folder (CLAUDE_PROJECT_DIR,
+# which Claude sets for hooks) names it.
 
 hook_note_at() { # folder -> its note at that level (fails when none)
     local d=$1 id=${1##*/} n
     if [[ -f $d/CLAUDE.md ]]; then # the vault first: it wins when both layouts exist
+        # shellcheck disable=SC2016 # the backticks are literal: CLAUDE.md's text
         n=$(sed -n 's/^The note is `\(.*\)` (in the notes vault.*/\1/p' "$d/CLAUDE.md" 2>/dev/null | head -1)
         [[ ${n##*/} == "$id.md" && -f $n ]] && { echo "$n"; return 0; }
     fi
-    case ${d%/*} in */tasks | */epics) [[ -f $d/$id.md ]] && { echo "$d/$id.md"; return 0; } ;; esac
     [[ -f $d/TASK.md ]] && { echo "$d/TASK.md"; return 0; }
     [[ -f $d/EPIC.md ]] && { echo "$d/EPIC.md"; return 0; }
     return 1
@@ -24,6 +26,8 @@ hook_note() { # folder: HOOK_NOTE = the note of the nearest folder above (or at)
         if n=$(hook_note_at "$d"); then HOOK_NOTE=$n HOOK_CODE=$d; return 0; fi
         d=${d%/*}
     done
+    d=${CLAUDE_PROJECT_DIR:-}
+    if [[ -n $d && $d != "$1" ]] && n=$(hook_note_at "$d"); then HOOK_NOTE=$n HOOK_CODE=$d; return 0; fi
     return 1
 }
 

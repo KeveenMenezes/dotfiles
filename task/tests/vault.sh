@@ -153,6 +153,19 @@ for src in startup resume clear compact; do
     has "SessionStart $src: the epic's Shared decisions" "$out" "<file path=\"$EN\" part=\"title, Goal, Shared decisions\">"
     has "SessionStart $src: the cycle line" "$out" '^Task cycle now: stage build'
 done
+# a bare <X>/<X>.md is not a note (f1): a repo's docs/docs.md, the code folder's own <id>.md
+mkdir -p "$A/repo-a/docs" && echo "# docs" >"$A/repo-a/docs/docs.md" && echo "# stray" >"$A/100-alpha.md"
+out=$(jq -n --arg c "$A/repo-a/docs" '{cwd: $c, source: "startup"}' | bash "$DOT/task/hooks/session-start.sh")
+has "from a repo's docs/ (docs/docs.md there): still the vault note" "$out" "<file path=\"$AN\">"
+hasnt "docs/docs.md is not taken for the note" "$out" "docs/docs.md"
+out=$(jq -n --arg c "$V/tasks/100-alpha" '{cwd: $c, source: "startup"}' | CLAUDE_PROJECT_DIR="$A" bash "$DOT/task/hooks/session-start.sh")
+has "cwd in the vault note's folder: the project folder (CLAUDE_PROJECT_DIR) names the note" "$out" "<file path=\"$AN\">"
+out=$(jq -n --arg c "$V/tasks/100-alpha" '{cwd: $c, source: "startup"}' | CLAUDE_PROJECT_DIR= bash "$DOT/task/hooks/session-start.sh")
+eq "cwd in the vault, no project folder: no note guessed" "$out" ""
+echo "# stray" >"$O/110-old.md" # an old task's folder under the code root …/tasks/: its TASK.md, not <id>.md
+out=$(jq -n --arg c "$O/repo-a" '{cwd: $c, source: "compact"}' | bash "$DOT/task/hooks/session-start.sh")
+has "old task with a stray <id>.md beside TASK.md: TASK.md" "$out" "<file path=\"$O/TASK.md\">"
+rm -rf "$A/repo-a/docs" "$A/100-alpha.md" "$O/110-old.md"
 out=$(jq -n --arg c "$O/repo-a" '{cwd: $c, source: "startup"}' | bash "$DOT/task/hooks/session-start.sh")
 hasnt "old task, startup: not the whole TASK.md (CLAUDE.md imports it)" "$out" "<file path=\"$O/TASK.md\">"
 has "old task: its old epic's Shared decisions" "$out" "<file path=\"$T/tasks/_epics/$E/EPIC.md\" part="
@@ -182,6 +195,20 @@ has "relink: CLAUDE.md names the new note" "$(cat "$B/CLAUDE.md")" "$BN"
 eq "relink: the epic from Azure" "$(fm "$BN" epic)" "\"[[$E]]\""
 has "relink: CLAUDE.md names that epic" "$(head -1 "$B/CLAUDE.md")" 'RC9 · Test epic'
 
+echo "a writer waiting on a cycle file's lock while its .task/ moves (f3): nothing written to the old place"
+S="$T/tasks/130-stale"
+cp -R "$O" "$S" && rm -f "$S/repo-a/.git"
+perl -MFcntl=:flock -e 'open(my $f, ">>", "$ARGV[0]/.task/acceptance.json.lock") or die; flock($f, LOCK_EX) or die;
+    open(my $r, ">", $ARGV[1]); close $r; sleep 1; rename("$ARGV[0]/.task", $ARGV[2]) or die; sleep 1' "$S" "$T/stale.locked" "$T/stale-moved" &
+holder=$!
+for _ in $(seq 50); do [[ -e $T/stale.locked ]] && break; sleep 0.1; done
+out=$(TASK_BATON=0 "$TASK" accept 130-stale add "late" --step "x" 2>&1)
+wait "$holder"
+has "the waiting writer stops: the notes moved" "$out" 'moved to the vault while this waited'
+check "and recreates no .task/ in the old place" test ! -e "$S/.task"
+hasnt "nor writes the criterion anywhere" "$(cat "$T/stale-moved/acceptance.json" 2>/dev/null)" '"late"'
+rm -rf "$S" "$T/stale-moved" "$T/stale.locked"
+
 echo "task hooks keeps both layouts as they are"
 out=$("$TASK" hooks 2>&1)
 hasnt "task hooks: nothing to change" "$out" 'would|update'
@@ -198,8 +225,13 @@ touch "$HERDR_UP"
 out=$("$TASK" doctor migrate 110-old --apply 2>&1)
 has "busy: refused, naming the agent" "$out" 't110-impl'
 check "busy: nothing moved" diff -r "$O" "$T/before-old"
+printf '{"result":{"agents":[{"name":"t110-impl","agent_status":"idle","cwd":"%s"}]}}' "$O/repo-a" >"$HERDR_AGENTS"
+out=$("$TASK" doctor migrate 110-old --apply 2>&1)
+has "idle but live: refused too (its session holds the old note) (f2)" "$out" 't110-impl is idle.*--include-idle'
+check "idle: nothing moved" diff -r "$O" "$T/before-old"
+out=$("$TASK" doctor migrate --all --apply --include-idle 2>&1)
+has "--include-idle: migrated, the session listed to restart" "$out" 'restart these sessions now.*t110-impl'
 echo '{"result":{"agents":[]}}' >"$HERDR_AGENTS"
-out=$("$TASK" doctor migrate --all --apply 2>&1)
 ON="$V/tasks/110-old/110-old.md"
 check "--apply: the note moved" test -f "$ON" -a ! -e "$O/TASK.md"
 check "--apply: .task moved" test -s "$V/tasks/110-old/.task/state.json" -a ! -e "$O/.task"

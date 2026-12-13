@@ -375,8 +375,10 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   line), the role agents start with `--add-dir <the note's folder>` (read and edit without a prompt; in
   `.claude/settings.json` an added directory makes Claude ask the trust question in every new task folder), and the
   SessionStart hook brings the note in on every start. Both layouts work at once; `task new` and
-  `task epic new` use the vault when it is set. `task doctor migrate [<id>…|--all] [--apply]` (baton) moves the
-  older tasks and epics: a dry run first, idempotent, and it leaves a task alone while one of its agents is working.
+  `task epic new` use the vault when it is set. `task doctor migrate [<id>…|--all] [--apply] [--include-idle]`
+  (baton) moves the older tasks and epics: a dry run first, idempotent, and it leaves a task alone while one of its
+  agents is working or waiting, or idle but live (its session holds the old note; `--include-idle` migrates anyway
+  and lists the sessions to restart).
   Other files in the folder (qa/, inputs, credentials) stay with the code.
 - **200k window for role agents:** `opus`/`sonnet` run with a 1M window by default; every role agent starts with
   `--settings task/roles/settings-200k.json` (`CLAUDE_CODE_DISABLE_1M_CONTEXT=1`), so auto-compaction plus the
@@ -592,7 +594,7 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
 | `task agent <id> [implementer\|tester\|reviewer] [--focus]` / `task agent <epic> controller` | Starts or finds a role agent (same session every time) and prints its herdr name |
 | `task epic list\|open <epic> [--agent]\|pick` | Epics / the epic's control tab: hub pane, + the controller with `--agent` (task tabs come on demand) |
 | `task watch [--once] [--interval S]` / `task watch install\|uninstall\|status` | The daemon: epic sync, auto-park, PR sync/nudge of tasks in ship, blocked-agent notifications; the launchd agent |
-| `task doctor migrate [<id>…\|--all] [--apply]` | Moves notes into the vault (`TASK_NOTES`): note, log, `.task/`, `analises/`; dry run unless `--apply` (baton) |
+| `task doctor migrate [<id>…\|--all] [--apply] [--include-idle]` | Moves notes into the vault (`TASK_NOTES`): note, log, `.task/`, `analises/`; dry run unless `--apply` (baton) |
 | `task epic sync [--all\|ids]` | Links tasks to their epics (Azure / GitHub), refreshes upstream state and the EPIC.md task lists |
 | `task epic new --github owner/repo "title" [--short S]` | Personal epic: issue labeled `epic` (issues must be enabled on the repository) |
 | `task add-repo <id> <repo> [--variant V \| --branch B]` | One more worktree |

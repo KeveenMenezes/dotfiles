@@ -60,6 +60,11 @@ with_lock() { # file cmd… : runs cmd holding an exclusive lock on file.lock (f
         perl -MFcntl=:flock -e 'open(my $f, ">>&=", $ARGV[0]) or die "fd: $!\n"; $SIG{ALRM} = sub { die "timeout\n" };
             alarm 10; flock($f, LOCK_EX) or die "flock: $!\n"' "$fd" || die "busy: $lock"
     fi
+    # the lock file moved while we waited (baton doctor migrate moves .task/ into the vault under this lock): the
+    # path is stale, and writing there would recreate an old .task/ that the vault's then shadows (nothing written)
+    perl -e 'open(my $f, ">>&=", $ARGV[0]) or exit 1; my @a = stat($f); my @b = stat($ARGV[1]) or exit 1;
+        exit(($a[0] == $b[0] && $a[1] == $b[1]) ? 0 : 1)' "$fd" "$lock" ||
+        { exec {fd}>&-; die "the task's notes moved to the vault while this waited ($lock): run it again"; }
     "$@" || rc=$?
     exec {fd}>&-
     return "$rc"
