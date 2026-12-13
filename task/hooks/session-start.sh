@@ -3,6 +3,8 @@
 #   task folders, every source: the epic's title, Goal paragraph and "Shared decisions" only, not the whole EPIC.md
 #     (a task's CLAUDE.md can't import it: it is outside the folder, and Claude asks about external imports in every
 #     new folder; the epic's task list and Log are the controller's, not the task's);
+#     plus one line on where the task's cycle stands (stage, round, what waits, acceptance, findings, PR), so the agent
+#     does not ask `task stage` / `task accept . list` / `task review-finding . list`;
 #   compact: also TASK.md (task) / EPIC.md (epic) as they are now, so the agent continues from the files, not the summary.
 set -euo pipefail
 input=$(cat || true)
@@ -31,6 +33,8 @@ if [[ -f $dir/TASK.md ]]; then
         printf "This task belongs to an epic; its shared decisions apply here (they change: re-read the file when in doubt):\n"
     fi
     [[ -n $epic ]] && show_epic "$epic"
+    cyc=$(bash "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../cycle-summary.sh" --line "$dir" 2>/dev/null || true)
+    [[ -z $cyc ]] || printf '\nTask cycle now: %s (details: task accept . list, task review-finding . list).\n' "$cyc"
 elif [[ -f $dir/EPIC.md && $source == compact ]]; then
     printf 'The conversation was compacted. Current epic memory (EPIC.md; each task has its own TASK.md):\n'
     show "$dir/EPIC.md"

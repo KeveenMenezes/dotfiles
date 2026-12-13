@@ -16,6 +16,7 @@ TEMPLATES="$DOT/task/templates"
 ROLES_DIR="$DOT/task/roles"
 SESSION_HOOK="$DOT/task/hooks/session-start.sh"
 STOP_HOOK="$DOT/task/hooks/stop-reminder.sh" # task folders only (it does nothing elsewhere)
+POST_HOOK="$DOT/task/hooks/post-tool.sh"     # task folders only: automatic Log lines, TASK.md rotation / size check
 
 WORK_ROOT=$TASK_ROOT
 WORK_REPOS=$TASK_REPOS_DIR
@@ -94,14 +95,14 @@ section_first_line() { # file heading -> first non-empty line under "## heading"
     local line h="## $2" f=0
     while IFS= read -r line || [[ -n $line ]]; do
         if ((f == 0)); then [[ $line == "$h" ]] && f=1; continue; fi
-        [[ $line == '## '* ]] && return 0
+        [[ $line == '## '* || $line == '<!-- auto:start'* ]] && return 0 # the generated block is not the agent's line
         if [[ $line == *[!$' \t']* ]]; then printf '%s\n' "$line"; return 0; fi
     done <"$1"
 }
 
 write_claude_settings() { # dir: SessionStart(compact) hook that re-injects TASK.md / EPIC.md after a compaction
     mkdir -p "$1/.claude"
-    render "$TEMPLATES/settings.json" "HOOK=$SESSION_HOOK" "STOP_HOOK=$STOP_HOOK" >"$1/.claude/settings.json"
+    render "$TEMPLATES/settings.json" "HOOK=$SESSION_HOOK" "STOP_HOOK=$STOP_HOOK" "POST_HOOK=$POST_HOOK" >"$1/.claude/settings.json"
 }
 
 # ── epics ────────────────────────────────────────────────────────────────────

@@ -5,6 +5,9 @@ to LOG.md in the same folder (never imported into a session). No dependencies.
   memory.py log FILE TEXT [--keep N]           appends "- <now> TEXT" to the Log section, then rotates
   memory.py rotate FILE... [--keep N] [--dry-run]   moves the oldest Log entries beyond N into LOG.md
   memory.py lint FILE... [--task-kb N] [--epic-kb N] [--quiet|--brief]   warns about files over the size limit
+  memory.py next FILE < BLOCK                  puts BLOCK (the generated part of "## Next step", between the
+                                               <!-- auto:start … --> / <!-- auto:end --> markers) under the agent's
+                                               own lines, replacing the old one; an empty BLOCK removes it
 
 An entry is a line starting with "- " plus the lines under it up to the next entry. Nothing is dropped: the
 moved entries are appended to LOG.md (whose entries stay in file order) before the memory file is rewritten,
@@ -151,6 +154,45 @@ def cmd_log(path, text, keep):
         rotate_locked(path, keep, False)
 
 
+AUTO_START, AUTO_END = "<!-- auto:start", "<!-- auto:end"
+NEXT_HEAD = re.compile(r"^## Next step\s*$")
+
+
+def next_block(lines, block):
+    """lines of a memory file -> the same lines with the "## Next step" generated block replaced by block (a list of
+    lines, maybe empty); the agent's own lines stay first. None when the file has no Next step section."""
+    try:
+        start = next(i for i, l in enumerate(lines) if NEXT_HEAD.match(l))
+    except StopIteration:
+        return None
+    end = next((i for i in range(start + 1, len(lines)) if HEAD.match(lines[i])), len(lines))
+    body, inside = [], False
+    for l in lines[start + 1:end]:
+        if l.startswith(AUTO_START):
+            inside = True
+        elif inside and l.startswith(AUTO_END):
+            inside = False
+        elif not inside:
+            body.append(l)
+    while body and not body[-1].strip():
+        body.pop()
+    new = body + (["\n"] if body and block else []) + block + ["\n", "\n"]
+    return lines[:start + 1] + new + lines[end:]
+
+
+def cmd_next(path, text):
+    block = [l + "\n" for l in text.strip("\n").splitlines()] if text.strip() else []
+    with Lock(path):
+        with open(path, encoding="utf-8") as f:
+            old = f.read()
+        lines = old.splitlines(keepends=True)
+        if lines and not lines[-1].endswith("\n"):
+            lines[-1] += "\n"
+        new = next_block(lines, block)
+        if new is not None and "".join(new) != old:
+            write(path, "".join(new))
+
+
 def sections(path):
     """-> [(bytes, heading)] of the file's "## " sections, biggest first."""
     out, cur, n = [], None, 0
@@ -217,6 +259,12 @@ def main(argv):
             with Lock(p):
                 a, b, m = rotate_locked(p, keep, dry)
             print("%s\t%d\t%d\t%d" % (p, a, b, m))
+        return 0
+    if cmd == "next":
+        if len(rest) != 1:
+            print("usage: memory.py next FILE < BLOCK", file=sys.stderr)
+            return 2
+        cmd_next(rest[0], sys.stdin.read())
         return 0
     if cmd == "lint":
         task_kb = int(opt("--task-kb", os.environ.get("TASK_MD_MAX_KB", "12")))

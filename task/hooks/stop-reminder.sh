@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Stop hook for task folders (bin/task writes it into <task>/.claude/settings.json): once per stage and round, before
-# the agent stops, it reminds it to bring TASK.md's Next step and the change map up to date and to call `task ready`
-# when the stage's work is done (and, past task lint's limit, to move long sections out of TASK.md). Never loops: it does nothing while a Stop hook is already active, outside task
+# the agent stops, it reminds it to rewrite the first line of TASK.md's Next step (the block under it is generated
+# from .task/ and refreshed here), the change map when there is one, and to call `task ready` when the stage's work
+# is done (and, past task lint's limit, to move long sections out of TASK.md). Never loops: it does nothing while a Stop hook is already active, outside task
 # folders, without a cycle state, on an exit (done / discarded / paused), or when this stage was already reminded.
 set -euo pipefail
 input=$(cat || true)
@@ -15,15 +16,20 @@ state="$dir/.task/state.json"
 stage=$(jq -r '.stage // ""' "$state")
 round=$(jq -r '.rounds // 0' "$state")
 case $stage in done | discarded | paused | descartada | pausada) exit 0 ;; esac
+lib="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.."
+# the generated part of Next step (stage, pending criteria, findings, PR): on every stop, reminded or not
+bash "$lib/cycle-summary.sh" --block "$dir" 2>/dev/null | python3 -I "$lib/memory.py" next "$dir/TASK.md" 2>/dev/null || true
 marker="$dir/.task/reminded-${stage:-none}-r$round"
 [[ -e $marker ]] && exit 0
 : >"$marker"
 if [[ -z $stage ]]; then
     reason="Task cycle: this task has no stage yet. Before you stop, propose one with task ready . <stage> --note \"<why>\", judging only the development work (plan written? code done? tests passing? QA running?), never the PR or the Azure/GitHub state. Then stop."
 else
-    reason="Task cycle (stage $stage, round $round): before you stop, bring TASK.md's Next step up to date (in English; talk to the user in their own language), set the statuses of the change map nodes you worked on (task map . set <node> doing|done|failed), and if the $stage work is done call task ready . <next> --note \"<what is done>\". If nothing changed, just stop."
+    map=""
+    [[ -s $dir/.task/map.json ]] && map=", set the statuses of the change map nodes you worked on (task map . set <node> doing|done|failed)"
+    reason="Task cycle (stage $stage, round $round): before you stop, rewrite the first line of TASK.md's Next step: one sentence in English on where it stands and what comes next (the block under it is written by task; talk to the user in their own language)$map, and if the $stage work is done call task ready . <next> --note \"<what is done>\". If nothing changed, just stop."
 fi
 # memory over the size limit (task lint): one line, same once-per-stage marker; never moves anything itself
-lint=$(python3 -I "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../memory.py" lint --brief "$dir/TASK.md" 2>/dev/null | head -1 || true)
+lint=$(python3 -I "$lib/memory.py" lint --brief "$dir/TASK.md" 2>/dev/null | head -1 || true)
 [[ -n $lint ]] && reason+=" Also: $lint. Move long sections (PR reviews, inventories) to analises/*.md with a link; keep Next step short."
 jq -n --arg r "$reason" '{decision: "block", reason: $r}'

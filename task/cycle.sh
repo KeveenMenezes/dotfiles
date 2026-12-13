@@ -99,7 +99,17 @@ cycle_relabel() { # id: the task's own workspace reports its stage / needs_you a
     visual_report "$1"
 }
 
-task_log() { mem_log "$(task_dir "$1")/TASK.md" "$2"; }
+task_log() { mem_log "$(task_dir "$1")/TASK.md" "$2"; next_refresh "$1"; }
+
+TASK_CYCLE_SUMMARY="${TASK_MEMORY_PY%/*}/cycle-summary.sh"
+next_refresh() { # id: rewrites the generated block under TASK.md's "## Next step" (stage, pending criteria, open
+    # findings, PR) from .task/; the agent's own lines above it stay. Every task_log calls it, so stage, ready,
+    # approve, accept, review-finding and the PR round keep it current.
+    local d md
+    d=$(task_dir "$1") md="$d/TASK.md"
+    [[ -f $md && -s $d/.task/state.json ]] || return 0
+    bash "$TASK_CYCLE_SUMMARY" --block "$d" 2>/dev/null | python3 -I "$TASK_MEMORY_PY" next "$md" 2>/dev/null || true
+}
 
 cycle_step_ok() { # prev next [check] -> 0 for a usual transition: build → check → ship (build → ship with check no),
     # back to build from check or ship (a new round), any → paused / discarded, done only from ship; from no stage or
@@ -197,11 +207,14 @@ cycle_briefing() { # id stage|plan-approved|test -> the message a role gets when
         else
             what="the user approved the plan. Now write the code, the automated tests and the docs, without asking again. When it is done: task ready . check (the check starts by itself: a fresh reviewer, then the tester)."
         fi ;;
-    check) what="fresh review, read-only. Skip style; report only correctness, security, data and behaviour problems. Use the skill agent-skills:code-review-and-quality, and agent-skills:security-and-hardening when the change touches money, auth or personal data. Scope: every repository and branch of the task (production ports too, checked against develop). In a new round first verify every open finding (task review-finding . list), then review the diff since its recorded sha. Record each finding: task review-finding . add <blocking|minor> <file[:line]> \"<summary>\"; mark fixed ones: task review-finding . set <id> fixed. When done: task ready . check --note \"review done\" (an open blocking finding sends the task back to build by itself; otherwise the tester starts)." ;;
-    test) what="run every acceptance criterion (task accept . list; an older task without criteria: the ## Acceptance section of TASK.md) for real and record each one: task accept . pass|fail <id> --note \"<evidence>\" (only you flip them). Skills: agent-skills:test-driven-development (a bug = a failing test first), agent-skills:browser-testing-with-devtools (front ends), postman:api-testing (HTTP); in Wiipo also the swap agent, wsql (read-only DB) and the lookup agent. Write no feature code. All pass: task ready . ship --note \"<evidence>\" (the user decides to ship). A failure: task ready . build --note \"repro: <steps>\" (back to build by itself)." ;;
+    check) what="fresh review, read-only. Skip style; report only correctness, security, data and behaviour problems. Use the skill agent-skills:code-review-and-quality, and agent-skills:security-and-hardening when the change touches money, auth or personal data. Scope: every repository and branch of the task (production ports too, checked against develop). In a new round first verify every open finding (listed below), then review the diff since its recorded sha. Record each finding: task review-finding . add <blocking|minor> <file[:line]> \"<summary>\"; mark fixed ones: task review-finding . set <id> fixed. When done: task ready . check --note \"review done\" (an open blocking finding sends the task back to build by itself; otherwise the tester starts)." ;;
+    test) what="run every acceptance criterion (listed below; an older task without criteria: the ## Acceptance section of TASK.md) for real and record each one: task accept . pass|fail <id> --note \"<evidence>\" (only you flip them). Skills: agent-skills:test-driven-development (a bug = a failing test first), agent-skills:browser-testing-with-devtools (front ends), postman:api-testing (HTTP); in Wiipo also the swap agent, wsql (read-only DB) and the lookup agent. Write no feature code. All pass: task ready . ship --note \"<evidence>\" (the user decides to ship). A failure: task ready . build --note \"repro: <steps>\" (back to build by itself)." ;;
     ship) what="prepare the pull request: task pr-body . gives the description (posting needs the user's approval). Colleague comments come to you as input; a change they ask for: task ready . build --note \"PR round: <summary>\" (back to build by itself)." ;;
     esac
-    printf 'Task %s, %s%s. Your part: %s Keep TASK.md Next step current, in English; talk to the user in their own language (usually Brazilian Portuguese).' "$id" "$s" "$( ((r > 0)) && echo " (round $r)" || true)" "$what"
+    printf 'Task %s, %s%s. Your part: %s Keep the first line of TASK.md Next step current (one sentence, in English; the block under it is written by task); talk to the user in their own language (usually Brazilian Portuguese).' "$id" "$s" "$( ((r > 0)) && echo " (round $r)" || true)" "$what"
+    # where the cycle stands, the criteria and the open findings: the role starts without querying task
+    f=$(bash "$TASK_CYCLE_SUMMARY" --brief "$(task_dir "$id")" 2>/dev/null || true)
+    [[ -z $f ]] || printf ' %s' "$f"
 }
 
 cycle_roles() { # id prev next: the role of the new stage gets its briefing (born if needed; the reviewer fresh), the
@@ -471,6 +484,7 @@ cmd_accept() { # <id|.> add "<description>" [--step "…"]… | pass|fail <aid> 
         [[ -n $desc ]] || die 'usage: task accept <id|.> add "<description>" [--step "…"]…'
         with_lock "$f" accept_write "$f" --arg d "$desc" --argjson s "$(jq -n '$ARGS.positional' --args "${steps[@]}")" \
             '. + [{id: ("a\((map(.id | ltrimstr("a") | tonumber? // 0) | max // 0) + 1)"), description: $d, steps: $s, passes: false}]'
+        next_refresh "$id"
         jq -r '.[-1].id' "$f" ;;
     pass | fail)
         local aid=${1:-} note=""
@@ -484,7 +498,8 @@ cmd_accept() { # <id|.> add "<description>" [--step "…"]… | pass|fail <aid> 
     rm)
         local aid=${1:-}
         [[ -s $f ]] && jq -e --arg i "$aid" 'any(.[]; .id == $i)' "$f" >/dev/null || die "no criterion $aid (task accept $id list)"
-        with_lock "$f" accept_write "$f" --arg i "$aid" 'map(select(.id != $i))' ;;
+        with_lock "$f" accept_write "$f" --arg i "$aid" 'map(select(.id != $i))'
+        next_refresh "$id" ;;
     list)
         if [[ ${1:-} == --json ]]; then if [[ -s $f ]]; then cat "$f"; else echo '[]'; fi; return; fi
         if [[ ! -s $f || $(jq length "$f") == 0 ]]; then info "$(task_label "$id"): no acceptance criteria yet (task accept $id add \"…\")"; return 0; fi
@@ -764,7 +779,7 @@ cycle_frame() { # id cols lines -> the cycle panel: stage strip, round, time in 
         printf '\n%swaiting on you%s\n' "$B" "$R"
         printf '  %s\n' "${waits[@]}"
     fi
-    next=$(awk '/^## Next step/{f=1; next} /^## /{f=0} f && NF' "$(task_dir "$id")/TASK.md" 2>/dev/null | head -c 1200)
+    next=$(awk '/^## Next step/{f=1; next} /^## /{f=0} /^<!-- auto:/{next} f && NF' "$(task_dir "$id")/TASK.md" 2>/dev/null | head -c 1200)
     if [[ -n $next ]]; then
         printf '\n%snext step%s\n' "$B" "$R"
         fold -s -w "$((cols > 10 ? cols - 2 : 40))" <<<"$next" | head -8 | sed 's/^/  /'
@@ -931,7 +946,7 @@ cycle_drafts_key_run() { # a, in the panel's own shell (PANEL_PENDING must survi
 cycle_comments_key() { pr_comments "$1" --send 2>&1 | tail -1; } # c: the new PR comments to the implementer
 
 cmd_hooks() { # [--apply]: brings every task and epic folder to the current templates — .claude/settings.json
-    # (SessionStart, Stop hooks) and CLAUDE.md; running agents are not touched (they read them on their next session)
+    # (SessionStart, Stop, PostToolUse hooks) and CLAUDE.md; running agents are not touched (they read them on their next session)
     local apply=0 s md d e id n=0
     [[ ${1:-} == --apply ]] && apply=1
     hooks_sync() { # file rendered-tmp label
@@ -948,7 +963,7 @@ cmd_hooks() { # [--apply]: brings every task and epic folder to the current temp
             [[ -f $md ]] || continue
             d=$(dirname "$md") id=$(basename "$d")
             local tmp elabel=none
-            tmp=$(mktemp); render "$TEMPLATES/settings.json" "HOOK=$SESSION_HOOK" "STOP_HOOK=$STOP_HOOK" >"$tmp"
+            tmp=$(mktemp); render "$TEMPLATES/settings.json" "HOOK=$SESSION_HOOK" "STOP_HOOK=$STOP_HOOK" "POST_HOOK=$POST_HOOK" >"$tmp"
             hooks_sync "$d/.claude/settings.json" "$tmp" hooks
             e=$(fm_get "$md" epic)
             [[ -n $e && -f $(epic_dir "$e")/EPIC.md ]] && elabel=$(epic_label "$e")
@@ -1074,6 +1089,7 @@ pr_sync() { # id: refreshes .task/pr.json; when gh fails (no VPN…) the last go
         return 0
     fi
     printf '%s\n' "${out[@]}" | jq -s --argjson stale "$((1 - ok))" '{prs: ., fetched: (now | floor), stale: ($stale == 1)}' >"$tmp" && mv -f "$tmp" "$f"
+    next_refresh "$id"
 }
 
 pr_new_comments() { # id -> JSON array of comments from others not sent to the implementer yet
