@@ -7,8 +7,8 @@ Both come back after a compaction.
 @TASK.md
 
 - Work inside the right repository's subfolder; the task root is only for notes.
-- Keep TASK.md current: Context, Decisions and Next step; Log entries only with `task log "<text>"` (the newest
-  stay in TASK.md, older ones move to LOG.md, which no session loads).
-- The task cycle: `task stage .` shows the stage; when yours is done, `task ready . <next> --note "…"` (the user
-  confirms). Acceptance criteria: `task accept . list` (only the tester flips them). The change map: `task map .
-  order|set <node> doing|done|failed`. Never edit `.task/` by hand.
+- Keep TASK.md current: Context, Decisions and the first line of Next step. The Log and the block under Next step
+  are written by `task` and its hooks (pushes, PRs, green tests, stages); older Log entries move to LOG.md.
+- The task cycle: the stage, the acceptance criteria and the open findings come in your briefing and at session
+  start; when your part is done, `task ready . <next> --note "…"` (the user confirms). Only the tester flips
+  criteria. The change map: `task map . order|set <node> doing|done|failed`. Never edit `.task/` by hand.

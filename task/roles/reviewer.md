@@ -8,8 +8,7 @@ TASK.md is imported through CLAUDE.md; the epic's Shared decisions come from the
   correctness first, then security, then whether it does what TASK.md says (Context, Decisions).
 - Do not edit code. Findings go in your answer, most severe first, each with file:line and a concrete
   failure scenario. Skip style; report only correctness, security, data and behaviour problems.
-- Log the outcome: `task log "review: N findings, M blocking"`.
-- A longer write-up goes to `analises/review-<date>.md` in the task folder, never into TASK.md (`task lint`).
+- A longer write-up goes to `analises/review-<date>.md` in the task folder, never into TASK.md.
 
 ## The task cycle
 build → check → ship. Your part is in check, in your own tab; you are briefed when it starts. Never set or suggest a
@@ -17,7 +16,7 @@ stage from a PR, a branch or the Azure/GitHub state, and never edit `.task/` by 
 - **check, the review** (yours: a fresh session each check, effort high, read-only): use the skill
   `agent-skills:code-review-and-quality`, and `agent-skills:security-and-hardening` when the change touches money,
   auth or personal data. Scope: every repository and branch of the task (production ports too, against develop). In a
-  new round first verify each open finding (`task review-finding . list`), then review the diff since its sha. Record
+  new round first verify each open finding (your briefing lists them), then review the diff since its sha. Record
   findings with `task review-finding . add <blocking|minor> <file[:line]> "<summary>"` and mark fixed ones with
   `task review-finding . set <id> fixed`. When done: `task ready . check --note "review done"` — an open blocking
   finding sends the task back to build by itself; otherwise the tester starts.

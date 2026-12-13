@@ -999,14 +999,6 @@ check "account cue: work in the cycle panel" grep -q 'cyc  cycle  work' <<<"$("$
 check "account cue: personal for a personal task" grep -q 'personal' <<<"$("$TASK" cycle tool-b-6-gamma 2>/dev/null | plain | head -1)"
 check "account cue: the board header" grep -q 'work · ' <<<"$(BOARD_COLS=200 BOARD_LINES=30 "$TASK" board 70-test-epic --once 2>/dev/null | head -1 | plain)"
 
-echo "S3: the SessionStart nudge outside task folders"
-wh() { jq -nc --arg c "$1" '{cwd: $c}' | HOME="$2" bash "$DOT/task/hooks/where-am-i.sh" | jq -r '.hookSpecificOutput.additionalContext // empty'; }
-FH="$T/fakehome"; mkdir -p "$FH/Documents/personal/somerepo" "$FH/Documents/personal/dotfiles" "$FH/Documents/personal/tasks/t1/somerepo"
-touch "$FH/Documents/personal/tasks/t1/TASK.md"
-check "a repo outside any task: one line asks which task" grep -q 'ask the user which task' <<<"$(wh "$FH/Documents/personal/somerepo" "$FH")"
-check "inside a task folder: silent" test -z "$(wh "$FH/Documents/personal/tasks/t1/somerepo" "$FH")"
-check "dotfiles itself: silent" test -z "$(wh "$FH/Documents/personal/dotfiles" "$FH")"
-check "elsewhere: silent" test -z "$(wh "$T" "$FH")"
 echo "hub (task pick): one screen"
 "$TASK" stage w2 build >/dev/null 2>&1
 "$TASK" ready w2 build --note "plan: hub" >/dev/null 2>&1

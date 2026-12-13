@@ -479,6 +479,7 @@ cmd_accept() { # <id|.> add "<description>" [--step "…"]… | pass|fail <aid> 
         [[ -s $f ]] && jq -e --arg i "$aid" 'any(.[]; .id == $i)' "$f" >/dev/null || die "no criterion $aid (task accept $id list)"
         with_lock "$f" accept_write "$f" --arg i "$aid" --argjson p "$([[ $sub == pass ]] && echo true || echo false)" --arg n "$note" \
             'map(if .id == $i then .passes = $p | .at = $now | (if $n != "" then .note = $n else del(.note) end) else . end)'
+        task_log "$id" "acceptance: $aid $([[ $sub == pass ]] && echo passes || echo fails) ($(accept_count "$id"))${note:+ — $note}"
         info "$(task_label "$id"): $aid $([[ $sub == pass ]] && echo passes || echo fails) · $(accept_count "$id") passing" ;;
     rm)
         local aid=${1:-}
