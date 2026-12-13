@@ -153,6 +153,17 @@ bash_hook "sed -i '' 's/a;b/' task/tests/unit.sh && bash task/tests/unit.sh | ta
 eq "the line shows the segment that runs the tests, not one that names the script" "$(logn "tests green in repo @$sha: bash task/tests/unit.sh")" 1
 bash_hook "echo 'go test'; GOFLAGS=-count=1 go test ./e" "ok"
 eq "the same with a mention first and a variable before the command" "$(logn "tests green in repo @$sha: GOFLAGS=-count=1 go test ./e")" 1
+# a run inside $( … ): the line shows the command, not an empty one (review f1)
+bash_hook 'x=$(go test ./z); echo "$x"' "ok"
+eq "a run in \$( ): the line shows it" "$(logn "tests green in repo @$sha: go test ./z$")" 1
+bash_hook 'out=$(CGO_ENABLED=0 make check 2>&1)' "0 issues."
+eq "a run in \$( ) with a variable: the line shows it" "$(logn "tests green in repo @$sha: CGO_ENABLED=0 make check$")" 1
+n=$(logn "tests green")
+# the reviewer's own commands that logged a false green (the quotes quote quotes, \| inside a grep pattern)
+bash_hook $'cd /x && task review-finding . add minor dotfiles/task/hooks/post-tool.sh:90 "tests-green Log line loses the command when the run is not at segment start: test_re still matches after \'(\' (e.g. \'x=\\$(go test ./z); echo\' or \'out=\\$(make check)\'), so the Log reads \'tests green in repo @sha: \' (main showed the segment)"' "f2 added"
+bash_hook 'grep -rn "post-tool.sh\|unit.sh" baton/internal | grep -v _test | head; grep -n "TASK_DOTFILES\|export HOME\|HOME=" dotfiles/task/tests/unit.sh dotfiles/task/tests/e2e.sh | head' "x"
+bash_hook "task log \"ran make check; go test ./... green\" && task accept . add 'x' --step 'bash task/tests/e2e.sh'" ""
+eq "text in a task command's quoted arguments is no test run" "$(logn "tests green")" "$n"
 n=$(logn "tests green")
 bash_hook "go test ./..." "ok" "$T/projects"
 eq "outside task folders: nothing" "$(logn "tests green")" "$n"

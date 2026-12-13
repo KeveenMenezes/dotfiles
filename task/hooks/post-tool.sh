@@ -86,9 +86,11 @@ Bash)
     if [[ $cmd =~ $test_re ]]; then
         fail_re='(^|[[:space:]])(FAIL|FAILED)([[:space:]:]|$)|(^|[^0-9])[1-9][0-9]* (failed|failing|failures?)|^not ok|--- FAIL|Failed: *[1-9]'
         if ! grep -qE "$fail_re" <<<"$out"; then
-            # the whole segment (up to the next ; & | or newline) that runs the tests, at most 100 characters
-            run=$(tr ';&|\n' '\n\n\n\n' <<<"$cmd" | grep -m1 -E '^[[:space:](]*([A-Z_][A-Z0-9_]*=[^[:space:]]*[[:space:]]+)*'"$tool_re" |
-                unmask | sed -E 's/^[[:space:](]+//; s/[[:space:]]+[0-9]*>+[^[:space:]]*//g; s/[[:space:])]+$//' | tr -s '[:space:]' ' ' | cut -c1-100)
+            # the segment (up to the next ; & | or newline) that runs the tests, from the test command on (its variables
+            # included; after a `(` as in `x=$(go test ./...)`, what test_re accepts), at most 100 characters
+            run=$(tr ';&|\n' '\n\n\n\n' <<<"$cmd" | TOOL_RE=$tool_re perl -ne 'if (/(?:^|\()[[:space:]]*((?:[A-Z_][A-Z0-9_]*=[^[:space:]]*[[:space:]]+)*$ENV{TOOL_RE}.*)/) { print "$1\n"; exit }' |
+                unmask | sed -E 's/[[:space:]]+[0-9]*>+[^[:space:]]*//g; s/[[:space:])]+$//' | tr -s '[:space:]' ' ' | cut -c1-100)
+            [[ -n $run ]] || run=$(head -1 <<<"$raw" | cut -c1-100) # never a line without its command (no perl)
             if top=$(repo_of "$raw") && [[ -n $top ]]; then
                 log_once test "tests green in $(basename "$top") @$(git -C "$top" rev-parse --short HEAD 2>/dev/null): $run"
             else
