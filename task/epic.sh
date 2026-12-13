@@ -641,6 +641,8 @@ cmd_agent() { # task-id|epic-id role [--focus]
     local id=${1:?usage: task agent <task-id|epic-id> [role] [--focus]} role=${2:-implementer} focus=${3:-}
     [[ $role == --focus ]] && { focus=--focus; role=implementer; }
     role=$(role_of "$role")
+    # a task's role is baton's (Phase 5a); the controller stays here with epic open until the epic commands move
+    if [[ $role != controller ]] && baton_on agent; then baton_run agent "$id" "$role" ${focus:+"$focus"}; return; fi
     if [[ $role == controller ]]; then
         require_epic "$id"
         role_up epic "$EPIC" controller "$focus"
@@ -659,7 +661,7 @@ cmd_epic() {
     sync) epic_sync "$@" ;;
     new) epic_new "$@" ;;
     pick) epic_pick ;;
-    relayout) epic_relayout "$@" ;;
+    relayout) if baton_on doctor; then baton_run doctor relayout "$@"; else epic_relayout "$@"; fi ;;
     close) epic_close "$@" ;;
     __dir) require_epic "$1"; epic_dir "$EPIC" ;;
     __note) require_epic "$1"; epic_md "$EPIC" ;;

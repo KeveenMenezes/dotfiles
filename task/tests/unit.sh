@@ -194,20 +194,22 @@ out=$("$TASK" hooks 2>&1)
 has "dry run lists the task's settings" "$out" 'hooks  .*tasks/t1/.claude/settings.json'
 "$TASK" hooks --apply >/dev/null 2>&1
 check "--apply writes valid JSON" jq -e . "$A/.claude/settings.json"
+# the hook line runs baton hook when baton is in PATH, else (or an older baton without hook) the .sh (Phase 5a)
+hk() { printf '%s' "sh -c 'command -v baton >/dev/null 2>&1 && baton hook $1 || exec bash \"\$0\"' '$2'"; }
 eq "--apply: the PostToolUse hook" "$(jq -r '.hooks.PostToolUse[0] | .matcher + " " + .hooks[0].command' "$A/.claude/settings.json")" \
-    "Bash|Edit|Write|MultiEdit bash $DOT/task/hooks/post-tool.sh"
+    "Bash|Edit|Write|MultiEdit $(hk post-tool "$DOT/task/hooks/post-tool.sh")"
 has "then nothing to update" "$("$TASK" hooks 2>&1)" 'every task and epic folder is current'
 # from another checkout (a worktree) the hooks still point to the home one (TASK_DOTFILES), when it has them
 # (an older one, without note.sh — the hooks that read the vault layout — is passed over: this checkout's instead)
 mkdir -p "$T/home-dotfiles/task/hooks" && touch "$T/home-dotfiles/task/hooks/"{post-tool,session-start,stop-reminder,agent-state}.sh
 TASK_DOTFILES="$T/home-dotfiles" "$TASK" hooks --apply >/dev/null 2>&1
-eq "a home checkout without note.sh: this checkout's hooks" "$(jq -r '.hooks.PostToolUse[0].hooks[0].command' "$A/.claude/settings.json")" "bash $DOT/task/hooks/post-tool.sh"
+eq "a home checkout without note.sh: this checkout's hooks" "$(jq -r '.hooks.PostToolUse[0].hooks[0].command' "$A/.claude/settings.json")" "$(hk post-tool "$DOT/task/hooks/post-tool.sh")"
 touch "$T/home-dotfiles/task/hooks/note.sh"
 TASK_DOTFILES="$T/home-dotfiles" "$TASK" hooks --apply >/dev/null 2>&1
 eq "from a worktree: the hooks of the home checkout" "$(jq -r '[.hooks[][] | .hooks[0].command] | unique | join(",")' "$A/.claude/settings.json")" \
-    "$(H=$(cd "$T/home-dotfiles/task/hooks" && pwd); echo "bash $H/agent-state.sh,bash $H/post-tool.sh,bash $H/session-start.sh,bash $H/stop-reminder.sh")"
+    "$(H=$(cd "$T/home-dotfiles/task/hooks" && pwd); echo "$(hk agent-state "$H/agent-state.sh"),$(hk post-tool "$H/post-tool.sh"),$(hk session-start "$H/session-start.sh"),$(hk stop "$H/stop-reminder.sh")")"
 TASK_DOTFILES="$T/no-dotfiles" "$TASK" hooks --apply >/dev/null 2>&1
-eq "no home checkout: this checkout's hooks" "$(jq -r '.hooks.PostToolUse[0].hooks[0].command' "$A/.claude/settings.json")" "bash $DOT/task/hooks/post-tool.sh"
+eq "no home checkout: this checkout's hooks" "$(jq -r '.hooks.PostToolUse[0].hooks[0].command' "$A/.claude/settings.json")" "$(hk post-tool "$DOT/task/hooks/post-tool.sh")"
 eq "every agent event goes to the registry hook" "$(jq -r '[.hooks | to_entries[] | select(any(.value[]; .hooks[0].command | test("agent-state.sh"))) | .key] | join(",")' "$A/.claude/settings.json")" \
     "SessionStart,UserPromptSubmit,PreToolUse,PermissionRequest,PostToolUse,Notification,Stop,SessionEnd"
 # the registry hook: baton keeps the agent's status; without baton it does nothing and never fails
@@ -406,10 +408,13 @@ chmod +x "$T/bin/baton-env"
 TASK_CONFIG="$T/config-pass.sh" TASK_BATON=1 TASK_BATON_BIN="$T/bin/baton-env" BATON_ENV_OUT="$T/baton.env" "$TASK" log "$A" "pass check" >/dev/null 2>&1
 benv=$(cat "$T/baton.env" 2>/dev/null)
 for kv in TASK_BATON_EFFECTS=bash TASK_VISUAL=0 TASK_MODEL_reviewer=opus TASK_EFFORT_tester=low TASK_1M_implementer=1 \
-    "TASK_ROLES_DIR=$DOT/task/roles" "BATON_ROOTS=$T/tasks" BATON_PROG=task TASK_CYCLE_ROLES=0; do
+    "BATON_ROOTS=$T/tasks" BATON_PROG=task TASK_CYCLE_ROLES=0; do
     has "baton gets $kv" "$benv" "^${kv}\$"
 done
 hasnt "an unset setting is not passed empty" "$benv" '^TASK_BRIEF_SUFFIX='
+hasnt "the roles are baton's own (embedded) unless TASK_ROLES_DIR is set" "$benv" '^TASK_ROLES_DIR='
+TASK_ROLES_DIR=/r TASK_CONFIG="$T/config-pass.sh" TASK_BATON=1 TASK_BATON_BIN="$T/bin/baton-env" BATON_ENV_OUT="$T/baton.env" "$TASK" log "$A" "pass check" >/dev/null 2>&1
+has "an explicit TASK_ROLES_DIR still wins" "$(cat "$T/baton.env")" '^TASK_ROLES_DIR=/r$'
 
 echo "preflight through baton (fails closed)"
 # a baton that lists preflight; BATON_PF says what it does: "fail" (an invalid config.toml), else the failing checks

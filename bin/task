@@ -349,6 +349,7 @@ cmd_list() {
 }
 
 cmd_open() {
+    if baton_on open; then baton_run open "$@"; return; fi # ported to baton (Phase 5a); TASK_BATON=0 runs the rest
     local id="" agent=1 focus=1 ws tab
     for a in "$@"; do
         case $a in --no-agent) agent=0 ;; --no-focus) focus=0 ;; *) id=$a ;; esac

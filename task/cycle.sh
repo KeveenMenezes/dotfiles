@@ -1080,6 +1080,7 @@ cmd_panels() { # <id|.> [--rearrange]: adds the cycle and map panels beside a li
     # anything (spec §9; only when the implementer is idle: never touches a working or blocked agent).
     # --rearrange: an older tab (map full width at the bottom) gets the map under the cycle panel: only the map pane
     # is closed and opened again; the cycle pane keeps running and no agent pane is closed or recreated.
+    if baton_on panels; then baton_run panels "$@"; return; fi # ported to baton (Phase 5a); TASK_BATON=0 runs the rest
     local id=${1:-} ws tab pane st p cp mp
     cycle_id "$id"
     id=$CYCLE_ID

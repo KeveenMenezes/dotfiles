@@ -35,7 +35,8 @@ BATON_PASS=(TASK_WORK_GH_ORGS TASK_PERSONAL_REPOS_DIR TASK_BATON_EFFECTS TASK_CY
     TASK_WIP_LIMIT TASK_WORK_NAME TASK_BOARD_INTERVAL TASK_HUB_REFRESH TASK_BRANCH_PREFIX)
 
 baton_run() { # baton args…: baton with the roots of both spaces, its messages saying `task`, and the config.sh
-    # settings it reads (BATON_PASS; TASK_ROLES_DIR is this checkout's roles folder unless set). They win over baton's
+    # settings it reads (BATON_PASS; TASK_ROLES_DIR only when set: baton has the roles embedded, with overrides in
+    # ~/.config/baton/roles/, Phase 5a). They win over baton's
     # own ~/.config/baton/config.toml, whose [[spaces]] BATON_ROOTS leaves out whole (`baton config show` tells the source)
     local v pass=()
     for v in "${BATON_PASS[@]}" $(compgen -v TASK_MODEL_) $(compgen -v TASK_EFFORT_) $(compgen -v TASK_1M_) $(compgen -v TASK_BRIEF_); do
@@ -43,7 +44,8 @@ baton_run() { # baton args…: baton with the roots of both spaces, its messages
     done
     local notes="${WORK_NOTES-${TASK_NOTES:-}}${TASK_PERSONAL_ROOT:+:${TASK_PERSONAL_NOTES:-}}" # by position, as the roots
     [[ $notes == *[!:]* ]] && pass+=("BATON_NOTES=$notes")
-    env "${pass[@]}" TASK_ROLES_DIR="${TASK_ROLES_DIR:-${ROLES_DIR:-$DOT/task/roles}}" \
+    [[ -n ${TASK_ROLES_DIR:-} ]] && pass+=("TASK_ROLES_DIR=$TASK_ROLES_DIR")
+    env "${pass[@]}" \
         BATON_ROOTS="${WORK_ROOT:-${TASK_ROOT:-}}${TASK_PERSONAL_ROOT:+:$TASK_PERSONAL_ROOT}" BATON_PROG=task \
         "${TASK_BATON_BIN:-baton}" "$@"
 }

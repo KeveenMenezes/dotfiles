@@ -267,6 +267,13 @@ if [ ! -e "$HOME/.config/task/config.sh" ]; then
 fi
 # baton's config (spaces, the work preflight checks, the tester's tools): versioned here, linked
 create_symlink "$DOTFILES_DIR/baton/config.toml" "$HOME/.config/baton/config.toml"
+# baton has the roles and templates embedded; overrides of this machine (<name>.md replaces, <name>.local.md adds),
+# when this checkout has any, are linked one by one (`baton doctor roles` shows where each one comes from)
+for kind in roles templates; do
+    for f in "$DOTFILES_DIR/baton/$kind"/*.md; do
+        [ -e "$f" ] && create_symlink "$f" "$HOME/.config/baton/$kind/$(basename "$f")"
+    done
+done
 bash "$DOTFILES_DIR/task/deps.sh" || echo -e "${YELLOW}⚠️  Graph::Easy not installed: task map render shows the work order only${NC}"
 
 # wiipo-pulse (status panel of the Wiipo DEV access: VPN → SSO → tunnel → databases; herdr popup ctrl+a o p)

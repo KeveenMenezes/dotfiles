@@ -265,6 +265,7 @@ task_of_path() { # path -> task id whose folder holds it (empty when none)
 }
 
 cmd_bg() { # [id]: prints the root pane of the task's bg tab (the background-panes skill splits from it)
+    if baton_on bg; then baton_run bg "$@"; return; fi # ported to baton (Phase 5a); TASK_BATON=0 runs the rest
     local id=${1:-}
     [[ -n $id ]] || id=$(task_of_path "${HERDR_ACTIVE_PANE_CWD:-$PWD}")
     [[ -n $id ]] || die "not inside a task folder (task bg <id>)"
@@ -275,6 +276,7 @@ cmd_bg() { # [id]: prints the root pane of the task's bg tab (the background-pan
 cmd_run_tab() { # [id]: "<ws>\t<tab label>" of the task's run tab, for the run-panes skill (the apps the user asked to
     # run, one pane each): "run" in the task's own workspace, "<task label> · run" in the epic workspace (tab layout).
     # The skill creates the tab; fails outside a task folder or when the task is not on screen.
+    if baton_on run-tab; then baton_run run-tab "$@"; return; fi # ported to baton (Phase 5a); TASK_BATON=0 runs the rest
     local id=${1:-} ws tab
     [[ -n $id ]] || id=$(task_of_path "$PWD")
     [[ -n $id ]] || die "not inside a task folder (task run-tab <id>)"
@@ -315,6 +317,7 @@ park_task() { # id reason force(0|1) -> 0 parked, 1 refused (why on stderr)
 }
 
 cmd_park() { # id [--force] [--reason TEXT]
+    if baton_on park; then baton_run park "$@"; return; fi # ported to baton (Phase 5a); TASK_BATON=0 runs the rest
     local id="" force=0 reason=manual
     while (($#)); do
         case $1 in
@@ -364,6 +367,7 @@ autopark_epic() { # epic dry(0|1): parks its open tasks that are done upstream o
 }
 
 cmd_autopark() { # [epic…] [--dry-run]: runs from epic open, epic sync and the board (every 15 min); no daemon
+    if baton_on autopark; then baton_run autopark "$@"; return; fi # ported to baton (Phase 5a); TASK_BATON=0 runs the rest
     local dry=0 a epics=() s md e
     for a in "$@"; do case $a in --dry-run | -n) dry=1 ;; *) epics+=("$a") ;; esac; done
     if ((${#epics[@]})); then
