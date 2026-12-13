@@ -279,6 +279,8 @@ epic_create() { # id source ref short title -> creates the folder if missing
     if [[ ! -f $md ]]; then
         render "$TEMPLATES/EPIC.md" "SOURCE=$2" "REF=$3" "SHORT=$4" "TITLE=${5//\"/\'}" \
             "DATE=$(date +%F)" "NOW=$(date '+%F %H:%M')" >"$md"
+        # in the vault the Tasks block is a Bases view over the tasks' front matter (ADR 0008 in baton)
+        [[ ${md##*/} == EPIC.md ]] || epic_tasks_view "$md"
         info "epic created: $id ($4 · $5)"
     fi
     render "$TEMPLATES/CLAUDE-epic.md" "LABEL=$4 · $5" | vault_claude "$md" >"$d/CLAUDE.md"
@@ -300,10 +302,22 @@ epic_tasks() { # epic id -> active task ids in it (current space)
 
 t_title() { local x; x=$(fm_get "$1" upstream_title); [[ -n $x ]] || x=$(fm_get "$1" title); echo "$x"; }
 
-refresh_epic_block() { # epic id: rewrites the "Tasks" block of EPIC.md from the TASK.md files
+epic_tasks_view() { # epic note: its generated Tasks block becomes the Bases view (the same text as baton's
+    # memory.EpicTasksView: templates/epic-tasks.base.md); a note without the block is left as it is
+    grep -q '^<!-- tasks:start -->' "$1" || return 0
+    awk -v vf="$TEMPLATES/epic-tasks.base.md" '
+        /^<!-- tasks:start -->/ && !done {while ((getline l < vf) > 0) print l; skip=1; next}
+        skip && /<!-- tasks:end -->/ {skip=0; done=1; next}
+        !skip {print}' "$1" >"$1.tmp" && cat "$1.tmp" >"$1"
+    rm -f "$1.tmp"
+}
+
+refresh_epic_block() { # epic id: rewrites the "Tasks" block of EPIC.md from the TASK.md files; an epic without the
+    # block (in the vault: a Bases view, ADR 0008 in baton) has nothing to rewrite
     local e=$1 md list id t next st ext
     md="$(epic_md "$e")"
     [[ -f $md ]] || return 0
+    grep -q '<!-- tasks:start -->' "$md" || return 0
     list=$(mktemp)
     while read -r t; do
         [[ $(fm_get "$t" epic) == "$e" ]] || continue

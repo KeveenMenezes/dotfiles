@@ -139,13 +139,16 @@ has "stats sees both" "$("$TASK" stats --json 2>/dev/null)" '"tasks_with_a_stage
 echo "the epic (a5)"
 "$TASK" move 100-alpha "$E2" --yes >"$T/move.out" 2>&1
 eq "task move: the vault note's epic, a wikilink" "$(fm "$AN" epic)" "\"[[$E2]]\""
-has "task move: the vault epic's note lists it" "$(sed -n '/^## Tasks/,/^## [^T]/p' "$EN")" '`100-alpha`'
-hasnt "task move: the old epic's note no longer does" "$(sed -n '/^## Tasks/,/^## [^T]/p' "$T/tasks/_epics/$E/EPIC.md")" '`100-alpha`'
-perl -0pi -e 's/(<!-- tasks:start -->\n).*?(<!-- tasks:end -->)/$1$2/s' "$EN"
-hasnt "(the Tasks block emptied)" "$(cat "$EN")" '`100-alpha`'
+hasnt "task move: the old epic's note no longer lists it" "$(sed -n '/^## Tasks/,/^## [^T]/p' "$T/tasks/_epics/$E/EPIC.md")" '`100-alpha`'
+view=$(sed -n '/^## Tasks/,/^## [^T]/p' "$EN")
+has "the vault epic's Tasks: a Bases view (a6)" "$view" '^```base$'
+has "the view: the tasks that link to this epic" "$view" '^    - epic == this$'
+hasnt "the view: no generated list, no markers" "$view" '`100-alpha`|tasks:start'
+check "the view: the same text as baton's (memory.EpicTasksView)" bash -c "sed -n '/^\`\`\`base\$/,/^\`\`\`\$/p' '$EN' | cmp -s - '$DOT/task/templates/epic-tasks.base.md'"
+cp "$EN" "$T/epic-before"
 perl -pi -e 's/^ticket: .*/ticket: "-"/' "$AN" # no Azure link to follow: sync keeps the epic it has
 "$TASK" epic sync 100-alpha >/dev/null 2>&1
-has "epic sync rewrites the vault note's Tasks block" "$(sed -n '/^## Tasks/,/^## [^T]/p' "$EN")" '`100-alpha`'
+check "epic sync leaves the vault epic's view as it is" cmp -s "$EN" "$T/epic-before"
 out=$(jq -n --arg c "$ED" '{cwd: $c, source: "startup"}' | bash "$DOT/task/hooks/session-start.sh")
 has "controller in _epics/<id>: the epic's note" "$out" "<file path=\"$EN\">"
 out=$(jq -n --arg c "$ED" '{cwd: $c, source: "compact"}' | bash "$DOT/task/hooks/session-start.sh")
@@ -220,6 +223,9 @@ hasnt "task hooks: nothing to change" "$out" 'would|update'
 
 if [[ -z $BATON ]]; then echo "migrate: skipped (task/tests/vault.sh <baton binary>)"; exit 0; fi
 echo "task doctor migrate (a2, a3)"
+# 110-old in the older front matter (ADR 0008 in baton): status: in place of stage:, no repos:, the stage in state.json
+perl -pi -e 's/^stage: .*/status: active/; $_ = "" if /^repos: /' "$O/TASK.md"
+jq '. + {stage: "check"}' "$O/.task/state.json" >"$T/st" && cat "$T/st" >"$O/.task/state.json"
 cp -R "$O" "$T/before-old"
 out=$("$TASK" doctor migrate 110-old 2>&1)
 has "dry run: the steps" "$out" 'move +note'
@@ -247,6 +253,13 @@ check "--apply: settings.json left as it was" cmp -s "$O/.claude/settings.json" 
 has "--apply: logged" "$(cat "$ON")" 'notes moved to the vault'
 check "--apply: the old epic moved too" test -f "$V/epics/$E/$E.md" -a ! -e "$T/tasks/_epics/$E/EPIC.md"
 check "--apply: the epic's code folder stays" test -f "$T/tasks/_epics/$E/CLAUDE.md"
+has "--apply: the moved epic's Tasks block became the view (a7)" "$(cat "$V/epics/$E/$E.md")" '^    - epic == this$'
+hasnt "--apply: no generated block left" "$(cat "$V/epics/$E/$E.md")" 'tasks:start'
+eq "--apply: the task's stage in the front matter, from state.json" "$(fm "$ON" stage)" check
+hasnt "--apply: no status line" "$(sed -n '2,/^---$/p' "$ON")" '^status: '
+eq "--apply: repos in the front matter" "$(fm "$ON" repos)" '[repo-a]'
+eq "--apply: state.json without a stage" "$(jq 'has("stage")' "$V/tasks/110-old/.task/state.json")" false
+check "--apply: the vault's Bases file" test -s "$V/bases/tasks.base"
 out=$(jq -n --arg c "$O/repo-a" '{cwd: $c, source: "startup"}' | bash "$DOT/task/hooks/session-start.sh")
 has "the migrated task's agent: the whole note" "$out" "<file path=\"$ON\">"
 has "the migrated task's agent: its epic's note in the vault" "$out" "<file path=\"$V/epics/$E/$E.md\" part="
@@ -255,7 +268,7 @@ hasnt "again: nothing to do" "$out" 'step\(s\)|move  '
 out=$("$TASK" hooks 2>&1)
 hasnt "after migrate, task hooks has nothing to change (bash and baton write the same)" "$out" 'would|update'
 out=$(cd "$O/repo-a" && "$TASK" stage . 2>&1)
-has "the migrated task works from its code folder" "$out" 'build'
+has "the migrated task works from its code folder (its stage from the front matter)" "$out" 'check'
 
 echo "the vault as an Obsidian graph (a7)"
 dangling=""
