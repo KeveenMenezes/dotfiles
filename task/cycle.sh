@@ -673,7 +673,8 @@ cmd_map() { # <id|.> add-node|add-edge|set|render [--watch]|mermaid|order|show โ
             panel_watch "map_sig $id" "map_frame $id" "map_key $id"
             return
         fi
-        if baton_on; then baton_run map "$id" render "$@"; else python3 -I "$DOT/task/map.py" "$f" render "$@"; fi ;;
+        # render came in the baton that has status (2b)
+        if baton_on status; then baton_run map "$id" render "$@"; else python3 -I "$DOT/task/map.py" "$f" render "$@"; fi ;;
     mermaid | order | show) python3 -I "$DOT/task/map.py" "$f" "$sub" "$@" ;;
     *) die "task map: unknown command '$sub'" ;;
     esac
@@ -682,7 +683,7 @@ cmd_map() { # <id|.> add-node|add-edge|set|render [--watch]|mermaid|order|show โ
 map_sig() { printf '%s' "$(mtime "$(map_file "$1")" 2>/dev/null)"; }
 map_frame() { # id cols lines
     local a=(render --cols "$2" --lines "$((${3:-40} - 1))" --title "$(cycle_title "$1" map)")
-    if baton_on; then baton_run map "$1" "${a[@]}"; else python3 -I "$DOT/task/map.py" "$(map_file "$1")" "${a[@]}"; fi
+    if baton_on status; then baton_run map "$1" "${a[@]}"; else python3 -I "$DOT/task/map.py" "$(map_file "$1")" "${a[@]}"; fi
 }
 
 cycle_title() { # id panel -> header line, with the account cue (spec ยง7)

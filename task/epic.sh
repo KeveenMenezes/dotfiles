@@ -720,7 +720,7 @@ gh_in() { # dir gh-args… : gh with the account direnv picks for that folder
 pr_line() { # worktree -> "repo #n state [draft] checks review" (empty when the branch has no PR). With
     # TASK_PR_CACHE_TTL (seconds; the board sets it) the answer is reused that long: gh is not called per refresh.
     local wt=$1 f
-    if baton_on; then baton_run tracker pr "$wt"; return 0; fi
+    if baton_on tracker; then baton_run tracker pr "$wt"; return 0; fi
     if [[ -n ${TASK_PR_CACHE_ONLY:-} ]]; then # the hub's preview: the cache as it is, never a network call
         f="${XDG_CACHE_HOME:-$HOME/.cache}/task/pr/$(printf '%s' "$wt" | tr '/ ' '__')"
         if [[ -f $f ]]; then cat "$f"; else printf '%s: ? (no PR data cached yet)\n' "$(basename "$wt")"; fi
@@ -808,7 +808,7 @@ STATUS_COLUMN_JQ='def prflags: .pr_review = any(.prs[]; test("awaiting review"))
          else "planned" end) end;'
 
 cmd_status() { # [epic] [--pr] [--json] [--all]  (--all: done and parked tasks too, as the board shows them)
-    if baton_on; then baton_run status "$@"; return; fi
+    if baton_on status; then baton_run status "$@"; return; fi
     local want="" pr=0 json=0 all=0 a s md id e agents rows=() prs t wt st ws_json tabs_json wts sorted prdir="" disp=""
     for a in "$@"; do case $a in --pr) pr=1 ;; --json) json=1 ;; --all) all=1 ;; *) want=$a ;; esac; done
     if [[ -n $want ]]; then require_epic "$want"; want=$EPIC; fi

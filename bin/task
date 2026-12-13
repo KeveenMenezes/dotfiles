@@ -253,7 +253,7 @@ add_worktree() { # id ticket slug repo base variant existing_branch
 
 # ── commands ─────────────────────────────────────────────────────────────────
 cmd_list() {
-    if baton_on; then baton_run list "$@"; return; fi
+    if baton_on list; then baton_run list "$@"; return; fi
     local all=0 json=0 sp md d id status tabs agents rows=()
     for a in "$@"; do case $a in --all) all=1 ;; --json) json=1 ;; esac; done
     tabs=$(hj tab list || echo '{}')
@@ -876,7 +876,7 @@ GH_TRACK_Q='query($o: String!, $r: String!, $n: Int!) { viewer { login id } repo
 
 cmd_tracker_start() { # id: the work behind tracker_start_bg (synchronous; the result goes to the task's Log)
     local id=${1:?usage: task __tracker-start <id>} md ticket
-    if baton_on; then baton_run tracker start "$id"; return; fi
+    if baton_on tracker; then baton_run tracker start "$id"; return; fi
     require_task "$id"
     md="$(task_dir "$id")/TASK.md"
     ticket=$(fm_get "$md" ticket)
@@ -1163,7 +1163,7 @@ bg) shift; cmd_bg "$@" ;;
 run-tab) shift; cmd_run_tab "$@" ;;
 epic) shift; cmd_epic "$@" ;;
 handoff) shift; cmd_handoff "$@" ;;
-stats) shift; if baton_on; then baton_run stats "$@"; else TASK_ROOTS="$WORK_ROOT:${TASK_PERSONAL_ROOT:-}" exec python3 -I "$DOT/task/stats.py" "$@"; fi ;;
+stats) shift; if baton_on stats; then baton_run stats "$@"; else TASK_ROOTS="$WORK_ROOT:${TASK_PERSONAL_ROOT:-}" exec python3 -I "$DOT/task/stats.py" "$@"; fi ;;
 new) shift; cmd_new "$@" ;;
 add-repo) shift; cmd_add_repo "$@" ;;
 close) shift; cmd_close "$@" ;;

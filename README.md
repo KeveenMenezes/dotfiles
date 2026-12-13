@@ -394,7 +394,8 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   github.com/KeveenMenezes/baton/cmd/baton@latest`), with the same output; `task/baton.sh` passes it the roots
   (`BATON_ROOTS`) and runs the herdr effects it returns (relabel, roles, briefings, notifications, close) from the
   `BATON_EFFECTS` file. `TASK_BATON=0` keeps the bash path, `TASK_BATON=1` requires baton, `TASK_BATON_BIN` picks the
-  binary. Both write the same files under the same locks while the port goes on.
+  binary. A command the installed baton does not list in `baton help` (an older one) stays on the bash path until
+  it is reinstalled. Both write the same files under the same locks while the port goes on.
 - **Spaces:** work (`TASK_ROOT`, Azure, `feature/`) and personal (`TASK_PERSONAL_ROOT` under
   `~/Documents/personal`, GitHub, `feat/`). The folders' `.envrc` pick the gh and Claude accounts, so agents
   only need the right working folder.

@@ -34,7 +34,8 @@ cp -R "$T/a/t1" "$T/b/t1"
 
 mask() { # root -> stdin with the root and the times masked
     sed -E -e "s#$T/[ab]#ROOT#g" -e 's/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}[+-][0-9]{4}/AT/g' \
-        -e 's/"ts": ?[0-9]+/"ts":TS/g' -e 's/[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}/STAMP/g'
+        -e 's/"ts": ?[0-9]+/"ts":TS/g' -e 's/[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}/STAMP/g' \
+        -e 's/"idle_s": [0-9]+/"idle_s": N/g' # seconds since the last write: they move between the two runs
 }
 n=0
 same() { # description, command args… : run both, compare stdout, stderr, exit code and the task folder
@@ -120,7 +121,7 @@ same "unknown task" stage nope
 same "compact-memory dry run" compact-memory --dry-run t1
 same "compact-memory" compact-memory t1
 
-# Fase 2b: the reads (no herdr here: the snapshot is empty; no transcripts: idle_s null)
+# Fase 2b: the reads (no herdr here: the snapshot is empty; idle_s from the files' mtimes, masked)
 same "status" status
 same "status --json" status --json
 same "status --all --json" status --all --json
@@ -169,3 +170,29 @@ if [[ $MODE == task ]]; then
     if [[ $a == "$b" ]]; then PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m ready <id> of the other space, roles on\n'
     else FAIL=$((FAIL + 1)); printf '  \033[31m✗\033[0m ready <id> of the other space, roles on\n'; diff <(echo "$a") <(echo "$b") | sed 's/^/    /' | head -20; fi
 fi
+
+# An older baton in PATH (a 2a one: no status, list, stats or tracker): those stay on the bash path instead of failing,
+# unless TASK_BATON=1 (an error naming the missing command).
+cat >"$T/bin/baton-old" <<'OLD'
+#!/bin/bash
+[[ $1 == help ]] && { printf 'baton\n\nCommands:\n  log [<dir|id>] "<text>"\n  map <id|.> add-node …\n  stage <id|.>\n'; exit 0; }
+echo "baton: unknown command \"$1\" (baton help)" >&2
+exit 1
+OLD
+chmod +x "$T/bin/baton-old"
+old() { # description, command args…: an unset TASK_BATON with the old baton gives what TASK_BATON=0 gives
+    local d=$1 a b
+    shift
+    a=$(cd "$T/a/t1" && TASK_CONFIG="$T/config-a.sh" TASK_BATON=0 "$TASK" "$@" 2>&1 | mask; echo "rc ${PIPESTATUS[0]}")
+    b=$(cd "$T/a/t1" && env -u TASK_BATON TASK_CONFIG="$T/config-a.sh" TASK_BATON_BIN="$T/bin/baton-old" "$TASK" "$@" 2>&1 | mask
+        echo "rc ${PIPESTATUS[0]}")
+    if [[ $a == "$b" ]]; then PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m old baton: %s\n' "$d"
+    else FAIL=$((FAIL + 1)); printf '  \033[31m✗\033[0m old baton: %s\n' "$d"; diff <(echo "$a") <(echo "$b") | sed 's/^/    /' | head -10; fi
+}
+old "status --json on the bash path" status --json
+old "status on the bash path" status
+old "list --json on the bash path" list --json
+old "map render on the bash path" map t1 render --no-color --cols 30 --lines 4
+e=$(cd "$T/a/t1" && TASK_CONFIG="$T/config-a.sh" TASK_BATON=1 TASK_BATON_BIN="$T/bin/baton-old" "$TASK" status 2>&1; echo "rc $?")
+if [[ $e == *"has no 'status' (an older baton"* && $e == *"rc 1" ]]; then PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m old baton: TASK_BATON=1 status fails, naming it\n'
+else FAIL=$((FAIL + 1)); printf '  \033[31m✗\033[0m old baton: TASK_BATON=1 status fails, naming it — %s\n' "$e"; fi

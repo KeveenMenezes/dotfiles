@@ -8,13 +8,24 @@
 #   TASK_BATON=1  always baton (an error when it is missing)   TASK_BATON=0  the bash path (memory.py, jq, map.py,
 #                 stats.py, graph-easy, ado.sh)
 #   unset         baton when it is in PATH (TASK_BATON_BIN names another binary)
+# `baton_on <command>` also wants that command in `baton help`: an older baton (a 2a one has no status, list, stats or
+# tracker) leaves the newer commands on the bash path until it is reinstalled, instead of failing.
 # The hooks and cycle-summary.sh decide the same way on their own (they do not source this file).
 
-baton_on() { # -> 0 when the commands go to baton
+baton_on() { # [command] -> 0 when the commands (that one: the baton in use has it) go to baton
     [[ ${TASK_BATON:-} == 0 ]] && return 1
-    command -v "${TASK_BATON_BIN:-baton}" >/dev/null 2>&1 && return 0
+    if command -v "${TASK_BATON_BIN:-baton}" >/dev/null 2>&1; then
+        [[ -z ${1:-} ]] || baton_has "$1" && return 0
+        [[ ${TASK_BATON:-} == 1 ]] && die "TASK_BATON=1 but ${TASK_BATON_BIN:-baton} has no '$1' (an older baton: go install github.com/KeveenMenezes/baton/cmd/baton@latest, or TASK_BATON=0)"
+        return 1
+    fi
     [[ ${TASK_BATON:-} == 1 ]] && die "TASK_BATON=1 but ${TASK_BATON_BIN:-baton} is not in PATH (go install github.com/KeveenMenezes/baton/cmd/baton@latest, or TASK_BATON=0)"
     return 1
+}
+
+baton_has() { # command -> 0 when `baton help` lists it; read once per process (the board and the hub loop)
+    [[ -n ${BATON_COMMANDS:-} ]] || BATON_COMMANDS=" $(command "${TASK_BATON_BIN:-baton}" help 2>/dev/null | awk '/^  [a-z]/ { printf "%s ", $1 }')"
+    [[ $BATON_COMMANDS == *" $1 "* ]]
 }
 
 baton_run() { # baton args…: baton with the roots of both spaces and its messages saying `task`; the config.sh
@@ -61,5 +72,5 @@ baton_effects() { # line…: each is ["id", "kind", args…] (baton internal/cyc
 }
 
 mem() { # memory.py's commands (log, lint, rotate, next) through baton or memory.py
-    if baton_on; then baton_run "$@"; else python3 -I "$TASK_MEMORY_PY" "$@"; fi
+    if baton_on "$1"; then baton_run "$@"; else python3 -I "$TASK_MEMORY_PY" "$@"; fi
 }

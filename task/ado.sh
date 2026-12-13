@@ -71,19 +71,19 @@ ado_me() {
 }
 
 ado_wiql() {
-    if baton_on; then baton_run tracker wiql "$1"; return; fi
+    if baton_on tracker; then baton_run tracker wiql "$1"; return; fi
     ado_http POST "wit/wiql?\$top=200" "$(jq -nc --arg q "$1" '{query: $q}')" | jq -r '.workItems[]?.id'
 }
 
 ado_items() { # ids fields
-    if baton_on; then baton_run tracker items "$1" "${2:-}"; return; fi
+    if baton_on tracker; then baton_run tracker items "$1" "${2:-}"; return; fi
     local f=${2:-System.Id,System.WorkItemType,System.Title,System.State,System.AssignedTo,System.ChangedDate}
     [[ -n $1 ]] || { echo '{"value": []}'; return 0; }
     ado_http GET "wit/workitems?ids=$1&fields=$f"
 }
 
 ado_create() { # type title [description] [parent]
-    if baton_on; then baton_run tracker create "$@"; return; fi
+    if baton_on tracker; then baton_run tracker create "$@"; return; fi
     local type=$1 title=$2 desc=${3:-} parent=${4:-} ops
     ado_me
     ops=$(jq -nc --arg t "$title" --arg d "$desc" --arg me "$ADO_ME" --arg p "$parent" --arg org "$ADO_ORG" '
