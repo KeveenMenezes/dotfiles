@@ -289,6 +289,13 @@ if cargo --version >/dev/null 2>&1; then
 else
     echo -e "${YELLOW}⚠️  cargo not found (brew install rustup): wiipo-pulse not installed${NC}"
 fi
+# baton: the Go core the task delegates to (task/baton.sh); without it the task keeps the bash path
+if command -v go >/dev/null 2>&1; then
+    GOBIN="$HOME/.local/bin" go install github.com/KeveenMenezes/baton/cmd/baton@latest ||
+        echo -e "${YELLOW}⚠️  baton did not install: GOBIN=~/.local/bin go install github.com/KeveenMenezes/baton/cmd/baton@latest${NC}"
+else
+    echo -e "${YELLOW}⚠️  go not found: baton not installed (the task keeps its bash path)${NC}"
+fi
 
 # Neovim (LazyVim). The dashboard images are not versioned (nvim/.gitignore)
 echo -e "\n${GREEN}📝 Setting up Neovim...${NC}"
