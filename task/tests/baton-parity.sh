@@ -1,0 +1,129 @@
+#!/opt/homebrew/bin/bash
+# Parity of task v2's Fase 2: the same commands through the bash path (TASK_BATON=0, root a) and through baton (root
+# b, a copy of a), compared after each one: stdout, stderr, exit code and the task's files (TASK.md, LOG.md, .task/),
+# with the roots and the times masked; stderr as a set of lines (an effect's message, run by the bash after baton
+# exits, comes after baton's last line instead of before it). On a difference it shows the diff and carries on from
+# the bash side's files.
+#
+#   task/tests/baton-parity.sh <baton binary> [task|direct]
+#     task    (default) b is `task` with TASK_BATON=1: baton plus the effects the bash runs (the real path)
+#     direct  b is the baton binary itself (no effects run: the exits, park and close, differ)
+set -uo pipefail
+DOT=$(cd "$(dirname "$0")/../.." && pwd)
+BATON=$(cd "$(dirname "$1")" && pwd)/$(basename "$1") MODE=${2:-task}
+TASK="$DOT/bin/task"
+T=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/parity.XXXXXX")" && pwd -P)
+PASS=0 FAIL=0
+trap 'if [[ $FAIL -eq 0 ]]; then rm -rf "$T"; echo "── $PASS ok"; else echo "── $PASS ok, $FAIL failed (kept: $T)"; false; fi' EXIT
+mkdir -p "$T"/{a,b,bin,cache}
+for x in a b; do
+    printf 'TASK_ROOT="%s"\nTASK_REPOS_DIR="%s"\nTASK_PROJECT_DIRS=()\n' "$T/$x" "$T/projects" >"$T/config-$x.sh"
+done
+printf '#!/bin/bash\nexit 1\n' >"$T/bin/herdr"
+chmod +x "$T/bin/herdr"
+export XDG_CACHE_HOME="$T/cache" HERDR_BIN_PATH="$T/bin/herdr" TASK_DOTFILES="$DOT" \
+    TASK_DIRENV=0 TASK_NOTIFY=0 TASK_CYCLE_ROLES=0 TASK_VISUAL=0 PATH="$T/bin:$PATH" TASK_LOG_KEEP=4 \
+    BATON_ROOTS="$T/b" BATON_PROG=task TASK_PREFLIGHT=off COLUMNS=1000
+unset TASK_PERSONAL_ROOT HERDR_ENV
+mkdir -p "$T/a/t1"
+sed -e 's/{{TICKET}}/-/' -e 's/{{TITLE}}/Parity task/' -e 's/{{EPIC}}/-/' -e 's/{{DATE}}/2026-12-12/' -e 's/{{LABEL}}/t1/' \
+    -e 's/{{NOW}}/2026-12-12 10:00/' "$DOT/task/templates/TASK.md" >"$T/a/t1/TASK.md"
+perl -0pi -e 's/## Next step\n\n/## Next step\nWrite the code.\n/' "$T/a/t1/TASK.md"
+git init -q -b feature/t1 "$T/a/t1/repo" && git -C "$T/a/t1/repo" commit -q --allow-empty -m init
+cp -R "$T/a/t1" "$T/b/t1"
+
+mask() { # root -> stdin with the root and the times masked
+    sed -E -e "s#$T/[ab]#ROOT#g" -e 's/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}[+-][0-9]{4}/AT/g' \
+        -e 's/"ts": ?[0-9]+/"ts":TS/g' -e 's/[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}/STAMP/g'
+}
+n=0
+same() { # description, command args… : run both, compare stdout, stderr, exit code and the task folder
+    local d=$1 oa ob ea eb ca cb fa fb
+    shift
+    n=$((n + 1))
+    oa=$(cd "$T/a/t1" && TASK_CONFIG="$T/config-a.sh" TASK_BATON=0 "$TASK" "$@" 2>"$T/ea") ca=$?
+    if [[ $MODE == direct ]]; then ob=$(cd "$T/b/t1" && "$BATON" "$@" 2>"$T/eb") cb=$?
+    else ob=$(cd "$T/b/t1" && TASK_CONFIG="$T/config-b.sh" TASK_BATON=1 TASK_BATON_BIN="$BATON" "$TASK" "$@" 2>"$T/eb") cb=$?; fi
+    ea=$(mask <"$T/ea" | sort) eb=$(mask <"$T/eb" | sort)
+    oa=$(mask <<<"$oa") ob=$(mask <<<"$ob")
+    fa=$(cd "$T/a/t1" && for f in TASK.md LOG.md .task/*.json; do [[ -f $f ]] && { echo "== $f"; mask <"$f"; }; done)
+    fb=$(cd "$T/b/t1" && for f in TASK.md LOG.md .task/*.json; do [[ -f $f ]] && { echo "== $f"; mask <"$f"; }; done)
+    if [[ $oa == "$ob" && $ea == "$eb" && $ca == "$cb" && $fa == "$fb" ]]; then
+        PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m %s\n' "$d"
+    else
+        FAIL=$((FAIL + 1)); printf '  \033[31m✗\033[0m %s\n' "$d"
+        [[ $ca == "$cb" ]] || echo "    exit: bash $ca, baton $cb"
+        [[ $oa == "$ob" ]] || diff <(echo "$oa") <(echo "$ob") | sed 's/^/    out /' | head -20
+        [[ $ea == "$eb" ]] || diff <(echo "$ea") <(echo "$eb") | sed 's/^/    err /' | head -20
+        [[ $fa == "$fb" ]] || diff <(echo "$fa") <(echo "$fb") | sed 's/^/    file /' | head -30
+        # carry on from the bash side's files so one difference does not repeat
+        rm -rf "$T/b/t1" && cp -R "$T/a/t1" "$T/b/t1"
+    fi
+}
+
+same "stage shown before any" stage t1
+same "stage --json before any" stage t1 --json
+same "first stage" stage . build
+same "accept add" accept t1 add "the thing works" --step "run it" --step "see it"
+same "accept add 2" accept . add "the docs say how"
+same "accept list" accept t1 list
+same "accept list --json" accept t1 list --json
+same "ready build (plan)" ready . build --note "plan: x" --check "no: small"
+same "ready build again (same proposal)" ready . build --note "plan: x" --check "no: small"
+same "stage --json with a proposal" stage t1 --json
+same "stage --check at the plan gate" stage t1 --check "yes: risky"
+same "approve" approve .
+same "approve outside build fails later; now --check" stage t1 --check no
+same "map add-node" map t1 add-node api service "The API" --summary "routes" --link "http://x"
+same "map add-node 2" map t1 add-node db data "DB" --status doing
+same "map add-node bad kind" map t1 add-node x nope "X"
+same "map add-edge" map t1 add-edge api db
+same "map add-edge again" map t1 add-edge api db
+same "map add-edge cycle" map t1 add-edge db api
+same "map set" map t1 set db failed
+same "map order" map t1 order
+same "map order --json" map t1 order --json
+same "map show" map t1 show
+same "map mermaid" map t1 mermaid
+same "stage --check yes" stage t1 --check yes
+same "ready check (build done)" ready . check --note "built"
+same "finding add blocking" review-finding t1 add blocking repo/x.go:12 "nil deref"
+same "finding add minor" review-finding . add minor y.go "naming"
+same "finding list" review-finding t1 list
+same "finding list --json" review-finding t1 list --json
+same "finding bad severity" review-finding t1 add major y.go "x"
+same "ready check: blocking → build" ready . check --note "review done"
+same "finding set" review-finding t1 set f1 fixed
+same "finding set missing" review-finding t1 set f9 fixed
+same "ready check again" ready . check
+same "ready check: review done" ready . check --note "all good" --json
+same "accept pass" accept t1 pass a1 --note "ran it"
+same "accept fail" accept t1 fail a2 --note "missing"
+same "accept pass missing" accept t1 pass a9
+same "ready ship with a failure" ready . ship --note "evidence"
+same "stage ship" stage t1 ship
+same "ship → build: a PR round" ready t1 build --note "PR round: rename"
+same "unusual step, no terminal" stage t1 "done"
+same "stage paused" stage t1 paused
+same "stage back to build" stage t1 build
+same "accept rm" accept t1 rm a2
+same "log" log "free text"
+same "log with id" log t1 "more text"
+for i in 1 2 3 4 5; do same "log $i (rotation)" log t1 "entry $i"; done
+same "lint" lint t1
+same "lint here" lint
+same "approve outside build" stage t1 check --yes
+same "approve: not in build" approve t1
+same "bad stage" stage t1 bogus
+same "ready without next" ready t1
+same "unknown task" stage nope
+same "compact-memory dry run" compact-memory --dry-run t1
+same "compact-memory" compact-memory t1
+
+# the cycle summary (hooks, briefings): cycle-summary.sh in both modes, after a cycle with criteria and findings
+for m in line block brief; do
+    a=$(TASK_BATON=0 bash "$DOT/task/cycle-summary.sh" --$m "$T/a/t1" 2>&1 | mask)
+    b=$(TASK_BATON=1 TASK_BATON_BIN="$BATON" bash "$DOT/task/cycle-summary.sh" --$m "$T/b/t1" 2>&1 | mask)
+    if [[ $a == "$b" ]]; then PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m summary --%s\n' "$m"
+    else FAIL=$((FAIL + 1)); printf '  \033[31m✗\033[0m summary --%s\n' "$m"; diff <(echo "$a") <(echo "$b") | sed 's/^/    /' | head -20; fi
+done
