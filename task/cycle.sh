@@ -713,6 +713,8 @@ cmd_map() { # <id|.> add-node|add-edge|set|render [--watch]|mermaid|order|show â
         return 0 ;;
     render)
         if [[ " $* " == *" --watch "* ]]; then
+            # the map panel in baton came with its board (Fase 5b): an older baton has map render but no --watch
+            if baton_on board; then baton_tui map "$id" render --watch; return; fi
             panel_watch "map_sig $id" "map_frame $id" "map_key $id"
             return
         fi
@@ -845,6 +847,9 @@ cmd_cycle() { # <id|.> [--watch] [--json] | --history [--json] | --key K (one pa
         case $1 in --watch) watch=1 ;; --json) json=1 ;; --tick) tick=1 ;; --history) hist=1 ;; --key) key=${2:-}; shift ;; *) id=$1 ;; esac
         shift
     done
+    # the panel and the history in baton (Fase 5b); --json, --key and --tick stay here (the panel's keys run them)
+    if ((hist)) && baton_on cycle; then baton_run cycle "${id:-.}" --history $( ((json)) && echo --json); return; fi
+    if ((watch && !json)) && baton_on cycle; then baton_tui cycle "${id:-.}" --watch; return; fi
     if ((hist)); then
         cycle_id "$id"
         state_read "$CYCLE_ID" | python3 -I "$DOT/task/loop.py" history /dev/stdin $( ((json)) && echo --json)

@@ -221,12 +221,15 @@ cmd_hub() { # the hub; --lines / --act / --preview / --help for scripts and test
     --act) shift; hub_act "$@"; return ;;
     --preview) shift; hub_preview "$@"; return ;;
     --help-keys) hub_help; return ;;
-    --pane) shift; hub_pane "$@"; return ;;
+    --pane) shift; if baton_on hub; then baton_tui hub --pane "$@"; else hub_pane "$@"; fi; return ;;
     --toggle) # mode | closed
         case $2 in mode) [[ $(hub_opt mode epic) == epic ]] && echo column >"$HUB/mode" || echo epic >"$HUB/mode" ;;
         closed) [[ $(hub_opt closed 0) == 0 ]] && echo 1 >"$HUB/closed" || echo 0 >"$HUB/closed" ;; esac
         return ;;
     esac
+    # baton's hub (Fase 5b); --lines, --act, --preview, --help-keys and --toggle above stay here: baton runs the actions
+    # through `task hub --act` until Fase 5a
+    if baton_on hub; then baton_tui hub "$@"; return; fi
     hub_autopark # the auto-park timer (the board pane used to be it): at most every 15 min, in the background
     ( "$SELF" visual sync >/dev/null 2>&1 & ) # the sidebar's stage / needs_you / WIP, re-reported (metadata only)
     HUB=$(mktemp -d "${TMPDIR:-/tmp}/task-hub.XXXXXX")

@@ -118,7 +118,7 @@ cmd_visual() { # sync [--dry-run] [--names] | report <id> | trail [dir]
     case ${1:-} in
     report) shift; [[ -n ${1:-} ]] || die "usage: task visual report <id>"; require_task "$1"; visual_report "$1" ;;
     sync) shift; visual_sync "$@" ;;
-    trail) shift; visual_trail "$@" ;;
+    trail) shift; if baton_on visual; then baton_run visual trail "$@"; else visual_trail "$@"; fi ;;
     *) die "usage: task visual sync [--dry-run] [--names] | report <id> | trail [dir]" ;;
     esac
 }

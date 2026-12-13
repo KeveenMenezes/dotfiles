@@ -133,7 +133,7 @@ board_frame() {
 
 board_running() { # pane -> 0 while a `task board` runs in it
     hj pane process-info --pane "$1" | jq -e '[.result.process_info.foreground_processes[]? |
-        (.cmdline // ((.argv // []) | join(" ")))] | any(test("task.* board"))' >/dev/null
+        (.cmdline // ((.argv // []) | join(" ")))] | any(test("task.* board|baton board"))' >/dev/null
 }
 
 board_restart() { # epic: quits a board pane of the epic's workspace (q: it restores the terminal) and starts the
@@ -195,6 +195,8 @@ board_size() { # sets B_COLS / B_LINES: the terminal's size, else COLUMNS / LINE
 }
 
 cmd_board() { # [epic] [--json] [--once] [--interval S] [--restart] [--defer-autopark]
+    # baton's board (Fase 5b) but --restart, which moves the herdr pane (Fase 5a)
+    if [[ " $* " != *" --restart "* ]] && baton_on board; then baton_tui board "$@"; return; fi
     local want="" json=0 once=0 interval=${TASK_BOARD_INTERVAL:-30} rows title sel="" col=0 row=0 key rest msg="" last_auto=0
     local every=${TASK_AUTOPARK_EVERY:-900} ids=() n=0 out i reload=1 next_reload=0 shown="" restart=0 rc=0
     while (($#)); do

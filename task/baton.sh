@@ -31,7 +31,8 @@ baton_has() { # command -> 0 when `baton help` lists it; read once per process (
 # the config.sh settings baton reads (config.sh sets them without export), plus each role's TASK_MODEL_/EFFORT_/1M_/BRIEF_
 BATON_PASS=(TASK_WORK_GH_ORGS TASK_PERSONAL_REPOS_DIR TASK_BATON_EFFECTS TASK_CYCLE_ROLES TASK_NOTIFY TASK_VISUAL
     TASK_AGENT_KIND TASK_BRIEF_SUFFIX TASK_CLAUDE_DIRS TASK_STAGE_BY TASK_LOG_KEEP TASK_MD_MAX_KB EPIC_MD_MAX_KB
-    TASK_PR_CACHE_TTL TASK_WATCH_INTERVAL TASK_WATCH_SYNC_EVERY TASK_AUTOPARK_EVERY TASK_WATCH_LABEL TASK_DOTFILES)
+    TASK_PR_CACHE_TTL TASK_WATCH_INTERVAL TASK_WATCH_SYNC_EVERY TASK_AUTOPARK_EVERY TASK_WATCH_LABEL TASK_DOTFILES
+    TASK_WIP_LIMIT TASK_WORK_NAME TASK_BOARD_INTERVAL TASK_HUB_REFRESH TASK_BRANCH_PREFIX)
 
 baton_run() { # baton args…: baton with the roots of both spaces, its messages saying `task`, and the config.sh
     # settings it reads (BATON_PASS; TASK_ROLES_DIR is this checkout's roles folder unless set). They win over baton's
@@ -45,6 +46,16 @@ baton_run() { # baton args…: baton with the roots of both spaces, its messages
     env "${pass[@]}" TASK_ROLES_DIR="${TASK_ROLES_DIR:-${ROLES_DIR:-$DOT/task/roles}}" \
         BATON_ROOTS="${WORK_ROOT:-${TASK_ROOT:-}}${TASK_PERSONAL_ROOT:+:$TASK_PERSONAL_ROOT}" BATON_PROG=task \
         "${TASK_BATON_BIN:-baton}" "$@"
+}
+
+baton_tui() { # command args…: one of baton's screens (Fase 5b: board, hub/pick, the cycle and map panels, visual trail).
+    # Their actions (open, park, close, agent, new…) still run here, through TASK_BIN, until Fase 5a ports them; the hub's
+    # folders are this script's repositories roots (TASK_HUB_DIRS)
+    local d hub=""
+    for d in "${WORK_REPOS:-${TASK_REPOS_DIR:-}}" "${TASK_PERSONAL_REPOS_DIR:-}" "${TASK_PROJECT_DIRS[@]}"; do
+        [[ -n $d ]] && hub+="${hub:+:}$d"
+    done
+    TASK_BIN="$DOT/bin/task" TASK_HUB_DIRS="${TASK_HUB_DIRS:-$hub}" baton_run "$@"
 }
 
 baton_cmd() { # command args…: baton, then the effects it wrote, in order; baton's exit code (the bash die: exit 1)

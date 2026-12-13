@@ -606,10 +606,13 @@ eq "live board: no clear-screen per refresh" "$(grep -ao $'\x1b\[2J' "$T/board.t
 reloads=$(grep -c reload "$T/board.trace") writes=$(grep -c write "$T/board.trace") # writes: first frame, the key, a minute turning
 check "live board: frames written only when they change ($writes writes, $reloads refreshes)" test "$writes" -ge 2 -a "$writes" -lt "$reloads"
 check "live board: every frame ends with clear-to-end-of-screen" bash -c "[[ \$(grep -ao $'\x1b\[J' '$T/board.tty' | wc -l) -ge 2 ]]"
-check "live board: cursor and main screen restored on quit" bash -c "tail -c 20 '$T/board.tty' | grep -q $'\x1b\[?25h\x1b\[?1049l'"
+# restored: after the last switch to the alternate screen / hidden cursor comes a switch back / a shown cursor (the bash
+# board writes them last; baton's, through Bubble Tea, in its own order)
+restored() { perl -0777 -ne 'exit !(rindex($_, "\e[?1049l") > rindex($_, "\e[?1049h") && rindex($_, "\e[?25h") > rindex($_, "\e[?25l"))' "$1"; }
+check "live board: cursor and main screen restored on quit" restored "$T/board.tty"
 # (SIGINT back to default first: a run started with & has it ignored, and bash cannot trap an ignored signal)
 (sleep 3; printf '\003'; sleep 1) | BOARD_COLS=120 BOARD_LINES=30 perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV' script -q "$T/board-int.tty" "$TASK" board 70-test-epic --interval 1 >/dev/null 2>&1
-check "live board: restored on ctrl-c too" bash -c "tail -c 20 '$T/board-int.tty' | grep -q $'\x1b\[?25h\x1b\[?1049l'"
+check "live board: restored on ctrl-c too" restored "$T/board-int.tty"
 # resize: the board in the control tab redraws at the new width
 # (herdr resizes a pane's terminal only while a client shows it: attach one, sized, to the control tab)
 tk workspace focus "$WS" >/dev/null 2>&1; tk tab focus "$(tabid board)" >/dev/null 2>&1
