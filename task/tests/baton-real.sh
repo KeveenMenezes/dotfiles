@@ -6,7 +6,8 @@
 #   - memory.py vs baton on copies of every TASK.md / EPIC.md (with its LOG.md): rotate --dry-run and lint --brief
 #     output, then `log` + `next` (the generated block) give identical files
 #   - the reads (2b), through bin/task both ways: status and list (--json, --all, text), the board and the hub rows,
-#     stats; the PR lines from the cache only (a copy of ~/.cache/task/pr, so no network and the real cache untouched)
+#     stats; the PR lines from the cache only (a copy of ~/.cache/task/pr, so no network and the real cache untouched),
+#     the transcripts from a frozen clone (so live sessions do not move the numbers between the two runs)
 #
 #   task/tests/baton-real.sh <baton binary>      (roots from ~/.config/task/config.sh, or TASK_CONFIG)
 set -uo pipefail
@@ -69,6 +70,15 @@ echo "reads through bin/task (TASK_BATON=0 vs baton)"
 mkdir -p "$T/cache/task"
 [[ -d ${XDG_CACHE_HOME:-$HOME/.cache}/task/pr ]] && cp -R "${XDG_CACHE_HOME:-$HOME/.cache}/task/pr" "$T/cache/task/"
 idle() { sed -E 's/"idle_s": [0-9]+/"idle_s": N/'; } # seconds since the last transcript write move between the runs
+# the transcripts the reads see (stats, idle): a frozen copy-on-write clone, so the sessions running meanwhile (this one
+# included) do not change the numbers between the bash run and baton's
+CD=() i=0
+for d in ${TASK_CLAUDE_DIRS:-$HOME/.claude $HOME/.claude-wiipo}; do
+    [[ -d $d/projects ]] || continue
+    i=$((i + 1)) && mkdir -p "$T/claude/$i" && cp -Rcp "$d/projects" "$T/claude/$i/" 2>/dev/null || cp -Rp "$d/projects" "$T/claude/$i/"
+    CD+=("$T/claude/$i")
+done
+export TASK_CLAUDE_DIRS="${CD[*]}"
 k=$PASS
 for c in "status --all --json" "status --json" "status" "status --all --json --pr" "status --pr" "list --all --json" \
     "list --json" "list" "board --once" "board --json --once" "hub --lines" "hub --lines --mode column" \
