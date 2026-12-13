@@ -14,11 +14,13 @@ work_name = "wiipo"
 # Run in every new worktree: dependencies and .env links of the Wiipo repositories.
 bootstrap = "~/dotfiles/herdr/plugins/workflow/worktree-bootstrap.sh"
 
-# Spaces: the work one first (its gh_orgs are the work GitHub account's), then the personal one. The notes stay in
-# each task folder (TASK.md beside the worktrees).
+# Spaces: the work one first (its gh_orgs are the work GitHub account's), then the personal one. The notes live in
+# each space's vault (notes: <notes>/tasks/<id>/<id>.md, epics/<id>/<id>.md; Obsidian opens it); the task folder in
+# root keeps the worktrees and the agents' working folder (ADR 0007).
 [[spaces]]
 name = "work"
 root = "~/Documents/wiipo/tasks"
+notes = "~/Documents/wiipo/notes"
 repos = "~/Documents/wiipo/projects"
 branch_prefix = "feature"
 inbox = "~/Documents/wiipo/Inbox.md"
@@ -29,6 +31,7 @@ azure = { org = "https://dev.azure.com/wiipo", project = "Wiipo" }
 [[spaces]]
 name = "personal"
 root = "~/Documents/personal/tasks"
+notes = "~/Documents/personal/notes"
 repos = "~/Documents/personal/projects"
 branch_prefix = "feat"
 inbox = "~/Documents/personal/Inbox.md"
