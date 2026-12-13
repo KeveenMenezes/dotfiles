@@ -107,14 +107,53 @@ hub_preview() { # kind key
     esac
 }
 
-hub_help() {
-    cat <<'HELP'
-task rows    enter open · y approve the gate / proposal · s set the stage · h stage history · p park · x close
-             e edit TASK.md · R a role agent · m move to another epic · L link to a ticket (relink --rename)
-epic rows    enter open · S sync · C controller · X close
-anywhere     n new task · N new epic · A auto-park
-             ctrl-a show done tasks · ctrl-r refresh the PRs · / search (esc: back to the keys) · ? this · q quit
+hub_help() { # one key per line: the preview pane is narrow and fzf cuts long lines instead of wrapping them
+    local H=$'\033[1;38;2;165;121;195m' K=$'\033[1;38;2;41;184;219m' T=$'\033[38;2;182;182;182m' R=$'\033[0m'
+    # wide preview (>= 80 columns): task rows on the left, the rest on the right, so it fits the height too
+    local line key desc n w=40 col=0 i left=() lw=() right=()
+    while IFS='|' read -r key desc; do
+        if [[ $key == ---- ]]; then
+            ((${FZF_PREVIEW_COLUMNS:-${COLUMNS:-80}} >= 2 * w)) && { col=1; continue; }
+            key='' desc=''
+        fi
+        if [[ -z $desc ]]; then line="${key:+$H$key$R}" n=${#key}
+        else printf -v line '  %s%-7s%s %s%s%s' "$K" "$key" "$R" "$T" "$desc" "$R"; n=$((10 + ${#desc}))
+        fi
+        if ((col)); then right+=("$line"); else left+=("$line") lw+=("$n"); fi
+    done <<'HELP'
+task rows
+enter|open
+y|approve the gate / proposal
+s|set the stage
+h|stage history
+e|edit TASK.md
+R|start a role agent
+m|move to another epic
+L|link to a ticket
+p|park
+x|close
+----
+epic rows
+enter|open
+S|sync
+C|controller
+X|close
+|
+anywhere
+n|new task
+N|new epic
+A|auto-park
+ctrl-a|show done tasks
+ctrl-r|refresh the PRs
+/|search (esc: back to keys)
+?|this help
+q|quit
 HELP
+    for ((i = 0; i < ${#left[@]} || i < ${#right[@]}; i++)); do
+        line=${left[i]:-}
+        [[ -n ${right[i]:-} ]] && line+=$(printf '%*s' $((w - ${lw[i]:-0})) '')${right[i]}
+        printf '%s\n' "$line"
+    done
 }
 
 hub_confirm() { # question -> 0 on y (from the hub's terminal, or stdin in tests)
