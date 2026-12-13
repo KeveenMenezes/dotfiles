@@ -18,7 +18,8 @@ ROLES_DIR="$DOT/task/roles"
 # them, else this checkout's. A task made or synced from a worktree of the dotfiles would otherwise point its hooks
 # there, and they break once that worktree is removed (and `task hooks --apply` from it re-pointed every folder).
 HOOK_DIR="${TASK_DOTFILES:-$HOME/dotfiles}/task/hooks"
-[[ -f $HOOK_DIR/post-tool.sh && -f $HOOK_DIR/session-start.sh && -f $HOOK_DIR/stop-reminder.sh ]] || HOOK_DIR="$DOT/task/hooks"
+[[ -f $HOOK_DIR/post-tool.sh && -f $HOOK_DIR/session-start.sh && -f $HOOK_DIR/stop-reminder.sh && -f $HOOK_DIR/note.sh ]] ||
+    HOOK_DIR="$DOT/task/hooks" # (note.sh: the hooks that read either layout, ADR 0007)
 HOOK_DIR=$(cd "$HOOK_DIR" && pwd)
 SESSION_HOOK="$HOOK_DIR/session-start.sh"
 STOP_HOOK="$HOOK_DIR/stop-reminder.sh" # task folders only (it does nothing elsewhere)
