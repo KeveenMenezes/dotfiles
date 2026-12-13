@@ -24,6 +24,19 @@ mem() { # memory.py's commands through baton when it is in PATH (task/baton.sh);
 }
 # the generated part of Next step (stage, pending criteria, findings, PR): on every stop, reminded or not
 bash "$lib/cycle-summary.sh" --block "$dir" 2>/dev/null | mem next "$dir/TASK.md" 2>/dev/null || true
+# an invalid baton config.toml stops every baton command, so the hooks' Log lines above are lost: say so once
+if [[ ${TASK_BATON:-} != 0 ]] && command -v "${TASK_BATON_BIN:-baton}" >/dev/null 2>&1 \
+    && [[ $("${TASK_BATON_BIN:-baton}" help 2>/dev/null) == *$'\n  config '* ]]; then
+    broken="$dir/.task/config-broken-reminded"
+    if err=$("${TASK_BATON_BIN:-baton}" config check 2>&1 >/dev/null); then
+        rm -f "$broken"
+    elif [[ ! -e $broken ]]; then
+        : >"$broken"
+        jq -n --arg r "baton's config is invalid, so every baton command fails (the hooks' Log lines included): ${err%%$'\n'*}. Tell the user (baton config check); do not edit their config yourself. Then stop." \
+            '{decision: "block", reason: $r}'
+        exit 0
+    fi
+fi
 marker="$dir/.task/reminded-${stage:-none}-r$round"
 [[ -e $marker ]] && exit 0
 : >"$marker"

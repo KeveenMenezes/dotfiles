@@ -211,6 +211,11 @@ if [[ $("$BATON" help 2>/dev/null) == *$'\n  config '* ]]; then # not grep -q: w
     e=$(cd "$T/b/t1" && BATON_CONFIG="$T/config-bad.toml" "$BATON" stage t1 2>&1; echo "rc $?")
     if [[ $e == *"$T/config-bad.toml"*'mux = "screen"'* && $e == *"rc 1" ]]; then PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m config.toml: an invalid file stops a command, naming it\n'
     else FAIL=$((FAIL + 1)); printf '  \033[31m✗\033[0m config.toml: an invalid file stops a command, naming it — %s\n' "$e"; fi
+    # the hooks discard baton's stderr, so the Stop hook is where a broken file surfaces: once, then the usual reminder
+    stop() { jq -nc --arg c "$T/b/t1" '{cwd: $c}' | TASK_STOP_HOOK=on TASK_BATON_BIN="$BATON" BATON_CONFIG="$T/config-bad.toml" bash "$DOT/task/hooks/stop-reminder.sh" | jq -r '.reason // ""'; }
+    r1=$(stop) r2=$(stop)
+    if [[ $r1 == *"baton's config is invalid"*'mux = "screen"'* && $r2 != *"config is invalid"* ]]; then PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m config.toml: the Stop hook says once that the file is invalid\n'
+    else FAIL=$((FAIL + 1)); printf '  \033[31m✗\033[0m config.toml: the Stop hook says once that the file is invalid — %s | %s\n' "$r1" "$r2"; fi
 fi
 
 # An older baton in PATH (a 2a one: no status, list, stats or tracker): those stay on the bash path instead of failing,
