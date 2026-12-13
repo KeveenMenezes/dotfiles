@@ -14,9 +14,15 @@
 TASK_ROLES=(implementer tester reviewer)
 TEMPLATES="$DOT/task/templates"
 ROLES_DIR="$DOT/task/roles"
-SESSION_HOOK="$DOT/task/hooks/session-start.sh"
-STOP_HOOK="$DOT/task/hooks/stop-reminder.sh" # task folders only (it does nothing elsewhere)
-POST_HOOK="$DOT/task/hooks/post-tool.sh"     # task folders only: automatic Log lines, TASK.md rotation / size check
+# The hooks a folder's .claude/settings.json runs: those of the home checkout (TASK_DOTFILES, ~/dotfiles) when it has
+# them, else this checkout's. A task made or synced from a worktree of the dotfiles would otherwise point its hooks
+# there, and they break once that worktree is removed (and `task hooks --apply` from it re-pointed every folder).
+HOOK_DIR="${TASK_DOTFILES:-$HOME/dotfiles}/task/hooks"
+[[ -f $HOOK_DIR/post-tool.sh && -f $HOOK_DIR/session-start.sh && -f $HOOK_DIR/stop-reminder.sh ]] || HOOK_DIR="$DOT/task/hooks"
+HOOK_DIR=$(cd "$HOOK_DIR" && pwd)
+SESSION_HOOK="$HOOK_DIR/session-start.sh"
+STOP_HOOK="$HOOK_DIR/stop-reminder.sh" # task folders only (it does nothing elsewhere)
+POST_HOOK="$HOOK_DIR/post-tool.sh"     # task folders only: automatic Log lines, TASK.md rotation / size check
 
 WORK_ROOT=$TASK_ROOT
 WORK_REPOS=$TASK_REPOS_DIR

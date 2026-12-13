@@ -508,8 +508,9 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   and then the tester (its own session), each briefed when its part starts and in its own tab. The previous role's
   pane is closed (its session kept) unless it is working or blocked. A Stop hook in each task folder refreshes the
   Next step block and reminds the agent once per stage to rewrite Next step's first line and to call `task ready`;
-  it never loops (`task hooks --apply` writes the hooks into existing folders; run it from `~/dotfiles`, since the
-  hooks point at the checkout that renders them).
+  it never loops (`task hooks --apply` writes the hooks into existing folders). The hooks always point at the home
+  checkout (`TASK_DOTFILES`, `~/dotfiles`) when it has them, so a task made or synced from a worktree of the dotfiles
+  does not break once that worktree is gone.
 - **Cycle panel keys:** `y` approve the plan / confirm ship or a proposal · `k` check yes/no · `g` then `b`/`c`/`s`/`d`/`x`/`p` jump
   to a stage · `p` pause · `s` ask the implementer to propose a stage · `c` PR comments · `a` approve drafts · `?`
   help (an unusual step needs the key twice).

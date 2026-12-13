@@ -40,6 +40,17 @@ log_once() { # kind text: a Log line, unless it is the last one written for this
         mv -f "$tmp" "$f"
 }
 
+# mask command: the separators (; & | ( and newlines) inside quotes and heredoc bodies, and the quotes in a heredoc
+# body, become control characters, so text that only mentions a command ("make check (go test …)" in an argument, a
+# heredoc that writes "go test" into a file) is not in command position; unmask turns them back for display. Without
+# perl the command stays as it is.
+mask() {
+    perl -0777 -pe 'sub mk { my $s = shift; $s =~ tr/;&|(\n\x27"/\x1a-\x1f\x19/; $s }
+        s{(<<-?[ \t]*([\x27"]?)(\w+)\2[^\n]*)(\n.*?\n[ \t]*\3[ \t]*)(?=\n|\z)}{$1 . mk($4)}gse;
+        s{(\x27[^\x27]*\x27|"(?:[^"\\]|\\.)*")}{mk($1)}gse' <<<"$1" 2>/dev/null || printf '%s\n' "$1"
+}
+unmask() { tr '\032\033\034\035\036\037\031' ';&|(\n\047"'; }
+
 repo_of() { # command -> the repository it ran in: `git -C <dir>` or a leading `cd <dir> &&`, else the session's folder
     local c=$1 d=$cwd
     if [[ $c =~ git[[:space:]]+-C[[:space:]]+([^[:space:];&|]+) ]] || [[ $c =~ ^[[:space:]]*cd[[:space:]]+([^[:space:];&|]+) ]]; then
@@ -53,12 +64,14 @@ repo_of() { # command -> the repository it ran in: `git -C <dir>` or a leading `
 case $tool in
 Bash)
     cmd=$(q .tool_input.command)
+    raw=$cmd
+    cmd=$(mask "$raw")
     out="$(q .tool_response.stdout)"$'\n'"$(q .tool_response.stderr)"
     [[ $(q .tool_response.interrupted) == true ]] && exit 0
     # git push (command position: start, after ; & | ( or a newline)
     if [[ $cmd =~ (^|[\;\&\|\(]|$'\n')[[:space:]]*git([[:space:]]+-C[[:space:]]+[^[:space:]]+)?[[:space:]]+push([[:space:]]|$) ]] &&
         ! [[ $cmd =~ push[^\;\&\|]*(--dry-run|[[:space:]]-n([[:space:]]|$)) ]] && ! grep -q 'Everything up-to-date' <<<"$out"; then
-        if top=$(repo_of "$cmd") && [[ -n $top ]]; then
+        if top=$(repo_of "$raw") && [[ -n $top ]]; then
             log_once push "pushed $(basename "$top") $(git -C "$top" branch --show-current 2>/dev/null) @$(git -C "$top" rev-parse --short HEAD 2>/dev/null)"
         fi
     fi
@@ -74,8 +87,9 @@ Bash)
         fail_re='(^|[[:space:]])(FAIL|FAILED)([[:space:]:]|$)|(^|[^0-9])[1-9][0-9]* (failed|failing|failures?)|^not ok|--- FAIL|Failed: *[1-9]'
         if ! grep -qE "$fail_re" <<<"$out"; then
             # the whole segment (up to the next ; & | or newline) that runs the tests, at most 100 characters
-            run=$(tr ';&|\n' '\n\n\n\n' <<<"$cmd" | grep -m1 -E "$tool_re" | sed -E 's/^[[:space:](]+//; s/[[:space:]]+[0-9]*>+[^[:space:]]*//g; s/[[:space:])]+$//' | tr -s '[:space:]' ' ' | cut -c1-100)
-            if top=$(repo_of "$cmd") && [[ -n $top ]]; then
+            run=$(tr ';&|\n' '\n\n\n\n' <<<"$cmd" | grep -m1 -E '^[[:space:](]*([A-Z_][A-Z0-9_]*=[^[:space:]]*[[:space:]]+)*'"$tool_re" |
+                unmask | sed -E 's/^[[:space:](]+//; s/[[:space:]]+[0-9]*>+[^[:space:]]*//g; s/[[:space:])]+$//' | tr -s '[:space:]' ' ' | cut -c1-100)
+            if top=$(repo_of "$raw") && [[ -n $top ]]; then
                 log_once test "tests green in $(basename "$top") @$(git -C "$top" rev-parse --short HEAD 2>/dev/null): $run"
             else
                 log_once test "tests green: $run"

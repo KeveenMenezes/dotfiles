@@ -10,7 +10,7 @@ DOT=$(cd "$(dirname "$0")/../.." && pwd)
 TASK="$DOT/bin/task"
 T=$(mktemp -d "${TMPDIR:-/tmp}/task-unit.XXXXXX")
 PASS=0 FAIL=0
-trap 'rm -rf "$T"; echo "── $PASS ok, $FAIL failed"; [[ $FAIL -eq 0 ]]' EXIT
+trap 'rm -rf "$T"; echo "── $PASS ok, $FAIL failed"; [[ $FAIL -eq 0 ]] || exit 1' EXIT # (a bare test would not set it)
 
 ok() { PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m %s\n' "$1"; }
 bad() { FAIL=$((FAIL + 1)); printf '  \033[31m✗\033[0m %s%s\n' "$1" "${2:+ — $2}"; }
@@ -139,8 +139,23 @@ eq "failing tests: nothing" "$(logn "tests green")" 1
 bash_hook "echo npm test; ls" ""
 bash_hook "ls -la" ""
 eq "no test command: nothing" "$(logn "tests green")" 1
+# a test command only mentioned inside quotes or a heredoc body is not a test run (the Fase 1 false positives)
+bash_hook 'task accept . add "x works" --step "make check (go test ./internal/...)"' ""
+bash_hook $'task accept . add "y" --step "run:\ngo test ./a/..."' ""
+bash_hook 'echo "see; go test ./b"' ""
+bash_hook $'cat > notes.md <<\'EOF\'\nit\'s green:\ngo test ./c\nEOF' ""
+bash_hook "echo '; git push'" ""
+bash_hook "echo \"x | gh pr create\"" "https://github.com/o/r/pull/9"
+eq "only mentioned in quotes or a heredoc: nothing" "$(logn "tests green"):$(logn "pushed repo"):$(logn "pull/9")" "1:1:0"
+bash_hook $'cat > f <<\'EOF\'\nx; y\nEOF\ngo test ./d/...' "ok"
+eq "a real run after a heredoc: logged" "$(logn "tests green in repo @$sha: go test ./d/...")" 1
+bash_hook "sed -i '' 's/a;b/' task/tests/unit.sh && bash task/tests/unit.sh | tail -1" "── 9 ok, 0 failed"
+eq "the line shows the segment that runs the tests, not one that names the script" "$(logn "tests green in repo @$sha: bash task/tests/unit.sh")" 1
+bash_hook "echo 'go test'; GOFLAGS=-count=1 go test ./e" "ok"
+eq "the same with a mention first and a variable before the command" "$(logn "tests green in repo @$sha: GOFLAGS=-count=1 go test ./e")" 1
+n=$(logn "tests green")
 bash_hook "go test ./..." "ok" "$T/projects"
-eq "outside task folders: nothing" "$(logn "tests green")" 1
+eq "outside task folders: nothing" "$(logn "tests green")" "$n"
 check "the hook never fails on junk input" bash -c "echo 'not json' | bash '$DOT/task/hooks/post-tool.sh'"
 
 echo "PostToolUse hook: TASK.md edits"
@@ -171,6 +186,13 @@ check "--apply writes valid JSON" jq -e . "$A/.claude/settings.json"
 eq "--apply: the PostToolUse hook" "$(jq -r '.hooks.PostToolUse[0] | .matcher + " " + .hooks[0].command' "$A/.claude/settings.json")" \
     "Bash|Edit|Write|MultiEdit bash $DOT/task/hooks/post-tool.sh"
 has "then nothing to update" "$("$TASK" hooks 2>&1)" 'every task and epic folder is current'
+# from another checkout (a worktree) the hooks still point to the home one (TASK_DOTFILES), when it has them
+mkdir -p "$T/home-dotfiles/task/hooks" && touch "$T/home-dotfiles/task/hooks/"{post-tool,session-start,stop-reminder}.sh
+TASK_DOTFILES="$T/home-dotfiles" "$TASK" hooks --apply >/dev/null 2>&1
+eq "from a worktree: the hooks of the home checkout" "$(jq -r '[.hooks[][] | .hooks[0].command] | sort | join(",")' "$A/.claude/settings.json")" \
+    "$(H=$(cd "$T/home-dotfiles/task/hooks" && pwd); echo "bash $H/post-tool.sh,bash $H/session-start.sh,bash $H/stop-reminder.sh")"
+TASK_DOTFILES="$T/no-dotfiles" "$TASK" hooks --apply >/dev/null 2>&1
+eq "no home checkout: this checkout's hooks" "$(jq -r '.hooks.PostToolUse[0].hooks[0].command' "$A/.claude/settings.json")" "bash $DOT/task/hooks/post-tool.sh"
 
 watch_suite() { # bash | <baton binary>: task watch through the bash (TASK_BATON=0) or through that baton (baton watch)
     local how=$1 out P interp prog
@@ -292,6 +314,7 @@ hasnt "an unset setting is not passed empty" "$benv" '^TASK_BRIEF_SUFFIX='
 echo "fresh reviewer (cycle_fresh_reviewer, bash)"
 # bin/task sourced in a subshell (help: no command runs), herdr through stubs: the old reviewer's pane makes way and
 # every session that made way lands in previous_reviewer — after a /clear the cleared reviewer's own one too
+# shellcheck disable=SC2329 # its stubs are called by cycle_roles
 fresh_case() { # notes-session herdr-session status prev -> "rc previous_reviewer session_reviewer calls"
     cp "$A/TASK.md" "$T/fresh.bak"
     (
