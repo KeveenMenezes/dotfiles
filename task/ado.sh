@@ -11,6 +11,8 @@
 #   ado_items id,id… [fields]       {value: [...]} (at most 200 ids)
 #   ado_create type title [description] [parent]   new work item assigned to me -> id
 #   ado_start id                    assigns it to me if nobody has it and moves New/Ready to Active -> state
+# With baton (task/baton.sh: baton_on) wiql, items and create go to `baton tracker` (the same REST in Go; the token in a
+# header, never on a command line), and the tracker start of a task to `baton tracker start`.
 
 ADO_RESOURCE=499b84ac-1321-427f-aa17-267ca6975798 # Azure DevOps, for az account get-access-token
 ADO_API=api-version=7.1
@@ -69,16 +71,19 @@ ado_me() {
 }
 
 ado_wiql() {
+    if baton_on; then baton_run tracker wiql "$1"; return; fi
     ado_http POST "wit/wiql?\$top=200" "$(jq -nc --arg q "$1" '{query: $q}')" | jq -r '.workItems[]?.id'
 }
 
 ado_items() { # ids fields
+    if baton_on; then baton_run tracker items "$1" "${2:-}"; return; fi
     local f=${2:-System.Id,System.WorkItemType,System.Title,System.State,System.AssignedTo,System.ChangedDate}
     [[ -n $1 ]] || { echo '{"value": []}'; return 0; }
     ado_http GET "wit/workitems?ids=$1&fields=$f"
 }
 
 ado_create() { # type title [description] [parent]
+    if baton_on; then baton_run tracker create "$@"; return; fi
     local type=$1 title=$2 desc=${3:-} parent=${4:-} ops
     ado_me
     ops=$(jq -nc --arg t "$title" --arg d "$desc" --arg me "$ADO_ME" --arg p "$parent" --arg org "$ADO_ORG" '

@@ -23,7 +23,7 @@ printf '#!/bin/bash\nexit 1\n' >"$T/bin/herdr"
 chmod +x "$T/bin/herdr"
 export XDG_CACHE_HOME="$T/cache" HERDR_BIN_PATH="$T/bin/herdr" TASK_DOTFILES="$DOT" \
     TASK_DIRENV=0 TASK_NOTIFY=0 TASK_CYCLE_ROLES=0 TASK_VISUAL=0 PATH="$T/bin:$PATH" TASK_LOG_KEEP=4 \
-    BATON_ROOTS="$T/b" BATON_PROG=task TASK_PREFLIGHT=off COLUMNS=1000
+    BATON_ROOTS="$T/b" BATON_PROG=task TASK_PREFLIGHT=off COLUMNS=1000 TASK_CLAUDE_DIRS="$T/claude"
 unset TASK_PERSONAL_ROOT HERDR_ENV
 mkdir -p "$T/a/t1"
 sed -e 's/{{TICKET}}/-/' -e 's/{{TITLE}}/Parity task/' -e 's/{{EPIC}}/-/' -e 's/{{DATE}}/2026-12-12/' -e 's/{{LABEL}}/t1/' \
@@ -119,6 +119,20 @@ same "ready without next" ready t1
 same "unknown task" stage nope
 same "compact-memory dry run" compact-memory --dry-run t1
 same "compact-memory" compact-memory t1
+
+# Fase 2b: the reads (no herdr here: the snapshot is empty; no transcripts: idle_s null)
+same "status" status
+same "status --json" status --json
+same "status --all --json" status --all --json
+same "status of an epic that does not exist" status nope
+TASK_PR_CACHE_ONLY=1 same "status --pr --json (cache only)" status --pr --json
+TASK_PR_CACHE_ONLY=1 same "status --pr (cache only)" status --pr
+same "list" list
+same "list --json" list --json
+same "list --all --json" list --all --json
+same "stats --json" stats --json
+same "stats" stats
+same "map render, too small: the work order only" map t1 render --no-color --cols 30 --lines 4
 
 # the cycle summary (hooks, briefings): cycle-summary.sh in both modes, after a cycle with criteria and findings
 for m in line block brief; do

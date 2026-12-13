@@ -387,7 +387,9 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   approval, criterion, finding and PR sync, and on each Stop. Role briefings carry the same summary with the criteria
   and findings in full, and the SessionStart hook adds a `Task cycle now: …` line, so agents don't look them up.
 - **baton (task v2, Go):** `log`, `lint`, `compact-memory`'s rotation, the Next step block, the cycle summary,
-  `accept`, `review-finding`, `stage`, `ready`, `approve` and `map` (not `render`) run
+  `accept`, `review-finding`, `stage`, `ready`, `approve`, `map` (its `render` too, drawn in Go without graph-easy;
+  `--watch` stays here), `status` and `list` (so the board and the hub), `stats`, the PR lines and the tracker
+  (`__tracker-start`; Azure Boards wiql, items and create, the token in a header) run
   [baton](https://github.com/KeveenMenezes/baton) when it is in `PATH` (`go install
   github.com/KeveenMenezes/baton/cmd/baton@latest`), with the same output; `task/baton.sh` passes it the roots
   (`BATON_ROOTS`) and runs the herdr effects it returns (relabel, roles, briefings, notifications, close) from the
@@ -521,8 +523,8 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
 - **Short help:** `task help` lists the everyday commands; `task help --all` everything.
 - **Change map (optional):** `.task/map.json`, only when the change touches three or more systems: nodes
   (external / service / data / flag / test / api, a one-line summary, status planned / doing / done / failed) and
-  edges `A B` = A depends on B. `task map <id> render` draws it with graph-easy (`task/deps.sh` installs Graph::Easy
-  into `~/.local/perl5`), everything depending on a failed node shown as blocked; `order` is the work order,
+  edges `A B` = A depends on B. `task map <id> render` draws it (baton's own layout; without baton, graph-easy:
+  `task/deps.sh` installs Graph::Easy into `~/.local/perl5`), everything depending on a failed node shown as blocked; `order` is the work order,
   `mermaid` a flowchart for the PR description (`task pr-body`).
 - **Task control tab (`TASK_CYCLE=1`):** the implementer on the left at full height; on the right the cycle panel
   (`task cycle <id> --watch`: stage strip, round, what waits on you, Next step) over the map panel when the task has
@@ -585,7 +587,7 @@ and the relayout plan. `E2E_GROUPS_BIN=<herdr with --group>` adds the workspace-
 isolated session (`tkg`); without it they are reported as skipped. baton (`TASK_BATON`): `unit.sh` and `e2e.sh` pass in
 both modes; `task/tests/baton-parity.sh <baton>` runs the delegated commands both ways on twin roots and diffs the
 files and output, `baton-real.sh <baton>` compares the summary and the memory commands on this machine's notes
-(copies), and `baton-concurrency.sh <baton>` runs baton and the bash path at once on one task.
+(copies) and the reads (status, list, board, hub, stats, the cached PR lines), and `baton-concurrency.sh <baton>` runs baton and the bash path at once on one task.
 
 gh-dash keys: `N` new issue + task (anywhere), `T` the selected issue's or PR's task, `I` review the PR with Claude,
 `V` PR panel.

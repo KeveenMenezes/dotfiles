@@ -1,9 +1,12 @@
 # shellcheck shell=bash
 # baton (task v2, the Go core: github.com/KeveenMenezes/baton) takes over the data and cycle commands of `task` one
 # by one (strangler, Fase 2): log, lint, compact-memory's rotation, the Next step block, the cycle summary, stage,
-# ready, approve, accept, review-finding and map (not render). baton writes the files and the Log; what only this
-# script can do in herdr (the label, the role agents, notifications, the exits) comes back as effects that run here.
-#   TASK_BATON=1  always baton (an error when it is missing)   TASK_BATON=0  the bash path (memory.py, jq, map.py)
+# ready, approve, accept, review-finding and map (2a); status, list, map render (not --watch), stats, the PR line and
+# the tracker (GitHub: start; Azure Boards: items, wiql, create, start) (2b). baton writes the files and the Log; what
+# only this script can do in herdr (the label, the role agents, notifications, the exits) comes back as effects that
+# run here. The functions keep their names and delegate inside (the board and the hub call cmd_status and pr_line).
+#   TASK_BATON=1  always baton (an error when it is missing)   TASK_BATON=0  the bash path (memory.py, jq, map.py,
+#                 stats.py, graph-easy, ado.sh)
 #   unset         baton when it is in PATH (TASK_BATON_BIN names another binary)
 # The hooks and cycle-summary.sh decide the same way on their own (they do not source this file).
 
@@ -14,8 +17,10 @@ baton_on() { # -> 0 when the commands go to baton
     return 1
 }
 
-baton_run() { # baton args…: baton with the roots of both spaces and its messages saying `task`
+baton_run() { # baton args…: baton with the roots of both spaces and its messages saying `task`; the config.sh
+    # values it reads go along (config.sh sets them without export)
     BATON_ROOTS="${WORK_ROOT:-${TASK_ROOT:-}}${TASK_PERSONAL_ROOT:+:$TASK_PERSONAL_ROOT}" BATON_PROG=task \
+        TASK_WORK_GH_ORGS=${TASK_WORK_GH_ORGS:-} TASK_PERSONAL_REPOS_DIR=${TASK_PERSONAL_REPOS_DIR:-} \
         command "${TASK_BATON_BIN:-baton}" "$@"
 }
 

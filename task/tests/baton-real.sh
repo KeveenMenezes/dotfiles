@@ -5,6 +5,8 @@
 #   - cycle-summary.sh --line/--block/--brief (TASK_BATON=0) vs baton summary, on every task folder of both roots
 #   - memory.py vs baton on copies of every TASK.md / EPIC.md (with its LOG.md): rotate --dry-run and lint --brief
 #     output, then `log` + `next` (the generated block) give identical files
+#   - the reads (2b), through bin/task both ways: status and list (--json, --all, text), the board and the hub rows,
+#     stats; the PR lines from the cache only (a copy of ~/.cache/task/pr, so no network and the real cache untouched)
 #
 #   task/tests/baton-real.sh <baton binary>      (roots from ~/.config/task/config.sh, or TASK_CONFIG)
 set -uo pipefail
@@ -62,3 +64,19 @@ for r in "${ROOTS[@]}"; do
     done
 done
 echo "  $n notes"
+
+echo "reads through bin/task (TASK_BATON=0 vs baton)"
+mkdir -p "$T/cache/task"
+[[ -d ${XDG_CACHE_HOME:-$HOME/.cache}/task/pr ]] && cp -R "${XDG_CACHE_HOME:-$HOME/.cache}/task/pr" "$T/cache/task/"
+idle() { sed -E 's/"idle_s": [0-9]+/"idle_s": N/'; } # seconds since the last transcript write move between the runs
+k=$PASS
+for c in "status --all --json" "status --json" "status" "status --all --json --pr" "status --pr" "list --all --json" \
+    "list --json" "list" "board --once" "board --json --once" "hub --lines" "hub --lines --mode column" \
+    "stats --json" "stats"; do
+    read -ra argv <<<"$c"
+    cmp_out "task $c" \
+        "$(XDG_CACHE_HOME=$T/cache TASK_PR_CACHE_ONLY=1 COLUMNS=160 LINES=50 TASK_BATON=0 "$DOT/bin/task" "${argv[@]}" 2>&1 | idle)" \
+        "$(XDG_CACHE_HOME=$T/cache TASK_PR_CACHE_ONLY=1 COLUMNS=160 LINES=50 TASK_BATON=1 TASK_BATON_BIN="$BATON" \
+            "$DOT/bin/task" "${argv[@]}" 2>&1 | idle)"
+done
+echo "  $((PASS - k)) ok"
