@@ -29,8 +29,9 @@
 #   task epic relayout <epic> [--apply]      moves an epic to the current layout (dry run by default)
 #   task new <ticket|-> <slug> [--repo R…] [--epic E] [--personal] [--base B] [--variant V] [--title T] [--no-open]
 #   task add-repo <id> <repo> [--base B] [--variant V] [--branch EXISTING]
-#   task close <id|.> [--yes]                checks (clean + merged), confirms (not with . or --yes), removes the
-#                                            worktrees, marks TASK.md closed, then closes the tab (its own one last)
+#   task close <id|.> [--yes] [--keep-screen]  checks (clean + merged), confirms (not with . or --yes), removes the
+#                                            worktrees, marks TASK.md closed, then closes the tab (its own one last;
+#                                            --keep-screen: the tab and its agents stay)
 #   task stage <id|.> [stage] [--check yes|no] [--json]   shows / sets the cycle stage: build check ship, or an exit
 #                                            done discarded paused (state in .task/state.json; the user can jump to any
 #                                            stage); --check overrides the plan's check decision
@@ -425,15 +426,17 @@ cmd_add_repo() {
 cmd_close() { # <id|.> [--yes]: "." (the task of this folder) is the user's own explicit command, so it asks nothing.
     # Only the user closes a task (with ! in its agent): the task's .claude/settings.json denies Bash(task close:*)
     # to the agents (templates/settings.json), so "." skipping the prompt and the caller pane are the user's
-    local id="" yes=0 d r path b dirty merged pr blockers=0 unmerged=0 failed=0 answer
+    # --keep-screen: the tab or workspace stays open and its agents keep running (the user goes on talking to them)
+    local id="" yes=0 keep=0 d r path b dirty merged pr blockers=0 unmerged=0 failed=0 answer
     while (($#)); do
         case $1 in
         --yes | -y) yes=1; shift ;;
-        -*) die "unknown option: $1 (task close <id|.> [--yes])" ;;
-        *) [[ -z $id ]] || die "usage: task close <id|.> [--yes]"; id=$1; shift ;;
+        --keep-screen) keep=1; shift ;;
+        -*) die "unknown option: $1 (task close <id|.> [--yes] [--keep-screen])" ;;
+        *) [[ -z $id ]] || die "usage: task close <id|.> [--yes] [--keep-screen]"; id=$1; shift ;;
         esac
     done
-    [[ -n $id ]] || die "usage: task close <id|.> [--yes]"
+    [[ -n $id ]] || die "usage: task close <id|.> [--yes] [--keep-screen]"
     [[ $id != . ]] || yes=1
     cycle_id "$id"
     id=$CYCLE_ID
@@ -457,7 +460,11 @@ cmd_close() { # <id|.> [--yes]: "." (the task of this folder) is the user's own 
     local self=${HERDR_PANE_ID:-} busy
     busy=$(task_busy "$id" agents "$self")
     [[ -z $busy ]] || die "an agent of this task is working or blocked ($(sed 's/^agent: //' <<<"$busy" | paste -sd';' -)); never closed"
-    printf '\nRemoves the worktrees above (the branches stay) and closes "%s" on screen (tab or workspace), ending its role agents (their sessions stay resumable). TASK.md stays in the vault.\n' "$(task_label "$id")"
+    if ((keep)); then
+        printf '\nRemoves the worktrees above (the branches stay); "%s" stays on screen with its agents. TASK.md stays in the vault.\n' "$(task_label "$id")"
+    else
+        printf '\nRemoves the worktrees above (the branches stay) and closes "%s" on screen (tab or workspace), ending its role agents (their sessions stay resumable). TASK.md stays in the vault.\n' "$(task_label "$id")"
+    fi
     if ((!yes)); then
         read -rp "Close $id? [y/N] " answer || true
         [[ $answer =~ ^[yYsS] ]] || die "cancelled (no terminal? task close $id --yes, or task close . from the task folder)"
@@ -479,7 +486,7 @@ cmd_close() { # <id|.> [--yes]: "." (the task of this folder) is the user's own 
     refresh_epic_block "$(fm_get "$d/TASK.md" epic)"
     visual_wip "$(fm_get "$d/TASK.md" epic)"
     info "task closed: $id"
-    close_places "$places" "$self"
+    ((keep)) || close_places "$places" "$self"
 }
 
 close_places() { # "kind ref" lines, self pane -> closes them; the one holding the self pane last, from its own session
@@ -1186,7 +1193,7 @@ task — work by epic and task; the everyday commands (task help --all: everythi
   task stage <id> [stage]                  shows / sets the stage: build check ship · done discarded paused
   task approve <id> [--check yes|no]       approves the plan (gate 1) and whether it needs the check; ship is gate 2
   task park <id>                           off screen, sessions kept (task open brings it back)
-  task close <id|.> [--yes]                checks, removes the worktrees, closes it on screen (. = this task, no prompt)
+  task close <id|.> [--yes] [--keep-screen]  checks, removes the worktrees, closes it on screen (. = this task, no prompt)
   task status [epic] [--pr]                per epic: tasks, stages, roles, Next step (and PRs)
   task capture "text"                      a note for later (into the task or the inbox)
   task log "text"                          (agents) a Log entry in this folder's TASK.md / EPIC.md
