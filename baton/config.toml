@@ -1,12 +1,47 @@
 # baton's configuration on this machine (linked to ~/.config/baton/config.toml by install.sh). Reference: the commented
 # template `baton config init` writes; `baton config show` prints the values in use and where each came from.
-# The spaces stay out of this file: the bash `task` passes its roots (BATON_ROOTS from ~/.config/task/config.sh).
+# The task config of the old bash `task` (config.sh) lives here since Fase 5c: `task` is a link to baton.
 
 # Both Claude accounts: the personal one and the work one (CLAUDE_CONFIG_DIR in ~/Documents/wiipo/.envrc).
 claude_dirs = ["~/.claude", "~/.claude-wiipo"]
 
+# The screen: a task opens in its own herdr workspace; 3 tasks of an epic open at once; autopark after 8 idle hours.
+layout = "auto"
+wip_limit = 3
+park_hours = 8
+work_name = "wiipo"
+
+# Run in every new worktree: dependencies and .env links of the Wiipo repositories.
+bootstrap = "~/dotfiles/herdr/plugins/workflow/worktree-bootstrap.sh"
+
+# Spaces: the work one first (its gh_orgs are the work GitHub account's), then the personal one. The notes stay in
+# each task folder (TASK.md beside the worktrees).
+[[spaces]]
+name = "work"
+root = "~/Documents/wiipo/tasks"
+repos = "~/Documents/wiipo/projects"
+branch_prefix = "feature"
+inbox = "~/Documents/wiipo/Inbox.md"
+gh_orgs = ["wiipobr"]
+tracker = "azure"
+azure = { org = "https://dev.azure.com/wiipo", project = "Wiipo" }
+
+[[spaces]]
+name = "personal"
+root = "~/Documents/personal/tasks"
+repos = "~/Documents/personal/projects"
+branch_prefix = "feat"
+inbox = "~/Documents/personal/Inbox.md"
+tracker = "github"
+
+[roles.controller]
+model = "sonnet"
+effort = "medium"
+
 # What the Wiipo tester has besides the generic skills.
 [roles.tester]
+model = "sonnet"
+effort = "medium"
 brief = "In Wiipo also the swap agent, wsql (read-only DB) and the lookup agent."
 
 # Wiipo DEV access before the tester starts (work space only); GitHub is always checked by baton.
