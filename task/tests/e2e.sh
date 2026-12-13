@@ -163,6 +163,8 @@ case "\$m \$url" in
 *connectionData*) r='{"authenticatedUser":{"properties":{"Account":{"\$value":"me@example.com"}}}}' ;;
 "POST "*/wit/workitems/\\\$*) r='{"id":120}' ;;
 "GET "*"/wit/workitems?ids="*) r='{"value":[{"id":120,"fields":{"System.Title":"[DEV] Board item"}}]}' ;;
+"GET "*/wit/workitems/*"expand=relations"*) # baton reads the tree over REST: the same items as the az fake
+    id=\${url%%\?*}; id=\${id##*/}; r=\$("$T/bin/az" boards work-item show --id "\$id") || { printf '{}\n404'; exit 0; } ;;
 "GET "*/wit/workitems/*) r='{"fields":{"System.State":"New"}}' ;;
 "PATCH "*) r='{"fields":{"System.State":"Active"}}' ;;
 *) r='{}' ;;
