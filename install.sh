@@ -255,16 +255,11 @@ if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
     gh alias set co 'pr checkout' --clobber >/dev/null
 fi
 
-# Tasks (bin/task), PR panel and keyboard map; the task config is local (work paths)
-echo -e "\n${GREEN}🗂️  Setting up task, pr-view and keymap-view...${NC}"
-for cmd in task pr-view keymap-view kb-ota chrome-open; do
+# PR panel, keyboard map and the Chrome opener; tasks are baton (installed below, `task` is a link to it)
+echo -e "\n${GREEN}🗂️  Setting up pr-view and keymap-view...${NC}"
+for cmd in pr-view keymap-view kb-ota chrome-open; do
     create_symlink "$DOTFILES_DIR/bin/$cmd" "$HOME/.local/bin/$cmd"
 done
-mkdir -p "$HOME/.config/task/layouts"
-if [ ! -e "$HOME/.config/task/config.sh" ]; then
-    cp "$DOTFILES_DIR/task/config.sh.example" "$HOME/.config/task/config.sh"
-    echo -e "${YELLOW}📝 Edit ~/.config/task/config.sh (TASK_ROOT, TASK_REPOS_DIR); recipes go in ~/.config/task/layouts/<repo>.sh${NC}"
-fi
 # baton's config (spaces, the work preflight checks, the tester's tools): versioned here, linked
 create_symlink "$DOTFILES_DIR/baton/config.toml" "$HOME/.config/baton/config.toml"
 # baton has the roles and templates embedded; overrides of this machine (<name>.md replaces, <name>.local.md adds),
@@ -274,7 +269,6 @@ for kind in roles templates; do
         [ -e "$f" ] && create_symlink "$f" "$HOME/.config/baton/$kind/$(basename "$f")"
     done
 done
-bash "$DOTFILES_DIR/task/deps.sh" || echo -e "${YELLOW}⚠️  Graph::Easy not installed: task map render shows the work order only${NC}"
 
 # wiipo-pulse (status panel of the Wiipo DEV access: VPN → SSO → tunnel → databases; herdr popup ctrl+a o p)
 # and wiipo-tunnel (the SSM tunnels it watches). The tunnel config is local: it names company infrastructure.
@@ -298,12 +292,21 @@ if cargo --version >/dev/null 2>&1; then
 else
     echo -e "${YELLOW}⚠️  cargo not found (brew install rustup): wiipo-pulse not installed${NC}"
 fi
-# baton: the Go core the task delegates to (task/baton.sh); without it the task keeps the bash path
+# baton: tasks and epics (github.com/KeveenMenezes/baton). `task` is a link to it: the agents, hooks and
+# integrations that say `task …` run baton (it answers as `task`)
 if command -v go >/dev/null 2>&1; then
     GOBIN="$HOME/.local/bin" go install github.com/KeveenMenezes/baton/cmd/baton@latest ||
         echo -e "${YELLOW}⚠️  baton did not install: GOBIN=~/.local/bin go install github.com/KeveenMenezes/baton/cmd/baton@latest${NC}"
+elif command -v brew >/dev/null 2>&1; then
+    brew install KeveenMenezes/tap/baton || echo -e "${YELLOW}⚠️  baton did not install: brew install KeveenMenezes/tap/baton${NC}"
 else
-    echo -e "${YELLOW}⚠️  go not found: baton not installed (the task keeps its bash path)${NC}"
+    echo -e "${YELLOW}⚠️  go and brew not found: baton not installed${NC}"
+fi
+BATON_BIN="$(command -v baton 2>/dev/null || echo "$HOME/.local/bin/baton")"
+create_symlink "$BATON_BIN" "$HOME/.local/bin/task"
+if [ -x "$BATON_BIN" ]; then
+    "$BATON_BIN" watch install >/dev/null || echo -e "${YELLOW}⚠️  baton watch install failed: run it by hand${NC}"
+    "$BATON_BIN" doctor hooks --apply >/dev/null || echo -e "${YELLOW}⚠️  baton doctor hooks --apply failed${NC}"
 fi
 
 # Neovim (LazyVim). The dashboard images are not versioned (nvim/.gitignore)

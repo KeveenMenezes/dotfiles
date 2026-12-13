@@ -83,7 +83,11 @@ fi
 for cmd in lazysql-kc wsql wsql-write resterm-pick; do
     remove_symlink "$HOME/.local/bin/$cmd" "$cmd command"
 done
-remove_symlink "$HOME/.local/bin/task" "task command"
+# baton: the watch daemon stops; the binary stays (~/.local/bin/baton, or brew uninstall baton)
+command -v baton >/dev/null 2>&1 && { baton watch uninstall >/dev/null 2>&1 || true; }
+remove_symlink "$HOME/.local/bin/task" "task command (link to baton)"
+remove_symlink "$HOME/.config/baton/config.toml" "baton config"
+remove_symlink "$HOME/.local/bin/chrome-open" "chrome-open command"
 remove_symlink "$HOME/.local/bin/pr-view" "pr-view command"
 remove_symlink "$HOME/.local/bin/keymap-view" "keymap-view command"
 remove_symlink "$HOME/.local/bin/kb-ota" "kb-ota command"
