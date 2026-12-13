@@ -32,7 +32,7 @@ This repository contains configuration files and scripts for customizing your de
 
 - **claude/skills/** — Claude Code skills linked into `~/.claude/skills`: `background-panes` (live panes for background jobs), `run-panes` (apps the user asked to run by hand: each in its own pane of a `run` tab, `run-pool.sh up|wait|focus|status|read|restart|stop`; they keep running after the agent), `multi-agent-panes` (one monitor pane per subagent) and `stacked-branches` (the checks before rebasing a branch whose base PR was merged; moved out of the global CLAUDE.md, which keeps one line). The official `herdr` skill is generated from the installed binary, not versioned.
 
-- **bin/task** + **task/** — work organized as Epic → Task → role agents (see [Tasks](#tasks)). `task/lib.sh` holds the herdr/git helpers, `task/epic.sh` epics, spaces and role agents, `task/layout.sh` where tasks live in herdr (park, auto-park, WIP, bg tab, relayout), `task/board.sh` the live board, `task/roles/` the role prompts, `task/templates/` TASK.md / EPIC.md / CLAUDE.md, `task/memory.py` Log rotation and size limits (baton's when installed), `task/baton.sh` the hand-off to baton (`TASK_BATON`), `task/hooks/session-start.sh` the hook that brings the epic's Goal and Shared decisions (and TASK.md after a compaction) into the agents, `task/hooks/post-tool.sh` the hook that writes the Log lines and checks TASK.md's size, `task/hooks/agent-state.sh` the hook that feeds baton's agent registry (working / idle / blocked per Claude session, for mux tmux and none), `task/cycle-summary.sh` the cycle summary (briefings, session start, the Next step block), `task/watch.sh` + `task/launchd/` the `task watch` daemon, `task/stats.py` the token report, `task/tests/e2e.sh` the end-to-end test, `task/tests/unit.sh` the unit test (no herdr, no Claude), `task/tests/vault.sh` the notes vault in both layouts and `task doctor migrate`, `task/hooks/note.sh` how the hooks find a note in either layout, `task/config.sh.example` the template for `~/.config/task/config.sh`.
+- **task (baton)** — work organized as Epic → Task → role agents, run by [baton](https://github.com/KeveenMenezes/baton) (`task` is a link to it; see [Tasks](#tasks)). `baton/config.toml` is its config on this machine (spaces, accounts, preflight checks).
 
 - **bin/pr-view** — PR panel for the terminal (fzf + delta): header with state, review, CI and size; Description, Checks, Comments and one entry per file with its diff in the preview; actions to open the task, review with Claude or open the browser. Used by Ctrl+click, `prefix ctrl+r` and gh-dash `V`.
 
@@ -355,249 +355,39 @@ the bootloader's BLE receive queue has 8 slots. The cable is needed once, to ins
 
 ## Tasks
 
-Work is organized as **Epic → Task → role agents**, so each conversation stays about one thing and its
-knowledge lives in files instead of a long chat that keeps getting compacted.
+Work is organized as **Epic → Task → role agents** (build → check → ship, the user at two gates: the plan and the
+ship), so each conversation stays about one thing and its knowledge lives in files. The tool is
+[baton](https://github.com/KeveenMenezes/baton) (Go): its README and `docs/` are the manual (`baton help`, `baton
+help --all`). `task` is a link to baton (`~/.local/bin/task → baton`, made by `install.sh`): the agents, the hooks
+and older habits that say `task …` run baton, which then names itself `task` in its messages. The bash `task`
+(`bin/task`, `task/*.sh`) was retired in task v2 Fase 5c (baton ADR 0012).
 
-- **Epic:** `$TASK_ROOT/_epics/<id>/EPIC.md` (goal, task list, shared decisions, log). Work epics come from
-  Azure Boards: `task` walks the work item's parents (read-only `az boards`) up to the Epic. Personal epics are
-  GitHub issues labeled `epic`, and their tasks are sub-issues.
-- **Task:** `$TASK_ROOT/<ticket>-<slug>/` holds `TASK.md` (Context, Repositories, Decisions, Next step, Log;
-  `epic:`, `parent:` and one `session_<role>` per agent in the front matter), a `CLAUDE.md` that imports it,
-  `.claude/settings.json` with the SessionStart, PostToolUse and Stop hooks, and one git worktree per repository on
-  `<prefix>/<ticket>/<slug>`.
-- **Notes vault (task v2 storage, baton ADR 0007):** with `TASK_NOTES` set (`TASK_PERSONAL_NOTES` for the personal
-  space; passed to baton as `BATON_NOTES`) the notes leave the code folders: a task's note is
-  `$TASK_NOTES/tasks/<id>/<id>.md` (with `<id>.log.md`, `.task/`, `analises/`), an epic's
-  `$TASK_NOTES/epics/<id>/<id>.md`, and the front matter says `epic: "[[<epic>]]"`, so the vault opens in Obsidian
-  as a small epic ↔ task graph with no code in it. The code folders stay (`$TASK_ROOT/<id>/` with the worktrees,
-  `CLAUDE.md` and `.claude/`; `$TASK_ROOT/_epics/<id>/` for the controller), so agents keep their working folder and
-  resume their sessions. Their CLAUDE.md names the note instead of importing it (the hooks find the note from that
-  line), the role agents start with `--add-dir <the note's folder>` (read and edit without a prompt; in
-  `.claude/settings.json` an added directory makes Claude ask the trust question in every new task folder), and the
-  SessionStart hook brings the note in on every start. Both layouts work at once; `task new` and
-  `task epic new` use the vault when it is set. `task doctor migrate [<id>…|--all] [--apply] [--include-idle]`
-  (baton) moves the older tasks and epics: a dry run first, idempotent, and it leaves a task alone while one of its
-  agents is working or waiting, or idle but live (its session holds the old note; `--include-idle` migrates anyway
-  and lists the sessions to restart).
-  Other files in the folder (qa/, inputs, credentials) stay with the code.
-- **The front matter is the query surface (baton ADR 0008):** a task's `stage:` (build/check/ship/done/discarded/
-  paused, `""` before the first) lives only in its note's front matter, written by `task stage`/`ready`/`approve`,
-  `task close` (done) and an upstream item finished (`mark_done_if_finished`: done); `.task/state.json` keeps the
-  history, rounds, the ready proposal and the check phase, without a stage. `status:` is gone from task notes (a
-  `closed:` date marks a closed task, `parked:` stays a date of its own); `repos: [..]` and `prs: ["url"..]` are
-  inline lists written only by `task` (new/add-repo/close, PR sync). Every reader (bash, hooks, `stats.py`, baton)
-  still takes an older note (`status:` plus the stage in state.json). In the vault, `bases/tasks.base` (Obsidian
-  Bases, a core plugin: open tasks by stage and by epic, parked, closed) is generated by `task doctor vault
-  [--apply]`, and an epic's Tasks block is an embedded base filtered by `epic == this`
-  (`task/templates/epic-tasks.base.md`, the same text as baton's), so `epic sync` rewrites the block only in epics
-  of the old layout. `task doctor migrate` also converts notes already in the vault (status → stage, state.json's
-  stage dropped, repos, the epic's view) and writes the `.base`.
-- **200k window for role agents:** `opus`/`sonnet` run with a 1M window by default; every role agent starts with
-  `--settings task/roles/settings-200k.json` (`CLAUDE_CODE_DISABLE_1M_CONTEXT=1`), so auto-compaction plus the
-  TASK.md / EPIC.md the SessionStart hook re-injects keep sessions short. `TASK_1M_<role>=1` keeps 1M for a role.
-- **Memory stays small:** TASK.md / EPIC.md are read on every call of their sessions, so their Log keeps only the
-  newest 8 entries (`TASK_LOG_KEEP`); `task log "<text>"` (every Log line `task` writes, and `task capture`) appends one
-  and moves the oldest, in order, to `LOG.md` in the same folder, which no session imports. `task compact-memory
-  [--dry-run]` rotated the existing files once (it skips tasks whose agent is working or blocked). `task lint
-  [--all]` warns when TASK.md passes 12 KB or EPIC.md 10 KB, naming the biggest sections (long reviews or
-  inventories belong in `analises/*.md`, linked); the PostToolUse hook rotates and lints TASK.md after every
-  edit and tells the agent when it passes the limit.
-- **The Log writes itself:** agents never call `task log`. Stages, approvals, criteria and findings log from code;
-  the PostToolUse hook (`task/hooks/post-tool.sh`, matcher `Bash|Edit|Write|MultiEdit`) adds `pushed <repo>
-  <branch> @<sha>` after a `git push`, `PR opened: <url>` after `gh pr create`, and `tests green in <repo> @<sha>:
-  <command>` after a test run with no failure in its output (npm/pnpm/yarn/bun test, pytest, go test, cargo test,
-  dotnet test, rspec, jest/vitest, make test|check, `*e2e.sh`/`*unit.sh`), never the same line twice in a row
-  (`.task/autolog.json`). `TASK_POST_HOOK=off` turns it off.
-- **Next step, half generated:** its first line is the agent's sentence (the board, `task status` and auto-park
-  read it); under it `task` keeps a block between `<!-- auto:start … -->` and `<!-- auto:end -->` (stage, round,
-  plan and check, acceptance count, pending criteria, open findings, PRs), rewritten on every stage change,
-  approval, criterion, finding and PR sync, and on each Stop. Role briefings carry the same summary with the criteria
-  and findings in full, and the SessionStart hook adds a `Task cycle now: …` line, so agents don't look them up.
-- **baton (task v2, Go):** `log`, `lint`, `compact-memory`'s rotation, the Next step block, the cycle summary,
-  `accept`, `review-finding`, `stage`, `ready`, `approve`, `map` (its `render` too, drawn in Go without graph-easy;
-  `--watch` stays here), `status` and `list` (so the board and the hub), `stats`, the PR lines and the tracker
-  (`__tracker-start`; Azure Boards wiql, items and create, the token in a header) run
-  [baton](https://github.com/KeveenMenezes/baton) when it is in `PATH` (`go install
-  github.com/KeveenMenezes/baton/cmd/baton@latest`), with the same output; `task/baton.sh` passes it the roots
-  (`BATON_ROOTS`). baton runs on herdr the effects of a cycle move that find the task already open (relabel,
-  notifications, the implementer's messages, roles parked, started and briefed, the tester's preflight and start);
-  the ones it hands back (close, park, the map pane, a task that is not on screen) come in the `BATON_EFFECTS` file and
-  `task/baton.sh` runs them. `TASK_BATON_EFFECTS=bash` sends every effect back to the bash. `task watch` runs
-  `baton watch` (same stamps, log and launchd label; it calls back `task epic sync --all`, `task autopark` and the
-  hidden `task __cycle-tick <id> [--sync]`). `TASK_BATON=0` keeps the bash path, `TASK_BATON=1` requires baton, `TASK_BATON_BIN` picks the
-  binary. A command the installed baton does not list in `baton help` (an older one) stays on the bash path until
-  it is reinstalled. Both write the same files under the same locks while the port goes on.
-  baton has its own config, `~/.config/baton/config.toml` (`baton config init`, `check`, `show`: spaces with root,
-  repos, tracker and accounts, roles, limits, watch), so it also runs without this script; when `task` calls it the
-  environment wins (`BATON_ROOTS` and the values `task/baton.sh` passes), so `config.sh` stays the source for `task`.
-  A value `config.sh` sets but does not pass to baton (it sets them without export, e.g. `TASK_MODEL_<role>`) is
-  taken from `config.toml` when there; `baton config show` says where each value came from. An invalid
-  `config.toml` stops every baton command (`baton config check` names the error). This repo versions it as
-  `baton/config.toml` (linked by `install.sh`): the Claude accounts, the work space's preflight checks
-  (`[[preflight]]`: the VPN and the DB tunnel, shell commands with a message) and the tester's Wiipo tools
-  (`[roles.tester] brief`: swap, wsql, lookup); none of those values is in the code any more, here or in baton.
-  `task preflight` asks baton (`baton preflight`), which runs those checks and the GitHub one.
-  **Life cycle (Phase 5a, baton ADR 0011):** `open`, `park`, `autopark`, `agent` (a task's roles; the controller
-  stays here until 5c), `bg`, `run-tab`, `panels`, `new` (and `new-wizard`, `new-from-issue`, `new-from-item`,
-  `review`), `add-repo`, `close`, `path`, `epic list|open|sync|new|close|relayout` (`epic open --agent` starts the
-  controller here after baton opens the screen; `epic pick` stays here), `move`, `relink`, `pr …`, `pr-body`,
-  `issue-new`, `tickets`, `handoff`, `capture`, `compact-memory` and `migrate-stage` (`baton doctor …`; its
-  `--unset-inferred` and `--to-3` stay here) run in baton on every multiplexer (herdr, tmux, none), and so do the
-  `exit` and `map-pane` effects. The roles and
-  templates are embedded in baton: `task/roles/` and `task/templates/` stay as the bash path's copies until the
-  bash is retired (5c), and `TASK_ROLES_DIR` passes to baton only when set. A machine's overrides go in
-  `~/.config/baton/{roles,templates}/` (`<name>.md` replaces, `<name>.local.md` adds; `install.sh` links the ones in
-  `baton/roles|templates/` of this repo, if any; `baton doctor roles` shows the source of each). The hooks of
-  `.claude/settings.json` run `baton hook session-start|post-tool|stop|agent-state` (`$TASK_BATON_BIN`, default
-  `baton`) when it is in `PATH` and `TASK_BATON` is not `0`, and the `.sh` otherwise (an older baton without `hook`
-  too); `baton doctor hooks [--apply]` rewrites the settings of every
-  task and epic (a dry run by default).
-- **Spaces:** work (`TASK_ROOT`, Azure, `feature/`) and personal (`TASK_PERSONAL_ROOT` under
-  `~/Documents/personal`, GitHub, `feat/`). The folders' `.envrc` pick the gh and Claude accounts, so agents
-  only need the right working folder.
-- **herdr: only work in progress is on screen.** `task epic open` opens the epic's `control` tab: the **hub pane**
-  and, on demand, the **controller** agent on its left (plans, splits, decides; doesn't edit code nor do the
-  mechanical work): `task epic open <epic> --agent`, `C` in the hub, or `task agent <epic> controller`. A task
-  comes on screen when `task open` / `task agent` needs it (the controller, when running, creates it with `--no-focus`), with
-  its **role agents**: the implementer in the task's tab, and the reviewer and the tester always in their own tab
-  (`review` / `test`), never as a split.
-  - **With herdr workspace groups** (`workspace create --group`, from the fork): the epic is a sidebar group
-    named by its short name (`RC16`, `Ambiente`) holding its control workspace `controller`; each open task is its
-    own workspace in that group, named after its id split after the number (`8880 migracao-plataforma`,
-    `dotfiles-2 organizacao-epics`), with the tabs `dev` (the implementer and the panels), `review`, `test` and `bg`
-    (background-task panes). Lookups also accept the older names (`<SHORT> · <title>`, `6424 · inatividade · build`).
-  - **Without them** (feature-detected; `TASK_LAYOUT=tabs` forces it): one workspace per epic with the
-    `control` tab, a tab per open task, and its `<label> · review|test|bg` tabs.
-- **Park:** `task park <id>` closes what the task has on screen and keeps the worktrees, TASK.md (`parked:` in
-  the front matter + a Log line) and the role sessions; the next `task open` / `task agent` brings it back with
-  the same conversations (resumed by id). It refuses while an agent is working or blocked, and while a pane runs
-  something other than a shell (`--force` closes those).
-- **Auto-park:** tasks done upstream, or idle for 8 hours (`TASK_PARK_HOURS`; idle = newest of TASK.md and the
-  role transcripts) that have a TASK.md Next step, are parked by `task autopark`, which runs from
-  `task epic open`, `task epic sync`, every 15 minutes inside the running board or hub, and from `task watch`
-  (one shared 15-minute clock, so they never run twice). A working or blocked agent is never parked.
-- **`task watch`:** a light daemon, so nothing waits for a panel to be open. Every minute (`--interval S`):
-  `task epic sync --all` every 15 minutes (`TASK_WATCH_SYNC_EVERY`), auto-park, the PR sync and nudges of the
-  tasks in ship (the cycle tick), and a herdr notification once per blocked agent. Without herdr it skips the
-  herdr part. `task watch --once` runs one pass; `task watch install|uninstall|status` manages the launchd agent
-  (`task/launchd/task-watch.plist`, label `dev.task.watch`, log `~/Library/Logs/task-watch.log`). With a baton
-  that has `watch`, all of it runs `baton watch`, and `install` writes a plist that runs baton (reinstall after
-  moving a space: the plist keeps the roots).
-- **WIP limit:** opening a 4th task in an epic (`TASK_WIP_LIMIT`, 3) warns and suggests the idlest task to park;
-  it never refuses.
-- **The hub (`ctrl+a T t`, `task pick`):** one screen for every task and epic, grouped by epic. Each row: on
-  screen / parked, the cycle stage, a **⚑ needs you** tag (approve plan, ship?, a proposal, blocked env, blocked
-  agent), the live roles (working green, blocked red), an upstream badge (PR, checks, Azure state, from the PR cache:
-  `?` until known, never a network wait; refreshed in the background, `ctrl-r`) and the Next step; the tasks that
-  need you come first. The preview shows the cycle, the PRs, the map's work order and the worktrees. Keys: `enter`
-  open · `y` approve · `s` stage · `h` history · `p` park · `x` close · `e` edit TASK.md · `R` a role · `m` move ·
-  epics `S` sync · `C` controller · `X` close · `n` new task · `N` new epic · `A` auto-park · `ctrl-a` done tasks ·
-  `/` search · `?` keys (park and close ask first).
-- **The hub pane:** in every epic's control tab (next to the controller when it runs): the epic's tasks by Azure/GitHub column
-  (planned / in progress / review / test / done, from upstream only: Azure `System.State`, the GitHub issue, its
-  labels and PRs; agents, screen state and the cycle stage never move a row). It stays open, reloads itself every
-  30 seconds (`TASK_HUB_REFRESH`) and runs the epic's auto-park every 15 minutes. `task board` still prints the
-  columns for scripts (`--json`, `--once`).
-- **Background panes:** the `background-panes` skill, inside a task, puts its monitors in the task's `bg` tab
-  (`task bg` prints its first pane) instead of next to the agent.
-- **Run tab:** the `run-panes` skill puts the apps the user asked to run in the task's `run` tab (`task run-tab`
-  prints the workspace and the tab label: `run`, or `<task> · run` in the tab layout), one pane per app; park and
-  close count it like the other tabs (a running app keeps auto-park away).
-- **Moving an existing epic:** `task epic relayout <epic>` prints the plan (park / move / keep / stay) and
-  `--apply` runs it: idle and done tasks are parked, open ones move into their own workspace with
-  `herdr pane move` (the agents keep running), and a task with a working or blocked agent is left as it is.
-- **Sessions that stay:** every agent has one Claude session for good. The first start uses
-  `--session-id <uuid>` (stored in TASK.md / EPIC.md), later ones `--resume <uuid>`, always in the task (or
-  epic) folder, with `--append-system-prompt-file task/roles/<role>.md`. Closing a pane or the tab loses
-  nothing: `task agent` brings the same conversation back. If an agent was `/clear`ed, its new session is
-  adopted.
-- **Controller → roles:** the controller runs `task agent <id> <role>` (starts or finds the agent, prints its
-  name) and `herdr agent prompt <name> "…" --wait`, then reads TASK.md. No subagents for task work. It is for
-  planning moments; routine status is `task status [--pr]` (`ctrl+a T o`), computed without tokens.
-- **Models per role:** `TASK_MODEL_<role>` / `TASK_EFFORT_<role>` in the config. Implementer and reviewer use
-  the account default (Opus); controller and tester run Sonnet with medium effort.
-- **Long conversations:** native auto-compaction (role agents run with the 200k window) keeps them going; when
-  one gets long, the agent brings TASK.md up to date and suggests `/clear`. After a `/clear`, `task agent` adopts the
-  new session and keeps the old ids in `previous_<role>`, so `task stats` still counts them for the role.
-- **Finished upstream:** `task epic sync` marks a task `done` when its work item / issue is closed; done tasks
-  are parked (`task close` still removes their worktrees).
-- **Cheap lookups:** `claude/agents/lookup.md` (Haiku, read-only) answers Kibana / Azure / PR questions with
-  a short summary, so large raw outputs stay out of the main context.
-- **EPIC.md in every task agent:** a CLAUDE.md import from outside the folder makes Claude ask about external
-  imports in every new folder, so the SessionStart hook adds EPIC.md instead (on start, resume and clear), and
-  after a compaction it adds the current TASK.md too.
-- **Task cycle:** build → check → ship; exits done / discarded / paused. The user is called at two gates: the
-  **plan** (the implementer writes `## Plan` in TASK.md, adds the acceptance criteria with `task accept . add` and
-  asks with `task ready . build`; `y` in
-  the hub or the cycle panel, or `task approve <id>`) and **ship**. After the approval the implementer codes, tests
-  and documents, then `task ready . check` starts the **check** by itself: a fresh reviewer (effort high, the
-  review skills) records findings with `task review-finding` (`.task/review.json`); an open blocking finding sends the
-  task back to build (round + 1, the plan stays approved); otherwise `task preflight` (the `[[preflight]]` checks of
-  `baton/config.toml` and GitHub; else "blocked: env") and the tester runs the acceptance criteria, recording each with `task accept . pass|fail`; a
-  failure goes back to build by itself, all clear proposes ship. In ship, a colleague's PR round goes back to build and the plan is approved again. The state is
-  `.task/state.json`, written only by `task` under a lock; the stage is never derived from Azure/GitHub; older
-  6-stage values still read (`task migrate-stage --to-3` rewrites them).
-- **Proportional check:** the plan says `check: yes|no` with one line why (yes for a large or risky change, money,
-  data, infra or several systems; no for a small, local, low-risk one): `task ready . build --note "plan: …" --check
-  "no: <why>"`. The user's approval stores it in `state.json` (`y`, or `task approve <id> --check yes|no`; `k` in the
-  cycle panel flips it at the gate; `task stage <id> --check yes|no` overrides it later). With check no, `task ready
-  . check` goes straight to ship (logged; `task stats` counts it as a skipped check). The reviewer skips style and
-  reports only correctness, security, data and behaviour problems.
-- **Acceptance criteria:** `.task/acceptance.json`, Anthropic's feature_list format (`[{id, description, steps,
-  passes}]`, plus the tester's note): JSON because an agent is less likely to rewrite it by accident than a Markdown
-  section. The implementer adds them at plan time (`task accept . add "<criterion>" --step "…"`), only the tester
-  flips them (`task accept . pass|fail <id> --note "<evidence>"`), only `task` writes the file (under a lock).
-  `task status`, the hub and the cycle panel show "N/M passing"; the ship gate warns when not all pass (never
-  refuses). TASK.md's `## Acceptance` is the line `task accept . list`; older tasks keep their Markdown list until
-  their next plan.
-- **Roles per stage:** build and ship belong to the implementer (one session, resumed); check to a fresh reviewer
-  and then the tester (its own session), each briefed when its part starts and in its own tab. The previous role's
-  pane is closed (its session kept) unless it is working or blocked. A Stop hook in each task folder refreshes the
-  Next step block and reminds the agent once per stage to rewrite Next step's first line and to call `task ready`;
-  it never loops (`task hooks --apply` writes the hooks into existing folders). The hooks always point at the home
-  checkout (`TASK_DOTFILES`, `~/dotfiles`) when it has them, so a task made or synced from a worktree of the dotfiles
-  does not break once that worktree is gone.
-- **Cycle panel keys:** `y` approve the plan / confirm ship or a proposal · `k` check yes/no · `g` then `b`/`c`/`s`/`d`/`x`/`p` jump
-  to a stage · `p` pause · `s` ask the implementer to propose a stage · `c` PR comments · `a` approve drafts · `?`
-  help (an unusual step needs the key twice).
-- **PR rounds:** in ship, the cycle panel refreshes the task's PR every 5 minutes (`task pr <id> sync`: reviews,
-  comments and inline comments, with each folder's gh account; when gh fails the last data stays, marked stale) and
-  shows "N new comments" as input; `c` sends them to the implementer, which triages them (a question → a reply draft
-  in `.task/drafts/reply-<id>.md`; a change → `task ready . plan`, a new round; a disagreement → for the user). `a`
-  shows what would go out and, pressed again, posts the replies and re-requests review; after 24 working hours
-  without an answer a nudge is drafted and `a` copies it (never posted). A merged PR shows as information; `y` exits
-  to done. `task pr-body <id>` prints the description (summary + the change map as Mermaid); `--post` replaces the
-  PR's description after the user confirms. Nothing reaches GitHub without the user's key press or confirmation.
-- **Epics and accounts:** `task epic new` (no arguments: a wizard) takes `--github owner/repo "title"`, `--local
-  "title"` or `--azure <epic work-item id>`; `task epic close <epic>` archives an epic whose tasks are all closed,
-  done or parked into `_epics/_archive` (its workspace closes only when its agents are idle; the GitHub issue closes
-  only with `--close-issue` and a confirmation); `task move <task> <epic>` changes the task's epic, both EPIC.md
-  lists and its workspace's herdr group (the GitHub sub-issue moves only with `--relink` and a confirmation; Azure
-  parents are left to Azure). The cycle panel and the board header show the account: the work name (amber) or
-  `personal` (cyan).
-- **The numbers:** `task cycle <id> --history [--json]` lists every stage change with the time spent per stage;
-  `task stats` counts each call in its time window, the in-task share by tokens, hours per stage (exits left out),
-  and per task the lead time build → ship, the user's gates and interventions, tokens, findings, rounds and checks
-  skipped, plus the tooling hours and the agents' `task` calls per subcommand and per role (to compare before and
-  after automating).
-- **Short help:** `task help` lists the everyday commands; `task help --all` everything.
-- **Change map (optional):** `.task/map.json`, only when the change touches three or more systems: nodes
-  (external / service / data / flag / test / api, a one-line summary, status planned / doing / done / failed) and
-  edges `A B` = A depends on B. `task map <id> render` draws it (baton's own layout; without baton, graph-easy:
-  `task/deps.sh` installs Graph::Easy into `~/.local/perl5`), everything depending on a failed node shown as blocked; `order` is the work order,
-  `mermaid` a flowchart for the PR description (`task pr-body`).
-- **Task control tab (`TASK_CYCLE=1`):** the implementer on the left at full height; on the right the cycle panel
-  (`task cycle <id> --watch`: stage strip, round, what waits on you, Next step) over the map panel when the task has
-  a map. Both redraw only when their files change. `task panels <id>` adds them to a task already on screen (idle
-  implementer only); `--rearrange` moves an older tab's map under the cycle panel.
-- **Sidebar and bars (`task/visual.sh`):** the stage is never part of a name. `task` reports it as herdr metadata on
-  the task workspace (`$stage` = build / check / ship / paused / none, `$needs_you` = ready while a `task ready`
-  proposal waits for you) and the WIP on the epic's group (`$wip` = 2/3, `$wip_over` = 4/3 past the limit), on every
-  stage change, ready, approval, open, park and close. The sidebar draws it as a colored bar before the name; the tab
-  bar shows the focused task's trail (`● build ━ ○ check ─ ○ ship`) and `⚑ N` (proposals waiting + blocked agents);
-  a proposal also raises a herdr notification (`8880 ready: check`). `task visual sync` re-reports everything (the hub
-  runs it when it opens, and relayout after moving), `--dry-run` shows it, `--names` also renames and regroups live
-  workspaces to the names above (label and group only: agents keep running, nothing closes).
+What this repo adds for this machine:
+
+- **`baton/config.toml`** (linked to `~/.config/baton/config.toml`): the two spaces (work: `~/Documents/wiipo/tasks`,
+  Azure Boards, `feature/`, the `wiipobr` org; personal: `~/Documents/personal/tasks`, GitHub, `feat/`), their clones
+  and Inboxes, the Claude accounts, the screen (WIP 3, auto-park after 8 h), the worktree bootstrap
+  (`herdr/plugins/workflow/worktree-bootstrap.sh`), the controller and tester on Sonnet with medium effort, the
+  tester's Wiipo tools and the work preflight checks (VPN, DB tunnel). `baton config show` says where each value
+  comes from; `baton config check` validates the file. The folders' `.envrc` pick the gh and Claude accounts, so the
+  agents only need the right working folder.
+- **`baton/roles|templates/`** (optional): this machine's overrides of baton's embedded roles and templates
+  (`<name>.md` replaces, `<name>.local.md` adds; `install.sh` links them; `baton doctor roles` shows the source).
+- **`install.sh`** installs baton (`go install`, else `brew install KeveenMenezes/tap/baton`), links `task`, runs
+  `baton watch install` (the launchd agent `dev.task.watch`, log `~/Library/Logs/task-watch.log`) and `baton doctor
+  hooks --apply` (every task and epic folder's `.claude/settings.json` to `baton hook …`). `uninstall.sh` stops the
+  daemon and removes the links.
+- **herdr:** `ctrl+a T t` is the hub (`baton pick`, a popup), `ctrl+a T c` captures to the task's Log (`baton
+  capture`); the which-key `T` menu (`herdr/plugins/workflow/whichkey.toml`) has new task, add repository (the
+  space's clones from `baton config spaces --json`), task of an issue and review a PR; `task-current.sh` finds the
+  focused pane's task or epic with `baton list --json`. A task opened from the gh-dash popup closes the popup
+  (`TASK_IN_POPUP=1`, herdr's `popup.close` over its socket).
+- **Sidebar and bars:** the stage is never part of a name. baton reports it as herdr metadata on the task workspace
+  (`$stage` = build / check / ship / paused / none, `$needs_you` = ready while a `task ready` proposal waits) and the
+  WIP on the epic's group (`$wip` = 2/3, `$wip_over` past the limit); `herdr/config.toml` draws it as a colored bar
+  before the name and the tab bar shows the focused task's trail (`herdr/scripts/task-trail.sh` → `baton visual
+  trail`). `baton visual sync [--dry-run] [--names]` re-reports everything; `--names` also renames and regroups live
+  workspaces (label and group only: agents keep running).
 
   | Thing | Shape | Color |
   | --- | --- | --- |
@@ -607,55 +397,15 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   | not a task (`controller`) | a blank of the same width | — |
   | blocked / past the limit | — | `#f44747` (only for this) |
 
-| Command | What it does |
-| --- | --- |
-| `task new <ticket\|-> "<title>" --repo R [--repo R2] [--epic E\|gh:owner/repo#n] [--personal] [--base B] [--variant V]` | Folder, worktrees + branches, `.env*` copied, `TASK.md`; links the epic (Azure parents, or a new sub-issue) and opens the task tab |
-| `task open <id> [--no-agent] [--no-focus]` / `task list [--all] [--json]` | Brings the task up (tab or workspace) + implementer, unparking it / tasks with epic, on screen (●), parked (◌) and live role states |
-| `task park <id> [--force]` / `task autopark [epic…] [--dry-run]` | Parks a task (off screen, sessions kept) / parks those done upstream or idle >= 8h with a Next step |
-| `task pick` / `task hub --pane <epic>` | The hub (ctrl+a T t) / the hub pane of an epic's control tab; `task board [epic] [--json\|--once]` prints the Azure/GitHub columns |
-| `task stage <id\|.> [stage]` / `task ready <id\|.> <next> [--note T]` / `task approve <id>` | Shows or sets the stage (build check ship · done discarded paused) / the agent's signal (plan for approval, the check, ship) / approves the plan |
-| `task review-finding <id> add\|set\|list` / `task preflight <id>` | The check's findings (`.task/review.json`) / the `[[preflight]]` checks of `baton/config.toml` and GitHub before the tester |
-| `task epic new` / `task epic close <epic>` / `task move <task> <epic>` | New epic (wizard or flags), archive an epic, move a task between epics |
-| `task panels <id\|.>` | Adds the cycle + map panels to a task already on screen (idle implementer only) |
-| `task migrate-stage [epic] [--apply]` / `--unset-inferred` / `--to-3 [--apply]` | Empty state for tasks without one / unsets stages inferred from upstream / rewrites older values (all dry run by default) |
-| `task cycle <id\|.> [--watch\|--json]` / `task map <id\|.> add-node\|add-edge\|set\|render [--watch]\|order\|mermaid\|show` | Cycle panel / change map |
-| `task bg [id]` | First pane of the task's `bg` tab (created on demand) |
-| `task epic relayout <epic> [--apply]` | Moves an existing epic to the current layout; dry run by default |
-| `task visual sync [--dry-run] [--names]` | Re-reports the sidebar metadata (stage, needs_you, group WIP); `--names` also renames and regroups live workspaces to the short names |
-| `task agent <id> [implementer\|tester\|reviewer] [--focus]` / `task agent <epic> controller` | Starts or finds a role agent (same session every time) and prints its herdr name |
-| `task epic list\|open <epic> [--agent]\|pick` | Epics / the epic's control tab: hub pane, + the controller with `--agent` (task tabs come on demand) |
-| `task watch [--once] [--interval S]` / `task watch install\|uninstall\|status` | The daemon: epic sync, auto-park, PR sync/nudge of tasks in ship, blocked-agent notifications; the launchd agent |
-| `task doctor migrate [<id>…\|--all] [--apply] [--include-idle]` | Moves notes into the vault (`TASK_NOTES`): note, log, `.task/`, `analises/`; dry run unless `--apply` (baton) |
-| `task epic sync [--all\|ids]` | Links tasks to their epics (Azure / GitHub), refreshes upstream state and the EPIC.md task lists |
-| `task epic new --github owner/repo "title" [--short S]` | Personal epic: issue labeled `epic` (issues must be enabled on the repository) |
-| `task add-repo <id> <repo> [--variant V \| --branch B]` | One more worktree |
-| `task review <owner/repo> <pr> [--review]` | Task of a PR (ticket from the branch), creating it if needed; `--review` hands `/code-review` to the task's reviewer |
-| `task issue-new [--github\|--azure]` | Form: a new issue / work item assigned to me, then its task (`N` in the TUIs) |
-| `task new-from-issue <owner/repo> <issue> [--epic E]` / `task new-from-item <id>` | Task of a GitHub issue / Azure work item, opened if it exists (`T` in the TUIs) |
-| `task tickets` | Tickets of the active tasks (`owner/repo#n`, `AB#id`): gh-dash marks their rows |
-| `task capture [text]` | Line in the current task's log, else the Inbox |
-| `task status [epic] [--pr] [--json] [--all]` | Per epic, active tasks (● on screen, parked) with upstream state, live roles, Next step and, with `--pr`, each worktree's PR / checks / review (looked up in parallel, each with its folder's gh account via direnv; the text streams task by task, and an org IP allow list shows as `gh blocked … (VPN off?)`); `--all` adds done tasks and the board column |
-| `task handoff <id> <pane\|agent>` | Asks an existing conversation to write what it knows about the task into TASK.md (moving old sessions over) |
-| `task stats [--days N] [--json] [--save]` | Token use per session: average/peak context per call, compactions, subagents' share, sessions inside task folders, the agents' `task` calls per subcommand; `--save` keeps the numbers in `_stats/` |
-| `task close <id\|.> [--yes] [--keep-screen]` | Refuses with pending changes or a working/blocked agent (the pane running it does not count, so `! task close .` works inside the task's own agent); shows merge state; asks `y/N` (not with `.` — the task of the current folder — nor `--yes`); removes the worktrees (branches stay), marks `TASK.md` `status: closed`, and only then closes the task's tab or workspace (the one holding the calling pane last, from a detached process; `--keep-screen` leaves it open with its agents running). Only the user closes a task: the task folder's `.claude/settings.json` denies `task close` and `baton close` to its agents however they name it (`Bash(task close:*)`, `Bash(baton close:*)`, `Bash(*task close*)`, `Bash(*baton close*)`: a path, `env`, `bash -c`), and `!` (bash mode) does not go through permissions |
-| `task migrate [--apply] [--drop-links]` | One-off: moves loose sibling worktrees into task folders, leaving compatibility links at the old paths |
-
-Tests: `task/tests/unit.sh` (anywhere, seconds; no herdr, no Claude) covers the cycle summary, the Next step
-block, the hooks, `task hooks`, `task watch` (fake herdr; `unit.sh <baton>` runs those checks against `baton
-watch` too) and `task stats`. `task/tests/e2e.sh` (inside herdr) runs everything against an isolated herdr session of its own (`tk-<pid>`, or
-`E2E_SESSION`; runs of several tasks go in parallel) with fake `az`/`gh`
-and real Claude agents (one Haiku prompt and one `/compact`), and checks sessions, resume, the hook, the
-layout, park / auto-park / WIP, the board (data and keys), the bg tab with the background-panes skill, memory rotation
-and the relayout plan. `E2E_GROUPS_BIN=<herdr with --group>` adds the workspace-per-task checks on a second
-isolated session (`<session>g`); without it they are reported as skipped. baton (`TASK_BATON`): `unit.sh` and `e2e.sh` pass in
-both modes; `task/tests/baton-parity.sh <baton>` runs the delegated commands both ways on twin roots and diffs the
-files and output (`… task|direct old|vault`: the vault layout too), `vault.sh [<baton>]` checks the notes vault: both
-layouts at once, task/epic new, the hooks, epic sync and move, `task doctor migrate` (with a baton) and the vault's
-links (no herdr, no Claude), and `e2e.sh` starts a real agent on a vault task, `baton-real.sh <baton>` compares the summary and the memory commands on this machine's notes
-(copies) and the reads (status, list, board, hub, stats, the cached PR lines), and `baton-concurrency.sh <baton>` runs baton and the bash path at once on one task.
+- **Background panes / run tab:** the `background-panes` skill puts its monitors in the task's `bg` tab (`baton
+  bg`), the `run-panes` skill the apps in its `run` tab (`baton run-tab`).
+- **Cheap lookups:** `claude/agents/lookup.md` (Haiku, read-only) answers Kibana / Azure / PR questions with a short
+  summary, so large raw outputs stay out of the main context.
+- **Only the user closes a task:** every task folder's `.claude/settings.json` denies `task close` and `baton close`
+  to its agents however they name it; `! task close .` (bash mode) does not go through permissions.
 
 gh-dash keys: `N` new issue + task (anywhere), `T` the selected issue's or PR's task, `I` review the PR with Claude,
-`V` PR panel.
+`V` PR panel (`bin/pr-view`: `ctrl-t` the PR's task, `ctrl-r` review with Claude, both `baton review`).
 
 ### Issue → task (one flow)
 
@@ -670,13 +420,13 @@ The same keys in both spaces:
    repository of the folder, else a picker, and an optional epic, of which it becomes a sub-issue; Azure: type,
    optional parent), created **assigned to me**, then its task. `T` — the task of the selected issue / work item.
 3. The task opens (or the existing one, if the issue already has a task) and the popup closes.
-4. In the background (`task __tracker-start`, log in `~/.local/state/task/tracker.log`), the tracker follows:
+4. In the background (baton's tracker start, log in `~/.local/state/task/tracker.log`), the tracker follows:
    GitHub — assigned to me and the task branch linked to the issue (the issue's Development panel; the board
    shows an assigned open issue "in progress"); Azure — assigned to me and `Active`. `task pr-body` adds
    `Closes owner/repo#n` / `AB#id`, so the merge closes it.
 
 A task's space comes from where its repository is cloned (`~/Documents/personal/projects` → personal), not from
-the folder the TUI runs in; its gh account from the repository's owner (`TASK_WORK_GH_ORGS`: the work orgs).
+the folder the TUI runs in; its gh account from the repository's owner (the work space's `gh_orgs` in `baton/config.toml`).
 Its epic: the GitHub epic the issue is a sub-issue of (else the loose one), or the Azure parents, as for
 `task new`.
 
@@ -690,7 +440,7 @@ state (the states the item's type allows, `1`–`9` in the footer, `esc` cancels
 `BROWSER=~/.local/bin/chrome-open` in the work space.
 
 Issues and work items that already have a task carry a task mark () before the title: `ticketsCommand:
-~/.local/bin/task tickets` in `config.yml`, run when gh-dash starts and on every refresh (`r`, `R`, the 5-minute refetch: ~50 ms, local
+~/.local/bin/baton tickets` in `config.yml`, run when gh-dash starts and on every refresh (`r`, `R`, the 5-minute refetch: ~50 ms, local
 files only), so a task made with `T` gets its mark on the next `r`.
 
 Updating gh-dash: in the clone, `git fetch upstream --tags && git rebase <new tag>` on `boards` (the fork adds files
