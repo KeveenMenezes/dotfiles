@@ -669,6 +669,9 @@ unset_inferred() { # [--apply]: stages the old migrate-stage inferred from upstr
 }
 
 cmd_migrate_stage() { # [epic] [--apply] | --unset-inferred [--apply] | --lang-en [--apply]   (dry run by default)
+    if [[ " $* " != *" --unset-inferred "* && " $* " != *" --lang-en "* && " $* " != *" --to-3 "* ]] && baton_on doctor; then
+        baton_run doctor migrate-stage "$@"; return
+    fi # the empty states in baton (Phase 5a); --unset-inferred and --to-3 stay here
     # The stage is never derived from Azure/GitHub (no PR, branch, commit or upstream state): it changes only through
     # `task stage` (the user) or `task ready` + the user's confirmation. This only gives tasks an empty state.
     local want="" apply=0 json=0 mode=empty a s md id e out=()
@@ -1277,6 +1280,7 @@ cycle_tick() { # id: what the cycle panel does on its own each second: in pr, re
 }
 
 cmd_pr() { # <id|.> sync | comments [--send] | drafts [--post [--yes]] | body [--post [--yes]]
+    if baton_on pr; then baton_run pr "$@"; return; fi # ported to baton (Phase 5a); TASK_BATON=0 runs the rest
     local id=${1:-} sub=${2:-}
     [[ -n $sub ]] || die "usage: task pr <id> sync|comments [--send]|drafts [--post [--yes]]|body [--post [--yes]]"
     shift 2
@@ -1292,6 +1296,7 @@ cmd_pr() { # <id|.> sync | comments [--send] | drafts [--post [--yes]] | body [-
 }
 
 cmd_pr_body() { # <id|.> [--post [--yes]]: the PR description: summary + the change map as Mermaid (posted only with --post
+    if baton_on pr-body; then baton_run pr-body "$@"; return; fi # ported to baton (Phase 5a); TASK_BATON=0 runs the rest
     # and the user's confirmation)
     local id=${1:-} post=${2:-} yes=${3:-} dir md body wt b n ticket closes=""
     cycle_id "$id"

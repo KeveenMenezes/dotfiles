@@ -438,8 +438,12 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   (`[roles.tester] brief`: swap, wsql, lookup); none of those values is in the code any more, here or in baton.
   `task preflight` asks baton (`baton preflight`), which runs those checks and the GitHub one.
   **Life cycle (Phase 5a, baton ADR 0011):** `open`, `park`, `autopark`, `agent` (a task's roles; the controller
-  stays here until the epic commands move), `bg`, `run-tab`, `panels` and `epic relayout` (`baton doctor relayout`)
-  run in baton on every multiplexer (herdr, tmux, none), and so do the `exit` and `map-pane` effects. The roles and
+  stays here until 5c), `bg`, `run-tab`, `panels`, `new` (and `new-wizard`, `new-from-issue`, `new-from-item`,
+  `review`), `add-repo`, `close`, `path`, `epic list|open|sync|new|close|relayout` (`epic open --agent` starts the
+  controller here after baton opens the screen; `epic pick` stays here), `move`, `relink`, `pr …`, `pr-body`,
+  `issue-new`, `tickets`, `handoff`, `capture`, `compact-memory` and `migrate-stage` (`baton doctor …`; its
+  `--unset-inferred` and `--to-3` stay here) run in baton on every multiplexer (herdr, tmux, none), and so do the
+  `exit` and `map-pane` effects. The roles and
   templates are embedded in baton: `task/roles/` and `task/templates/` stay as the bash path's copies until the
   bash is retired (5c), and `TASK_ROLES_DIR` passes to baton only when set. A machine's overrides go in
   `~/.config/baton/{roles,templates}/` (`<name>.md` replaces, `<name>.local.md` adds; `install.sh` links the ones in

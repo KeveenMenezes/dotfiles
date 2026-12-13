@@ -655,6 +655,8 @@ cmd_agent() { # task-id|epic-id role [--focus]
 cmd_epic() {
     local sub=${1:-list}
     shift || true
+    if [[ $sub =~ ^(list|ls|sync|new|close|relayout|__dir|__note)$ ]] && baton_on epic; then baton_run epic "$sub" "$@"; return; fi # Phase 5a
+    if [[ $sub == open ]] && baton_on epic; then epic_open_baton "$@"; return; fi
     case $sub in
     list | ls) epic_list "$@" ;;
     open) epic_open "$@" ;;
@@ -710,6 +712,16 @@ epic_open() { # epic [--agent] [--no-focus] [--no-board]: the control tab (a she
     fi
     ((board)) && hub_pane_up "$e" # the hub pane next to the controller: the epic by Azure/GitHub column
     autopark_epic "$e" 0
+}
+
+epic_open_baton() { # epic [--agent] …: the screen part in baton; the controller agent stays here until 5c
+    local a agent=0 rest=() name
+    for a in "$@"; do if [[ $a == --agent ]]; then agent=1; else rest+=("$a"); fi; done
+    baton_run epic open "${rest[@]}" || return
+    if ((agent)); then
+        require_epic "$1"
+        name=$(role_up epic "$EPIC" controller) && info "controller: $name"
+    fi
 }
 
 epic_sync() { # [--all | task-id...]: links tasks to their epics and refreshes the EPIC.md task lists
@@ -1036,6 +1048,7 @@ cmd_status() { # [epic] [--pr] [--json] [--all]  (--all: done and parked tasks t
 
 # One-off move of an existing conversation's knowledge into TASK.md, by that conversation itself.
 cmd_handoff() { # task-id agent-target (pane id or agent name)
+    if baton_on handoff; then baton_run handoff "$@"; return; fi # ported to baton (Phase 5a); TASK_BATON=0 runs the rest
     local id=${1:?usage: task handoff <task-id> <pane|agent>} target=${2:?usage: task handoff <task-id> <pane|agent>} md
     require_task "$id"
     md="$(task_md "$id")"
@@ -1088,6 +1101,7 @@ epic_close() { # <epic> [--close-issue] [--yes]: every task closed, done or park
 }
 
 cmd_move() { # <task> <epic> [--relink] [--yes]: the task moves to another epic (front matter, both EPIC.md lists, the
+    if baton_on move; then baton_run move "$@"; return; fi # ported to baton (Phase 5a); TASK_BATON=0 runs the rest
     # herdr group of its workspace); the upstream link changes only with --relink and the user's confirmation
     local id=${1:-} to=${2:-} relink=0 yes=0 a md from ws ticket oref nref
     for a in "${@:3}"; do case $a in --relink) relink=1 ;; --yes) yes=1 ;; esac; done

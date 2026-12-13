@@ -12,6 +12,7 @@
 relink_enc() { printf '%s' "$1" | sed 's#[/.]#-#g'; } # a folder -> Claude's projects/<name>
 
 cmd_relink() {
+    if baton_on relink; then baton_run relink "$@"; return; fi # ported to baton (Phase 5a); TASK_BATON=0 runs the rest
     local id="" ticket="" rename=0 yes=0 slug="" a
     while (($#)); do
         case $1 in

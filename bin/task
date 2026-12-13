@@ -377,6 +377,7 @@ popup_close() { # herdr's prefix+ctrl+p runs gh-dash with TASK_IN_POPUP=1: once 
 }
 
 cmd_new() {
+    if baton_on new; then baton_run new "$@"; return; fi # ported to baton (Phase 5a); TASK_BATON=0 runs the rest
     local ticket="" slug="" base="" variant="" title="" open=1 repos=() id r epic="" space="" eref erepo enum n wt_ticket crepo linked=0
     while (($#)); do
         case $1 in
@@ -452,6 +453,7 @@ cmd_new() {
 }
 
 cmd_add_repo() {
+    if baton_on add-repo; then baton_run add-repo "$@"; return; fi # ported to baton (Phase 5a); TASK_BATON=0 runs the rest
     local id=${1:?usage: task add-repo <id> <repo>} repo=${2:?usage: task add-repo <id> <repo>} base="" variant="" branch="" ticket slug
     shift 2
     while (($#)); do
@@ -476,6 +478,7 @@ cmd_add_repo() {
 }
 
 cmd_close() { # <id|.> [--yes]: "." (the task of this folder) is the user's own explicit command, so it asks nothing.
+    if baton_on close; then baton_run close "$@"; return; fi # ported to baton (Phase 5a); TASK_BATON=0 runs the rest
     # Only the user closes a task (with ! in its agent): the task's .claude/settings.json denies Bash(task close:*)
     # to the agents (templates/settings.json), so "." skipping the prompt and the caller pane are the user's
     # --keep-screen: the tab or workspace stays open and its agents keep running (the user goes on talking to them)
@@ -682,7 +685,11 @@ cmd_migrate() {
     done < <(tail -n +2 "$apply")
 }
 
-cmd_path() { require_task "${1:?usage: task path <id>}"; task_dir "$1"; }
+cmd_path() { # ported to baton (Phase 5a); TASK_BATON=0 runs the rest
+    if baton_on path; then baton_run path "$@"; return; fi
+    require_task "${1:?usage: task path <id>}"
+    task_dir "$1"
+}
 
 # ── PR / issue → task ────────────────────────────────────────────────────────
 find_task_by_branch() { # branch -> id of the task that already has a worktree on that branch
@@ -696,6 +703,7 @@ find_task_by_branch() { # branch -> id of the task that already has a worktree o
 }
 
 cmd_review() { # owner/repo number [--review]
+    if baton_on new; then baton_run __review "$@"; return; fi # ported to baton (Phase 5a); TASK_BATON=0 runs the rest
     local repo=${1:?usage: task review <owner/repo> <pr> [--review]} number=${2:?usage: task review <owner/repo> <pr>} review=0
     [[ ${3:-} == --review ]] && review=1
     gh_use_repo_account "$repo"
@@ -754,6 +762,7 @@ GH_ISSUE_Q='query($o: String!, $r: String!, $n: Int!) { repository(owner: $o, na
     title parent { number repository { nameWithOwner } } } } }'
 
 cmd_new_from_issue() { # owner/repo number [--epic E] [--repo R…]: the task of a GitHub issue (opened if it exists).
+    if baton_on new; then baton_run __new-from-issue "$@"; return; fi # ported to baton (Phase 5a); TASK_BATON=0 runs the rest
     # Space and gh account come from the repository, not from the folder this runs in.
     local repo=${1:?usage: task new-from-issue <owner/repo> <issue>} number=${2:?usage: task new-from-issue <owner/repo> <issue>}
     local epic="" repos=() json title parent pref ticket id rname linked=() r noopen=()
@@ -795,6 +804,7 @@ cmd_new_from_issue() { # owner/repo number [--epic E] [--repo R…]: the task of
 }
 
 cmd_new_from_item() { # Azure work item id [--repo R…]: the task of a work item (opened if it exists)
+    if baton_on new; then baton_run __new-from-item "$@"; return; fi # ported to baton (Phase 5a); TASK_BATON=0 runs the rest
     local wid=${1:?usage: task new-from-item <id>} repos=() id title r noopen=()
     [[ $wid =~ ^[0-9]+$ ]] || die "not a work item id: $wid"
     shift
@@ -811,6 +821,7 @@ cmd_new_from_item() { # Azure work item id [--repo R…]: the task of a work ite
 }
 
 cmd_tickets() { # the tickets of active tasks, one per line: owner/repo#n (issue), AB#id (work item). gh-dash runs it once
+    if baton_on tickets; then baton_run tickets "$@"; return; fi # ported to baton (Phase 5a); TASK_BATON=0 runs the rest
     # per start (ticketsCommand) to mark rows that already have a task: front matter only, no herdr, no network.
     local sp md t id
     for sp in $(all_spaces); do
@@ -858,6 +869,7 @@ form_read() { # prompt [default] -> a line typed by the user (readline; empty ke
 }
 
 cmd_issue_new() { # --github|--azure: the form behind N in gh-dash (Issues / Boards). A new issue (assigned to me) or work
+    if baton_on issue-new; then baton_run issue-new "$@"; return; fi # ported to baton (Phase 5a); TASK_BATON=0 runs the rest
     # item, then its task, opened: the TUI never needs a number typed or copied.
     local kind=github noopen=()
     while (($#)); do
@@ -997,6 +1009,7 @@ pick_repos() { # prompt -> chosen names (multi)
 }
 
 cmd_new_wizard() {
+    if baton_on new; then baton_run __new-wizard "$@"; return; fi # ported to baton (Phase 5a); TASK_BATON=0 runs the rest
     local ticket title repos=()
     read -rp "ticket (empty if none): " ticket
     read -rp "title: " title
@@ -1070,6 +1083,7 @@ cmd_pick() { cmd_hub "$@"; } # ctrl+a T t: the hub (task/hub.sh)
 
 # ── quick capture ────────────────────────────────────────────────────────────
 cmd_capture() { # [text…] — without text, prompts (herdr popup: prefix+ctrl+n)
+    if baton_on capture; then baton_run capture "$@"; return; fi # ported to baton (Phase 5a); TASK_BATON=0 runs the rest
     local text="$*" dir=${HERDR_ACTIVE_PANE_CWD:-$PWD} id="" file ctx b stamp
     if [[ -z $text ]]; then
         read -rep "capture › " text
@@ -1152,6 +1166,7 @@ mem_busy() { # memory file, agent list JSON -> "role status" of its session_* ag
 }
 
 cmd_compact_memory() { # [--dry-run] [--include-busy] [id…]: one-shot Log rotation of every task and epic
+    if baton_on doctor; then baton_run doctor compact-memory "$@"; return; fi # ported to baton (Phase 5a); TASK_BATON=0 runs the rest
     local dry=0 busy_ok=0 files=() a f agents b ta=0 tb=0 n=0 skipped=() x y m
     for a in "$@"; do
         case $a in
