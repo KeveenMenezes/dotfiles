@@ -17,7 +17,7 @@ source "${TASK_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/task/config.sh}"
 ROOTS=("$TASK_ROOT" ${TASK_PERSONAL_ROOT:+"$TASK_PERSONAL_ROOT"})
 T=$(mktemp -d "${TMPDIR:-/tmp}/baton-real.XXXXXX")
 PASS=0 FAIL=0
-trap 'if ((FAIL == 0)); then rm -rf "$T"; echo "── $PASS ok"; else echo "── $PASS ok, $FAIL failed (kept: $T)"; false; fi' EXIT
+trap 'if ((FAIL == 0)); then rm -rf "$T"; echo "── $PASS ok"; else echo "── $PASS ok, $FAIL failed (kept: $T)"; exit 1; fi' EXIT # (a false here would not set the exit code)
 pass() { PASS=$((PASS + 1)); }
 fail() { FAIL=$((FAIL + 1)); printf '  \033[31m✗\033[0m %s\n' "$1"; [[ -n ${2:-} ]] && sed 's/^/    /' <<<"$2" | head -15; }
 stamp() { sed -E 's/^- [0-9-]{10} [0-9:]{5} parity entry/- STAMP parity entry/'; } # the two writes may straddle a minute

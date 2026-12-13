@@ -14,7 +14,7 @@ BATON=$(cd "$(dirname "$1")" && pwd)/$(basename "$1") MODE=${2:-task}
 TASK="$DOT/bin/task"
 T=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/parity.XXXXXX")" && pwd -P)
 PASS=0 FAIL=0
-trap 'if [[ $FAIL -eq 0 ]]; then rm -rf "$T"; echo "── $PASS ok"; else echo "── $PASS ok, $FAIL failed (kept: $T)"; false; fi' EXIT
+trap 'if [[ $FAIL -eq 0 ]]; then rm -rf "$T"; echo "── $PASS ok"; else echo "── $PASS ok, $FAIL failed (kept: $T)"; exit 1; fi' EXIT # (a false here would not set the exit code)
 mkdir -p "$T"/{a,b,bin,cache}
 for x in a b; do
     printf 'TASK_ROOT="%s"\nTASK_REPOS_DIR="%s"\nTASK_PROJECT_DIRS=()\n' "$T/$x" "$T/projects" >"$T/config-$x.sh"
@@ -150,6 +150,83 @@ same "list --all --json" list --all --json
 same "stats --json" stats --json
 same "stats" stats
 same "map render, too small: the work order only" map t1 render --no-color --cols 30 --lines 4
+
+# Fase 2b with herdr up and a GitHub task: an epic, a task in it with a worktree and a PR, a fake herdr (a workspace,
+# a tab, two agents) and a fake gh whose answer a file picks (open, approved, failing, none, the IP allow list, down)
+for x in a b; do
+    mkdir -p "$T/$x/_epics/e1" "$T/$x/7-herdr-pr"
+    printf -- '---\nsource: local\nref: "-"\nshort: E1\ntitle: "Parity epic"\nstatus: active\ncreated: 2026-12-12\n---\n# E1 · Parity epic\n\n## Goal\nParity.\n\n## Shared decisions\n- none\n\n## Log\n' >"$T/$x/_epics/e1/EPIC.md"
+done
+sed -e 's/{{TICKET}}/o\/r#7/' -e 's/{{TITLE}}/PR task/' -e 's/{{EPIC}}/e1/' -e 's/{{DATE}}/2026-12-12/' -e 's/{{LABEL}}/7 · herdr-pr/' \
+    -e 's/{{NOW}}/2026-12-12 10:00/' "$DOT/task/templates/TASK.md" >"$T/a/7-herdr-pr/TASK.md"
+perl -0pi -e 's/## Next step\n\n/## Next step\nOpen the PR.\n/; s/^(created: .*)$/$1\nsession_implementer: s-impl\nsession_reviewer: s-rev/m' "$T/a/7-herdr-pr/TASK.md"
+git init -q -b feature/7-herdr-pr "$T/a/7-herdr-pr/repo" && git -C "$T/a/7-herdr-pr/repo" commit -q --allow-empty -m init
+rm -rf "$T/b/7-herdr-pr" && cp -R "$T/a/7-herdr-pr" "$T/b/7-herdr-pr"
+cat >"$T/bin/herdr-up" <<'EOF2'
+#!/bin/bash
+case "$1 $2" in
+"agent list") echo '{"result":{"agents":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","name":"t7-impl","agent_status":"idle","agent_session":{"value":"s-impl"}},{"pane_id":"w1:p2","tab_id":"w1:t2","workspace_id":"w1","name":"t7-rev","agent_status":"working","agent_session":{"value":"s-rev"}}]}}' ;;
+"workspace list") echo '{"result":{"workspaces":[{"workspace_id":"w1","label":"7 herdr-pr","group":"E1","agent_status":"working"}]}}' ;;
+"tab list") echo '{"result":{"tabs":[{"tab_id":"w1:t1","label":"7 · herdr-pr","workspace_id":"w1","agent_status":"idle"},{"tab_id":"w2:t1","label":"t1","workspace_id":"w2","agent_status":"idle"}]}}' ;;
+*) echo '{"result":{}}' ;;
+esac
+EOF2
+cat >"$T/bin/gh-fake" <<'EOF2'
+#!/bin/bash
+[[ $1 == pr && $2 == view ]] || exit 1
+case $(cat "$GH_MODE" 2>/dev/null) in
+open) echo '{"number":7,"state":"OPEN","isDraft":false,"reviewDecision":"","statusCheckRollup":[{"conclusion":"SUCCESS"},{"state":"PENDING"}]}' ;;
+approved) echo '{"number":7,"state":"OPEN","isDraft":false,"reviewDecision":"APPROVED","statusCheckRollup":[{"conclusion":"SUCCESS"}]}' ;;
+failing) echo '{"number":7,"state":"OPEN","isDraft":true,"reviewDecision":"","statusCheckRollup":[{"conclusion":"FAILURE"},{"conclusion":"SUCCESS"}]}' ;;
+none) echo 'no pull requests found for branch "feature/7-herdr-pr"' >&2; exit 1 ;;
+allow) echo 'GraphQL: Although you appear to have the correct authorization credentials, the `wiipobr` organization has an IP allow list enabled' >&2; exit 1 ;;
+*) echo 'error connecting to api.github.com' >&2; exit 1 ;;
+esac
+EOF2
+chmod +x "$T/bin/herdr-up" "$T/bin/gh-fake"
+export TASK_GH="$T/bin/gh-fake" GH_MODE="$T/gh.mode"
+shows() { # description, regex, args… : the bash side's output, on one line, has it (the fixtures are not empty)
+    local d=$1 re=$2 o
+    shift 2
+    o=$(cd "$T/a/t1" && TASK_CONFIG="$T/config-a.sh" TASK_BATON=0 "$TASK" "$@" 2>&1 | tr -s '\n ' '  ')
+    if grep -qE -- "$re" <<<"$o"; then PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m %s\n' "$d"
+    else FAIL=$((FAIL + 1)); printf '  \033[31m✗\033[0m %s — no /%s/ in: %s\n' "$d" "$re" "$(head -c 400 <<<"$o")"; fi
+}
+HERDR_BIN_PATH="$T/bin/herdr-up" shows "fixture: the epic's task open, its roles live" \
+    '"open": true, "roles": \{ "implementer": "idle", "reviewer": "working" \}' status e1 --json
+HERDR_BIN_PATH="$T/bin/herdr-up" shows "fixture: t1 open by its tab" '"id": "t1",.*"open": true' status --json
+HERDR_BIN_PATH="$T/bin/herdr-up" same "herdr up: status" status
+HERDR_BIN_PATH="$T/bin/herdr-up" same "herdr up: status --json" status --json
+HERDR_BIN_PATH="$T/bin/herdr-up" same "herdr up: status of the epic" status e1
+HERDR_BIN_PATH="$T/bin/herdr-up" same "herdr up: status of the epic --json" status e1 --json
+HERDR_BIN_PATH="$T/bin/herdr-up" same "herdr up: status --all --json" status --all --json
+HERDR_BIN_PATH="$T/bin/herdr-up" same "herdr up: list" list
+HERDR_BIN_PATH="$T/bin/herdr-up" same "herdr up: list --json" list --json
+HERDR_BIN_PATH="$T/bin/herdr-up" same "herdr up: list --all --json" list --all --json
+same "herdr down: status of the epic --json" status e1 --json
+for m in open approved failing none allow; do
+    echo "$m" >"$GH_MODE"
+    HERDR_BIN_PATH="$T/bin/herdr-up" same "status --pr --json, gh $m" status e1 --pr --json
+    HERDR_BIN_PATH="$T/bin/herdr-up" same "status --pr, gh $m" status e1 --pr
+done
+for mx in 'open:repo #7 open … checks awaiting review' 'approved:repo #7 open ✓ checks approved' 'failing:repo #7 open draft ✗1 checks' \
+    'allow:repo: gh blocked by the wiipobr IP allow list' 'down:repo: gh failed: error connecting'; do
+    echo "${mx%%:*}" >"$GH_MODE"
+    shows "fixture: gh ${mx%%:*} gives '${mx#*:}'" "pr: ${mx#*:}" status e1 --pr
+done
+echo none >"$GH_MODE"
+shows "fixture: gh none gives no pr line" '"prs": \[\]' status e1 --pr --json
+# the PR cache (TASK_PR_CACHE_TTL, as the board sets it): a good line, then gh down keeps it marked stale; cache only
+# reads it as it is (each side has its own worktree, so its own cache file, aged the same)
+echo open >"$GH_MODE"
+TASK_PR_CACHE_TTL=300 same "status --pr --json, cached: first lookup" status e1 --pr --json
+for x in a b; do touch -t "$(date -v-2H +%Y%m%d%H%M.%S)" "$T/cache/task/pr/$(printf '%s' "$T/$x/7-herdr-pr/repo" | tr '/ ' '__')"; done
+echo down >"$GH_MODE"
+TASK_PR_CACHE_TTL=300 same "status --pr --json, gh down: the last good line, stale" status e1 --pr --json
+TASK_PR_CACHE_TTL=300 same "status --pr, gh down: the last good line, stale" status e1 --pr
+TASK_PR_CACHE_TTL=300 shows "fixture: the stale line keeps the good one" 'pr: repo #7 open … checks awaiting review · stale 2h' status e1 --pr
+TASK_PR_CACHE_ONLY=1 same "status --pr --json, cache only" status e1 --pr --json
+unset TASK_GH GH_MODE
 
 # the cycle summary (hooks, briefings): cycle-summary.sh in both modes, after a cycle with criteria and findings
 for m in line block brief; do

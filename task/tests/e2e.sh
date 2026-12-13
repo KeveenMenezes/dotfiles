@@ -27,7 +27,7 @@ PASS=0 FAIL=0
 export TASK_NOTIFY=0 # no herdr notifications from the test's ready proposals
 
 cleanup() {
-    if [[ -n ${E2E_KEEP:-} ]]; then echo "kept: $T (session $SESSION)"; return; fi
+    if [[ -n ${E2E_KEEP:-} ]]; then echo "kept: $T (session $SESSION)"; echo "── $PASS ok, $FAIL failed"; [[ $FAIL -eq 0 ]]; return; fi
     "$H" session stop "$SESSION" --json >/dev/null 2>&1
     "$H" session delete "$SESSION" --json >/dev/null 2>&1
     if [[ -n ${E2E_GROUPS_BIN:-} ]]; then
@@ -140,7 +140,8 @@ EOF
 # Azure REST (task/ado.sh through TASK_CURL): records "METHOD url body"; a new or unassigned item is New
 cat >"$T/bin/curl-ado" <<EOF
 #!/bin/bash
-cat >/dev/null # the token, on stdin
+grep -q e2e-token && echo "token on stdin" >>"$T/curl-token.log" # the token comes in a curl config on stdin…
+[[ "\$*" == *e2e-token* ]] && echo "TOKEN IN THE ARGUMENTS: \$*" >>"$T/curl-token.log" # …never in the arguments
 m=GET body="" url=""
 while ((\$#)); do case \$1 in -X) m=\$2; shift ;; --data-binary) body=\$2; shift ;; -H | -w | --config) shift ;; -*) ;; *) url=\$1 ;; esac; shift; done
 echo "\$m \$url \$body" >>"$T/curl.log"
@@ -344,6 +345,7 @@ eq "new-from-item: the work item's task (repository of the folder)" "$(fm "$W/TA
 "$TASK" __tracker-start 120-dev-board-item >/dev/null 2>&1
 check "tracker: the work item is assigned to me and Active" grep -q 'PATCH .*/wit/workitems/120?.*System.AssignedTo.*me@example.com.*System.State.*Active' "$T/curl.log"
 check "tracker: noted in the task's Log" grep -q 'tracker: AB#120 assigned to me, state Active' "$W/TASK.md"
+check "tracker: the Azure token reaches curl on stdin, never in its arguments" bash -c "grep -q 'token on stdin' '$T/curl-token.log' && ! grep -q 'IN THE ARGUMENTS' '$T/curl-token.log'"
 check "pr-body: AB# for a work item" grep -q '^AB#120$' <<<"$("$TASK" pr-body 120-dev-board-item 2>/dev/null)"
 (printf 'New knob\n\n\n' | TASK_FZF="$T/fzfbin/fzf" "$TASK" issue-new --azure --no-open >/dev/null 2>&1)
 check "issue-new --azure: creates the work item assigned to me" grep -q 'POST .*/wit/workitems/\$User%20Story.*System.AssignedTo' "$T/curl.log"

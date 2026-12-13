@@ -11,7 +11,7 @@ DOT=$(cd "$(dirname "$0")/../.." && pwd)
 BATON=$(cd "$(dirname "$1")" && pwd)/$(basename "$1") N=${2:-50}
 T=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/baton-conc.XXXXXX")" && pwd -P)
 PASS=0 FAIL=0
-trap 'if ((FAIL == 0)); then rm -rf "$T"; echo "── $PASS ok"; else echo "── $PASS ok, $FAIL failed (kept: $T)"; false; fi' EXIT
+trap 'if ((FAIL == 0)); then rm -rf "$T"; echo "── $PASS ok"; else echo "── $PASS ok, $FAIL failed (kept: $T)"; exit 1; fi' EXIT # (a false here would not set the exit code)
 check() { if eval "$2"; then PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m %s\n' "$1"; else FAIL=$((FAIL + 1)); printf '  \033[31m✗\033[0m %s\n' "$1"; fi; }
 
 mkdir -p "$T"/{r/t1,bin,cache}
