@@ -56,8 +56,9 @@ baton_run() { # baton args…: baton with the roots of both spaces, its messages
 }
 
 baton_tui() { # command args…: one of baton's screens (Fase 5b: board, hub/pick, the cycle and map panels, visual trail).
-    # Their actions (open, park, close, agent, new…) still run here, through TASK_BIN, until Fase 5a ports them; the hub's
-    # folders are this script's repositories roots (TASK_HUB_DIRS)
+    # Their actions (open, park, close, agent, new, stage, approve…) run baton itself (Fase 5a, ADR 0011); what it does
+    # not run yet (cycle --key/--tick) comes back here through TASK_BIN. The hub's folders are this script's
+    # repositories roots (TASK_HUB_DIRS)
     local d hub=""
     for d in "${WORK_REPOS:-${TASK_REPOS_DIR:-}}" "${TASK_PERSONAL_REPOS_DIR:-}" "${TASK_PROJECT_DIRS[@]}"; do
         [[ -n $d ]] && hub+="${hub:+:}$d"
