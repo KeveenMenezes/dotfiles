@@ -9,7 +9,7 @@
 #   run-pool.sh read <label> [lines]          the last lines of the app's pane (default 40), never the scrollback
 #   run-pool.sh restart <label>               ctrl+c, then the same command again in the same pane
 #   run-pool.sh stop <label> | --all          ctrl+c and close the pane (--all: every app and the tab)
-# Where: inside a task folder whose task is on screen, the task's workspace (`task run-tab`: "run", or "<task> · run"
+# Where: inside a task folder whose task is on screen, the task's workspace (`baton run-tab`: "run", or "<task> · run"
 # in the tab layout); elsewhere the caller's workspace, tab "run". Outside herdr: exit 3 (use plain Bash instead).
 # Layout: each new app splits the largest pane of the tab (to the right when it is wider than twice its height, else
 # down): 2 columns, then a 2×2 grid; at most RUN_MAX (6) apps. Pane labels: "<label>", "<label> · ready",
@@ -25,7 +25,7 @@ command -v jq >/dev/null || { echo "run-panes needs jq" >&2; exit 2; }
 # where: sets ws and tab_label
 where() {
   local out
-  if command -v task >/dev/null 2>&1 && out=$(task run-tab 2>/dev/null) && [ -n "$out" ]; then
+  if command -v baton >/dev/null 2>&1 && out=$(baton run-tab 2>/dev/null) && [ -n "$out" ]; then
     ws=${out%%$'\t'*} tab_label=${out#*$'\t'}
   else
     ws=${HERDR_WORKSPACE_ID:-$(herdr pane get "$HERDR_PANE_ID" | jq -r '.result.pane.workspace_id // empty')}

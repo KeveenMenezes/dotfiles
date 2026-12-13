@@ -6,13 +6,23 @@
 #   pr-view --current [dir]            PR for the directory's branch
 #
 # List: Description, Checks, Comments, each file (diff in the preview) and actions.
-# Keys: enter opens/runs · ctrl-o browser · ctrl-t task · ctrl-r review with Claude · esc quits
+# Keys: enter opens/runs · ctrl-o browser · ctrl-t task (baton review) · ctrl-r review with Claude · esc quits
 set -uo pipefail
 export PATH="/opt/homebrew/bin:$HOME/.local/bin:$PATH"
-SELF=$(readlink -f "${BASH_SOURCE[0]}")
-DOT=$(cd "$(dirname "$SELF")/.." && pwd)
-# shellcheck source=../task/lib.sh
-source "$DOT/task/lib.sh"
+
+gh_use_account_for() { # owner/repo: if the active gh account cannot see the repo, exports GH_TOKEN from another logged-in one
+    local repo=$1 login token
+    [[ -n ${GH_TOKEN:-} ]] && return 0
+    gh api "repos/$repo" --silent >/dev/null 2>&1 && return 0
+    while read -r login; do
+        token=$(gh auth token --user "$login" 2>/dev/null) || continue
+        if GH_TOKEN=$token gh api "repos/$repo" --silent >/dev/null 2>&1; then
+            export GH_TOKEN=$token
+            return 0
+        fi
+    done < <(gh auth status --json hosts --jq '.hosts["github.com"][] | select(.active | not) | .login' 2>/dev/null)
+    return 0
+}
 
 C_ACC=$'\033[38;2;41;184;219m' C_DIM=$'\033[38;2;107;107;107m' C_OK=$'\033[38;2;152;195;121m'
 C_BAD=$'\033[38;2;244;71;71m' C_WARN=$'\033[38;2;255;192;102m' C_TXT=$'\033[38;2;182;182;182m' R=$'\033[0m' B=$'\033[1m'
@@ -69,8 +79,8 @@ act() { # web|task|review
     number=$(jq -r .number "$PRV_DIR/pr.json")
     case $1 in
     web) open "$(jq -r .url "$PRV_DIR/pr.json")" ;;
-    task) task review "$repo" "$number" ;;
-    review) task review "$repo" "$number" --review ;;
+    task) baton review "$repo" "$number" ;;
+    review) baton review "$repo" "$number" --review ;;
     esac
 }
 
@@ -160,4 +170,4 @@ list | fzf --ansi --delimiter=$'\t' --with-nth=3 --no-sort --layout=reverse --cy
     --bind "ctrl-o:execute-silent($SELF --act web)" \
     --bind "ctrl-t:become($SELF --act task)" \
     --bind "ctrl-r:become($SELF --act review)" \
-    --footer "enter open · ctrl-o browser · ctrl-t task · ctrl-r review with Claude · esc quit" || true
+    --footer "enter open · ctrl-o browser · ctrl-t task (baton review) · ctrl-r review with Claude · esc quit" || true

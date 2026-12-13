@@ -137,7 +137,7 @@ native = "previous_tab"
 desc = "next tab"
 native = "next_tab"
 
-# ── tasks (bin/task: Epic → Task → role agents) ───────────────────────────────
+# ── tasks (baton: Epic → Task → role agents) ───────────────────────────────
 # One workspace per epic: a "control" tab (controller agent) and one tab per task with its role agents.
 # The "current task" is the focused pane's: by folder or tab name (task-current.sh).
 [T]
@@ -149,7 +149,7 @@ bind = "prefix+ctrl+t"
 
 [T.n]
 desc = "new task (ticket, title, repos)"
-tool = 'task new-wizard || read -rp "enter to close " _'
+tool = 'baton new-wizard || read -rp "enter to close " _'
 width = "80%"
 height = "70%"
 
@@ -159,7 +159,7 @@ bind = "prefix+ctrl+n"
 
 [T.a]
 desc = "add a repository to the task"
-tool = 'if id=$("$WK_DIR/task-current.sh") && r=$("$WK_DIR/task-current.sh" repos "$id" | fzf --layout=reverse --prompt "repository for $id › "); then task add-repo "$id" "$r"; fi; read -rp "enter to close " _'
+tool = 'if id=$("$WK_DIR/task-current.sh") && r=$("$WK_DIR/task-current.sh" repos "$id" | fzf --layout=reverse --prompt "repository for $id › "); then baton add-repo "$id" "$r"; fi; read -rp "enter to close " _'
 width = "80%"
 height = "70%"
 
@@ -167,7 +167,7 @@ height = "70%"
 desc = "new task from an issue"
 prompt = "Issue (owner/repo number):"
 pattern = '[\w.-]+/[\w.-]+ +\d+'
-tool = 'set -f; task new-from-issue $WK_INPUT || read -rp "enter to close " _'
+tool = 'set -f; baton new-from-issue $WK_INPUT || read -rp "enter to close " _'
 width = "80%"
 height = "70%"
 
@@ -175,7 +175,7 @@ height = "70%"
 desc = "review a PR (task's reviewer agent)"
 prompt = "PR (owner/repo number):"
 pattern = '[\w.-]+/[\w.-]+ +\d+'
-tool = 'set -f; task review $WK_INPUT --review || read -rp "enter to close " _'
+tool = 'set -f; baton review $WK_INPUT --review || read -rp "enter to close " _'
 width = "80%"
 height = "60%"
 

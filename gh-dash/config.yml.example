@@ -26,9 +26,9 @@ issuesSections:
 # Without this, when opened inside a repo it filters to that repo only; here we want the whole org
 smartFilteringAtLaunch: false
 
-# Our fork: issues and work items that already have a task get a task mark (`task tickets`, local, ~50 ms, at start
+# Our fork: issues and work items that already have a task get a task mark (`baton tickets`, local, ~50 ms, at start
 # and on every refresh)
-ticketsCommand: ~/.local/bin/task tickets
+ticketsCommand: ~/.local/bin/baton tickets
 
 defaults:
   view: prs
@@ -43,27 +43,27 @@ defaults:
 repoPaths:
   YOUR_ORG/*: ~/code/YOUR_ORG/*
 
-# Keys that connect gh-dash to tasks (bin/task) and the PR panel (bin/pr-view): T the selected issue's / PR's task,
+# Keys that connect gh-dash to tasks (baton) and the PR panel (bin/pr-view): T the selected issue's / PR's task,
 # N a new issue and its task (in the Boards view, a new work item: wiipo.yml). The popup closes once a task opens.
 # They only pass repo and number; the rest (branch, title) is read via gh, without interpolating free text into the shell.
 keybindings:
   prs:
     - key: T
       name: open task
-      command: ~/.local/bin/task review {{.RepoName}} {{.PrNumber}}
+      command: ~/.local/bin/baton review {{.RepoName}} {{.PrNumber}}
     - key: I
       name: review with Claude
-      command: ~/.local/bin/task review {{.RepoName}} {{.PrNumber}} --review
+      command: ~/.local/bin/baton review {{.RepoName}} {{.PrNumber}} --review
     - key: V
       name: PR panel
       command: ~/.local/bin/pr-view {{.RepoName}} {{.PrNumber}}
   issues:
     - key: T
       name: open task
-      command: ~/.local/bin/task new-from-issue {{.RepoName}} {{.IssueNumber}}
+      command: ~/.local/bin/baton new-from-issue {{.RepoName}} {{.IssueNumber}}
   # N works anywhere (no row needed, an empty section too): a form in the terminal creates the issue assigned to
   # you (repository of the folder, else a picker) and opens its task. Universal keys get no issue variables.
   universal:
     - key: N
       name: new issue + task
-      command: ~/.local/bin/task issue-new --github
+      command: ~/.local/bin/baton issue-new --github

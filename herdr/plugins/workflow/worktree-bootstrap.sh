@@ -4,7 +4,7 @@
 # Only copies what exists in the main worktree and does not exist in the new one yet; never overwrites.
 #
 #   herdr event (worktree.created):  no arguments, reads HERDR_PLUGIN_EVENT_JSON
-#   direct call (bin/task):          worktree-bootstrap.sh <new-worktree>
+#   direct call (baton, bootstrap):   worktree-bootstrap.sh <new-worktree>
 set -uo pipefail
 export PATH="/opt/homebrew/bin:$PATH"
 

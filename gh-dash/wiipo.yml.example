@@ -18,10 +18,10 @@ keybindings:
   boards:
     - key: T
       name: open task
-      command: ~/.local/bin/task new-from-item {{.WorkItemId}}
+      command: ~/.local/bin/baton new-from-item {{.WorkItemId}}
     - key: enter
       name: open task
-      command: ~/.local/bin/task new-from-item {{.WorkItemId}}
+      command: ~/.local/bin/baton new-from-item {{.WorkItemId}}
     - key: N
       name: new work item + task
-      command: ~/.local/bin/task issue-new --azure
+      command: ~/.local/bin/baton issue-new --azure

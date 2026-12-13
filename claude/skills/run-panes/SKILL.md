@@ -22,7 +22,7 @@ restarts it, and it outlives you. `run-pool.sh` makes every herdr call; do not s
    `bash -lc`, whatever the pane shell is):
    `bash $S/run-pool.sh up '<label>' <cwd> '<command>'` → `pane <id> tab <id>`.
    Labels are short app names (`api`, `web`, `worker`), no ` · ` and no quotes. The tab is `run` in your workspace —
-   inside a task folder whose task is open, the task's workspace (`task run-tab`) — created the first time and
+   inside a task folder whose task is open, the task's workspace (`baton run-tab`) — created the first time and
    reused after. `up` with a label that already has a pane stops it (ctrl+c) and starts the new command **in the
    same pane**; new labels split the tab evenly: 2 columns, then a 2×2 grid, at most 6 apps (`RUN_MAX`).
 2. **Wait until each one is ready**: `bash $S/run-pool.sh wait '<label>' '<regex>' [seconds]` (default 90 s) with the

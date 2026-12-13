@@ -1,17 +1,13 @@
 #!/usr/bin/env bash
 # chrome-open URL…: opens URLs in the work Chrome profile, else the default browser. The Wiipo .envrc exports BROWSER
-# to it, so gh and gh-dash (PRs, issues, Boards) open links there. The profile, from the task config:
-# TASK_WORK_CHROME_PROFILE_DIR, its folder (Default, Profile N: chrome://version, "Profile Path"), else
-# TASK_WORK_CHROME_PROFILE, its display name, looked up in Chrome's Local State; macOS lets a terminal read that file
-# only with Full Disk Access, so from the terminal (herdr, gh-dash) the folder is what works.
+# to it, so gh and gh-dash (PRs, issues, Boards) open links there. The profile: TASK_WORK_CHROME_PROFILE_DIR, its folder
+# (Default, Profile N: chrome://version, "Profile Path"), else TASK_WORK_CHROME_PROFILE, its display name, looked up
+# in Chrome's Local State; macOS lets a terminal read that file only with Full Disk Access, so from the terminal
+# (herdr, gh-dash) the folder is what works. The defaults below are this machine's work profile; the environment wins.
 set -uo pipefail
 (($#)) || { echo "usage: chrome-open URL…" >&2; exit 2; }
-cfg() { # VAR -> its value in the task config (the environment wins: callers check it first)
-    # shellcheck disable=SC1090 # the user's config
-    (source "${TASK_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/task/config.sh}" 2>/dev/null; printf '%s' "${!1:-}")
-}
-dir=${TASK_WORK_CHROME_PROFILE_DIR-$(cfg TASK_WORK_CHROME_PROFILE_DIR)}
-profile=${TASK_WORK_CHROME_PROFILE-$(cfg TASK_WORK_CHROME_PROFILE)}
+dir=${TASK_WORK_CHROME_PROFILE_DIR-"Profile 3"}
+profile=${TASK_WORK_CHROME_PROFILE-"Keveen (Wiipo)"}
 state=${CHROME_LOCAL_STATE:-"$HOME/Library/Application Support/Google/Chrome/Local State"}
 app=${CHROME_APP:-"/Applications/Google Chrome.app"}
 [[ -z $dir && -n $profile && -r $state ]] && dir=$(python3 -I -c '
