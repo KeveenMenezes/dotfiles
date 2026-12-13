@@ -32,7 +32,7 @@ This repository contains configuration files and scripts for customizing your de
 
 - **claude/skills/** — Claude Code skills linked into `~/.claude/skills`: `background-panes` (live panes for background jobs), `run-panes` (apps the user asked to run by hand: each in its own pane of a `run` tab, `run-pool.sh up|wait|focus|status|read|restart|stop`; they keep running after the agent), `multi-agent-panes` (one monitor pane per subagent) and `stacked-branches` (the checks before rebasing a branch whose base PR was merged; moved out of the global CLAUDE.md, which keeps one line). The official `herdr` skill is generated from the installed binary, not versioned.
 
-- **bin/task** + **task/** — work organized as Epic → Task → role agents (see [Tasks](#tasks)). `task/lib.sh` holds the herdr/git helpers, `task/epic.sh` epics, spaces and role agents, `task/layout.sh` where tasks live in herdr (park, auto-park, WIP, bg tab, relayout), `task/board.sh` the live board, `task/roles/` the role prompts, `task/templates/` TASK.md / EPIC.md / CLAUDE.md, `task/memory.py` Log rotation and size limits, `task/hooks/session-start.sh` the hook that brings the epic's Goal and Shared decisions (and TASK.md after a compaction) into the agents, `task/hooks/post-tool.sh` the hook that writes the Log lines and checks TASK.md's size, `task/cycle-summary.sh` the cycle summary (briefings, session start, the Next step block), `task/watch.sh` + `task/launchd/` the `task watch` daemon, `task/stats.py` the token report, `task/tests/e2e.sh` the end-to-end test, `task/tests/unit.sh` the unit test (no herdr, no Claude), `task/config.sh.example` the template for `~/.config/task/config.sh`.
+- **bin/task** + **task/** — work organized as Epic → Task → role agents (see [Tasks](#tasks)). `task/lib.sh` holds the herdr/git helpers, `task/epic.sh` epics, spaces and role agents, `task/layout.sh` where tasks live in herdr (park, auto-park, WIP, bg tab, relayout), `task/board.sh` the live board, `task/roles/` the role prompts, `task/templates/` TASK.md / EPIC.md / CLAUDE.md, `task/memory.py` Log rotation and size limits (baton's when installed), `task/baton.sh` the hand-off to baton (`TASK_BATON`), `task/hooks/session-start.sh` the hook that brings the epic's Goal and Shared decisions (and TASK.md after a compaction) into the agents, `task/hooks/post-tool.sh` the hook that writes the Log lines and checks TASK.md's size, `task/cycle-summary.sh` the cycle summary (briefings, session start, the Next step block), `task/watch.sh` + `task/launchd/` the `task watch` daemon, `task/stats.py` the token report, `task/tests/e2e.sh` the end-to-end test, `task/tests/unit.sh` the unit test (no herdr, no Claude), `task/config.sh.example` the template for `~/.config/task/config.sh`.
 
 - **bin/pr-view** — PR panel for the terminal (fzf + delta): header with state, review, CI and size; Description, Checks, Comments and one entry per file with its diff in the preview; actions to open the task, review with Claude or open the browser. Used by Ctrl+click, `prefix ctrl+r` and gh-dash `V`.
 
@@ -386,6 +386,13 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   plan and check, acceptance count, pending criteria, open findings, PRs), rewritten on every stage change,
   approval, criterion, finding and PR sync, and on each Stop. Role briefings carry the same summary with the criteria
   and findings in full, and the SessionStart hook adds a `Task cycle now: …` line, so agents don't look them up.
+- **baton (task v2, Go):** `log`, `lint`, `compact-memory`'s rotation, the Next step block, the cycle summary,
+  `accept`, `review-finding`, `stage`, `ready`, `approve` and `map` (not `render`) run
+  [baton](https://github.com/KeveenMenezes/baton) when it is in `PATH` (`go install
+  github.com/KeveenMenezes/baton/cmd/baton@latest`), with the same output; `task/baton.sh` passes it the roots
+  (`BATON_ROOTS`) and runs the herdr effects it returns (relabel, roles, briefings, notifications, close) from the
+  `BATON_EFFECTS` file. `TASK_BATON=0` keeps the bash path, `TASK_BATON=1` requires baton, `TASK_BATON_BIN` picks the
+  binary. Both write the same files under the same locks while the port goes on.
 - **Spaces:** work (`TASK_ROOT`, Azure, `feature/`) and personal (`TASK_PERSONAL_ROOT` under
   `~/Documents/personal`, GitHub, `feat/`). The folders' `.envrc` pick the gh and Claude accounts, so agents
   only need the right working folder.
@@ -575,7 +582,10 @@ block, the hooks, `task hooks`, `task watch` (fake herdr) and `task stats`. `tas
 and real Claude agents (one Haiku prompt and one `/compact`), and checks sessions, resume, the hook, the
 layout, park / auto-park / WIP, the board (data and keys), the bg tab with the background-panes skill, memory rotation
 and the relayout plan. `E2E_GROUPS_BIN=<herdr with --group>` adds the workspace-per-task checks on a second
-isolated session (`tkg`); without it they are reported as skipped.
+isolated session (`tkg`); without it they are reported as skipped. baton (`TASK_BATON`): `unit.sh` and `e2e.sh` pass in
+both modes; `task/tests/baton-parity.sh <baton>` runs the delegated commands both ways on twin roots and diffs the
+files and output, `baton-real.sh <baton>` compares the summary and the memory commands on this machine's notes
+(copies), and `baton-concurrency.sh <baton>` runs baton and the bash path at once on one task.
 
 gh-dash keys: `N` new issue + task (anywhere), `T` the selected issue's or PR's task, `I` review the PR with Claude,
 `V` PR panel.
