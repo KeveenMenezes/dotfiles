@@ -46,10 +46,10 @@ watch_tick() {
     for s in $(all_spaces); do
         use_space "$s"
         while read -r -u 3 id; do
-            md="$(task_note_dir "$id")/.task/state.json"
-            [[ -f $md ]] || continue
-            st=$(jq -r '.stage // ""' "$md" 2>/dev/null || true)
-            [[ $st == ship && $(fm_get "$(task_md "$id")" status) =~ ^(active|ativa)$ ]] || continue
+            md="$(task_note_dir "$id")"
+            [[ -f $md/.task/state.json ]] || continue
+            st=$(note_state_stage "$md" 2>/dev/null || true)
+            [[ $st == ship ]] && task_open "$(task_md "$id")" || continue
             cycle_tick "$id" 2>/dev/null || true
             n=$((n + 1))
         done 3< <(task_ids)

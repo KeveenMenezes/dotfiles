@@ -47,6 +47,15 @@ def front_matter(path):
     return fm
 
 
+def task_status(fm):
+    """active / done / closed from the stage in the front matter (an older note: its status as written)."""
+    if "stage" not in fm:
+        return fm.get("status", "")
+    if fm.get("closed"):
+        return "closed"
+    return "done" if fm["stage"] in ("done", "discarded") else "active"
+
+
 def notes(roots, vaults, kind):
     """-> [(id, note, note folder, code folder)] of every task (kind "task") or epic ("epic") in both layouts:
     the vault's first, then the old ones not seen (an old name left by task relink --rename is a link: skipped)."""
@@ -215,7 +224,7 @@ def main():
     tasks_md = []
     for _, md, _, _ in notes(roots, vaults, "task"):
         fm = front_matter(md)
-        if fm.get("status") in ("active", "ativa"):
+        if task_status(fm) in ("active", "ativa"):
             txt = open(md, encoding="utf-8").read()
             m = re.search(r"^## Next step\n(.*?)(?=^## |\Z)", txt, re.S | re.M)
             # the agent's own lines only: the block between the auto markers is written by task
@@ -265,6 +274,9 @@ def main():
             findings = json.load(open(os.path.join(tdir, ".task", "review.json"), encoding="utf-8"))
         except (OSError, ValueError):
             findings = []
+        fm = front_matter(md)
+        if "stage" in fm:  # the stage lives in the note's front matter (an older note: state.json's)
+            st["stage"] = fm["stage"] or None
         per_task.append({
             "task": tid, "stage": norm.get(st.get("stage"), st.get("stage")), "rounds": st.get("rounds", 0),
             "lead_time_h": round((first_ship - first_build) / 3600, 1) if first_build and first_ship else None,

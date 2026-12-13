@@ -294,7 +294,7 @@ epic_tasks() { # epic id -> active task ids in it (current space)
     local md id
     while read -r -u 3 id; do md=$(task_md "$id")
         [[ $(fm_get "$md" epic) == "$1" ]] || continue
-        case $(fm_get "$md" status) in active | ativa) basename "$(dirname "$md")" ;; esac
+        case $(task_status "$md") in active | ativa) basename "$(dirname "$md")" ;; esac
     done 3< <(task_ids)
 }
 
@@ -308,7 +308,7 @@ refresh_epic_block() { # epic id: rewrites the "Tasks" block of EPIC.md from the
     while read -r t; do
         [[ $(fm_get "$t" epic) == "$e" ]] || continue
         id=$(note_id "$t")
-        st=$(fm_get "$t" status)
+        st=$(task_status "$t")
         [[ $st == ativa ]] && st=active
         [[ $st == encerrada ]] && st=closed
         ext=$(fm_get "$t" upstream_state)
@@ -325,13 +325,15 @@ refresh_epic_block() { # epic id: rewrites the "Tasks" block of EPIC.md from the
 
 # A task whose work item / issue is finished upstream stops being "active" (no tab, no agents on epic open);
 # its worktrees stay until `task close`.
-mark_done_if_finished() { # TASK.md upstream-state
+mark_done_if_finished() { # TASK.md upstream-state: the stage becomes done (front matter; an older note without
+    # one: status done)
     case $2 in Closed | Done | Removed | closed | CLOSED) ;; *) return 0 ;; esac
-    case $(fm_get "$1" status) in
+    case $(task_status "$1") in
     active | ativa)
-        fm_set "$1" status done
+        note_scan "$1"
+        if ((NOTE_FM)); then fm_stage_write "$1" done; else fm_set "$1" status done; fi
         printf -- '- %s marked done: %s upstream\n' "$(date '+%F %H:%M')" "$2" >>"$1"
-        warn "$(basename "$(dirname "$1")"): $2 upstream → status done (task close $(basename "$(dirname "$1")") removes its worktrees)"
+        warn "$(basename "$(dirname "$1")"): $2 upstream → stage done (task close $(basename "$(dirname "$1")") removes its worktrees)"
         ;;
     esac
 }
@@ -927,7 +929,7 @@ cmd_status() { # [epic] [--pr] [--json] [--all]  (--all: done and parked tasks t
         [[ -n $want && $s != "$TASK_SPACE" ]] && continue
         use_space "$s"
         while read -r -u 3 id; do md=$(task_md "$id")
-            st=$(fm_get "$md" status)
+            st=$(task_status "$md")
             case $st in active | ativa) st=active ;; done) ((all)) || continue ;; *) continue ;; esac
             e=$(fm_get "$md" epic)
             [[ -n $want && $e != "$want" ]] && continue
@@ -1035,7 +1037,7 @@ epic_close() { # <epic> [--close-issue] [--yes]: every task closed, done or park
     d=$(epic_dir "$e")
     while read -r -u 3 id; do md=$(task_md "$id")
         [[ -f $md && $(fm_get "$md" epic) == "$e" ]] || continue
-        st=$(fm_get "$md" status)
+        st=$(task_status "$md")
         [[ $st =~ ^(closed|encerrada|done)$ || -n $(fm_get "$md" parked) ]] && continue
         blockers+=("$(basename "$(dirname "$md")")")
     done 3< <(task_ids)

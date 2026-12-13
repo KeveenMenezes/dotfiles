@@ -309,6 +309,54 @@ check "(the generated block is still there)" grep -q 'auto:start' "$A/TASK.md"
 eq "stats: only the generated block is no Next step" "$(nsj)" "0/1"
 mv "$T/TASK.md.keep" "$A/TASK.md"
 
+echo "the stage in the front matter (ADR 0008 in baton)"
+# shellcheck source=../stage.sh
+. "$DOT/task/stage.sh"
+stage_suite() {
+    local n="$T/fm.md"
+    fm() { printf -- '---\ntitle: "x"\n%b---\n# x\n' "$1" >"$n"; }
+    fm 'status: active\n';                eq "old active: status as written" "$(task_status "$n")" active
+    eq "old active: the stage from state.json" "$(note_stage "$n" check)" check
+    fm 'status: done\n';                  eq "old done: stage done" "$(note_stage "$n" ship)" done
+    eq "old done, discarded in state.json: discarded" "$(note_stage "$n" discarded)" discarded
+    fm 'status: closed\nclosed: 2026-12-01\n'; eq "old closed: status closed" "$(task_status "$n")" closed
+    fm 'stage: ship\n';                   eq "new: the front matter's stage wins" "$(note_stage "$n" build)" ship
+    eq "new ship: active" "$(task_status "$n")" active
+    fm 'stage: ""\n';                     eq "new, no stage yet: empty" "$(note_stage "$n" build)" ""
+    eq "new, no stage yet: active" "$(task_status "$n")" active
+    fm 'stage: discarded\n';              eq "new discarded: done" "$(task_status "$n")" done
+    fm 'stage: done\nclosed: 2026-12-01\n'; eq "new done + closed: closed" "$(task_status "$n")" closed
+    fm 'stage: build\nparked: 2026-12-01\n'; check "parked stays a field: still open" task_open "$n"
+    fm 'status: active\nepic: e1\n'
+    fm_stage_write "$n" check
+    eq "write: the status line becomes stage, in place" "$(sed -n 2,4p "$n" | paste -sd' ' -)" 'title: "x" stage: check epic: e1'
+    fm_stage_write "$n" ""
+    has "write: no stage is written empty" "$(cat "$n")" '^stage: ""$'
+    hasnt "write: no status line left" "$(cat "$n")" '^status:'
+    printf '# no front matter\n' >"$n"; fm_stage_write "$n" build
+    eq "write: a note without front matter is left alone" "$(cat "$n")" "# no front matter"
+}
+stage_suite
+B="$T/tasks/t2"
+mkdir -p "$B/.task"
+printf -- '---\ntitle: "Old task"\nstatus: active\nepic: e1\ncreated: 2026-12-01\n---\n# t2\n\n## Next step\nold\n\n## Log\n' >"$B/TASK.md"
+printf '{"stage": "check", "stage_log": [], "ready": null, "rounds": 1}\n' >"$B/.task/state.json"
+eq "an old task: task stage reads state.json's" "$("$TASK" stage t2 --json 2>/dev/null | jq -r .stage)" check
+eq "an old task: task status lists it, at its stage" "$("$TASK" status --json 2>/dev/null | jq -r '.. | objects | select(.id? == "t2") | .stage' | head -1)" check
+eq "an old task: task list says active" "$("$TASK" list --json 2>/dev/null | jq -r '.[] | select(.id == "t2") | .status')" active
+"$TASK" stage t2 ship --yes >/dev/null 2>&1
+has "a stage move: stage in the note" "$(cat "$B/TASK.md")" '^stage: ship$'
+hasnt "a stage move: the status line is gone" "$(cat "$B/TASK.md")" '^status:'
+eq "a stage move: state.json has no stage" "$(jq 'has("stage")' "$B/.task/state.json")" false
+eq "a stage move: the rest of the state stays" "$(jq -r .rounds "$B/.task/state.json")" 1
+eq "task stage reads it back" "$("$TASK" stage t2 --json 2>/dev/null | jq -r .stage)" ship
+eq "task status: the same stage" "$("$TASK" status --json 2>/dev/null | jq -r '.. | objects | select(.id? == "t2") | .stage' | head -1)" ship
+"$TASK" stage t2 discarded --yes >/dev/null 2>&1
+eq "an exit: the stage" "$(sed -n 's/^stage: //p' "$B/TASK.md")" discarded
+eq "an exit: task list --all says done" "$("$TASK" list --all --json 2>/dev/null | jq -r '.[] | select(.id == "t2") | .status')" done
+hasnt "an exit: not in task list" "$("$TASK" list --json 2>/dev/null | jq -r '.[].id')" '^t2$'
+rm -rf "$B"
+
 echo "config.sh settings reach baton"
 # a fake baton that lists `log` and dumps its environment; config.sh sets the settings without export
 cat >"$T/bin/baton-env" <<'EOF2'

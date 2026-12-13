@@ -165,7 +165,7 @@ epic_open_tasks() { # epic -> ids of its tasks that are on screen (current space
     local md id
     while read -r -u 3 id; do md=$(task_md "$id")
         [[ -f $md && $(fm_get "$md" epic) == "$1" ]] || continue
-        case $(fm_get "$md" status) in active | ativa | done) ;; *) continue ;; esac
+        case $(task_status "$md") in active | ativa | done) ;; *) continue ;; esac
         [[ -n $(task_live "$id") ]] && echo "$id"
     done 3< <(task_ids)
     return 0
@@ -329,7 +329,7 @@ autopark_epic() { # epic dry(0|1): parks its open tasks that are done upstream o
     local e=$1 dry=$2 md id st reason idle busy n=0
     while read -r -u 3 id; do md=$(task_md "$id")
         [[ -f $md && $(fm_get "$md" epic) == "$e" ]] || continue
-        st=$(fm_get "$md" status)
+        st=$(task_status "$md")
         case $st in active | ativa | done) ;; *) continue ;; esac
         id=$(basename "$(dirname "$md")")
         [[ -n $(task_live "$id") ]] || continue
@@ -396,7 +396,7 @@ relayout_plan() { # epic -> TSV: action id detail
     printf 'control\t-\t%s\n' "${ws:-(no workspace yet: created on epic open)}$([[ $mode == workspaces ]] && echo " · group \"$(epic_group_now "$e")\"") · hub (+ the controller on demand)"
     while read -r -u 3 id; do md=$(task_md "$id")
         [[ -f $md && $(fm_get "$md" epic) == "$e" ]] || continue
-        st=$(fm_get "$md" status)
+        st=$(task_status "$md")
         case $st in active | ativa | done) ;; *) continue ;; esac
         id=$(basename "$(dirname "$md")")
         live=$(task_live "$id")

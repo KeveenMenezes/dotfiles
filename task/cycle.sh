@@ -70,19 +70,35 @@ with_lock() { # file cmd… : runs cmd holding an exclusive lock on file.lock (f
     return "$rc"
 }
 
-state_read() { # id -> state JSON (a fresh one when the task has none yet)
-    local f
+state_read() { # id -> state JSON (a fresh one when the task has none yet); its stage is the note's front matter one
+    # (task/stage.sh: an older note's comes from state.json, done when its status says so; a note without front
+    # matter keeps state.json's)
+    local f md st s
     f=$(state_file "$1")
-    if [[ -s $f ]]; then jq "$CYCLE_EN_JQ" "$f"; else echo '{"stage": null, "stage_log": [], "ready": null, "rounds": 0}'; fi
+    if [[ -s $f ]]; then st=$(jq "$CYCLE_EN_JQ" "$f"); else st='{"stage": null, "stage_log": [], "ready": null, "rounds": 0}'; fi
+    md=$(task_md "$1")
+    note_scan "$md"
+    if ((!NOTE_FM)); then printf '%s\n' "$st"; return; fi
+    s=$(note_stage "$md" "$(jq -r '.stage // ""' <<<"$st")" scanned)
+    jq --arg s "$s" '{stage: (if $s == "" then null else $s end)} + del(.stage)' <<<"$st" # first, as baton's
 }
 
-state_apply() { # id [jq args…] filter: read-modify-write; call it under with_lock
-    local id=$1 f tmp
+state_apply() { # id [jq args…] filter: read-modify-write; call it under with_lock. The stage goes to the note's
+    # front matter (one writer, as baton's store.UpdateState; an older note's status: line becomes stage:) and
+    # leaves state.json; a note without front matter keeps it in state.json
+    local id=$1 f tmp md new
     shift
     f=$(state_file "$id")
     mkdir -p "${f%/*}"
     tmp=$(mktemp "${f%/*}/.state.XXXXXX")
-    state_read "$id" | jq --arg now "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$@" >"$tmp" && mv -f "$tmp" "$f" || { rm -f "$tmp"; return 1; }
+    if ! new=$(state_read "$id" | jq --arg now "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$@"); then rm -f "$tmp"; return 1; fi
+    md=$(task_md "$id")
+    note_scan "$md"
+    if ((NOTE_FM)); then
+        fm_stage_write "$md" "$(jq -r '.stage // ""' <<<"$new")" || { rm -f "$tmp"; return 1; }
+        new=$(jq 'del(.stage)' <<<"$new")
+    fi
+    printf '%s\n' "$new" >"$tmp" && mv -f "$tmp" "$f" || { rm -f "$tmp"; return 1; }
 }
 
 cycle_label() { # id -> "<task label> · <stage>[ rN]", "<task label> · stage not set", or the plain label on an exit
@@ -650,7 +666,7 @@ cmd_migrate_stage() { # [epic] [--apply] | --unset-inferred [--apply] | --lang-e
         [[ -n $want && $s != "$TASK_SPACE" ]] && continue
         use_space "$s"
         while read -r -u 3 id; do md=$(task_md "$id")
-            [[ $(fm_get "$md" status) =~ ^(active|ativa)$ ]] || continue
+            [[ $(task_status "$md") =~ ^(active|ativa)$ ]] || continue
             e=$(fm_get "$md" epic)
             [[ -n $want && $e != "$want" ]] && continue
             [[ -s $(state_file "$id") ]] && continue

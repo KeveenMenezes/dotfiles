@@ -224,7 +224,7 @@ visual_trail() { # [dir]: "● build ━ ○ check ─ ○ ship" for the task of
     mapfile -t lines <<<"$res"
     n=${lines[0]:-0}
     for md in "${lines[@]:1}"; do
-        [[ $(fm_get "$(task_md "$(basename "${md%/.task/state.json}")")" status) =~ ^(active|ativa)$ ]] && n=$((n + 1))
+        [[ $(task_status "$(task_md "$(basename "${md%/.task/state.json}")")") =~ ^(active|ativa)$ ]] && n=$((n + 1))
     done
     ((n > 0)) && out+="${out:+  }$RED⚑ $n$R"
     printf '%s' "$out"

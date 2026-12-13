@@ -110,7 +110,8 @@ cycle() { # code folder, note folder, label: the cycle commands from the code fo
         "$TASK" ready . build --note "plan: x" --check "no: small" && "$TASK" approve . &&
         "$TASK" map . add-node api service "The API" && "$TASK" review-finding . add minor x.go "naming" &&
         "$TASK" log "a line from $l") >"$T/cycle-$l.out" 2>&1
-    eq "$l: stage" "$(jq -r .stage "$nd/.task/state.json" 2>/dev/null)" build
+    has "$l: the stage in the note's front matter" "$(cat "$nd"/*.md)" '^stage: build$'
+    eq "$l: state.json has no stage" "$(jq 'has("stage")' "$nd/.task/state.json" 2>/dev/null)" false
     eq "$l: plan approved" "$(jq -r .plan_approved "$nd/.task/state.json" 2>/dev/null)" true
     eq "$l: a criterion" "$(jq -r '.[0].id' "$nd/.task/acceptance.json" 2>/dev/null)" a1
     eq "$l: a finding" "$(jq -r '.[0].id' "$nd/.task/review.json" 2>/dev/null)" f1

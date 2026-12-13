@@ -96,6 +96,8 @@ SELF=$(readlink -f "${BASH_SOURCE[0]}")
 DOT=$(cd "$(dirname "$SELF")/.." && pwd)
 # shellcheck source=../task/lib.sh
 source "$DOT/task/lib.sh"
+# shellcheck source=../task/stage.sh
+source "$DOT/task/stage.sh"
 
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/task"
 CONFIG="${TASK_CONFIG:-$CONFIG_DIR/config.sh}"
@@ -276,7 +278,7 @@ cmd_list() {
         while read -r -u 3 id; do
             md=$(task_md "$id")
             d=$(task_dir "$id")
-            status=$(fm_get "$md" status)
+            status=$(task_status "$md")
             ((all)) || [[ $status == active || $status == ativa ]] || continue
             rows+=("$(jq -n --arg id "$id" --arg ticket "$(fm_get "$md" ticket)" --arg title "$(fm_get "$md" title)" \
                 --arg status "$status" --arg label "$(task_label "$id")" --arg dir "$d" --arg space "$sp" \
@@ -493,7 +495,11 @@ cmd_close() { # <id|.> [--yes]: "." (the task of this folder) is the user's own 
     ((failed == 0)) || die "$failed worktree(s) not removed; the task stays open (fix them and run task close again)"
     local md
     md=$(task_md "$id")
-    fm_set "$md" status closed
+    note_scan "$md" # the stage says done (discarded stays), closed: the date; an older note without front matter: status
+    if ((NOTE_FM)); then
+        [[ $(note_stage "$md" "$(jq -r '.stage // ""' "$(state_file "$id")" 2>/dev/null || true)" scanned) == discarded ]] ||
+            fm_stage_write "$md" done
+    else fm_set "$md" status closed; fi
     fm_set "$md" closed "$(date +%F)"
     mem_log "$md" "task closed"
     refresh_epic_block "$(fm_get "$md" epic)"
@@ -768,7 +774,7 @@ cmd_tickets() { # the tickets of active tasks, one per line: owner/repo#n (issue
         use_space "$sp"
         while read -r -u 3 id; do
             md=$(task_md "$id")
-            t=$(fm_get "$md" status); [[ $t == active || $t == ativa ]] || continue
+            t=$(task_status "$md"); [[ $t == active || $t == ativa ]] || continue
             t=$(fm_get "$md" ticket)
             if [[ $t == *#* ]]; then echo "$t"
             elif [[ $sp == work && $t =~ ^[0-9]+$ ]]; then echo "AB#$t"
@@ -834,7 +840,7 @@ issue_new_github() {
         use_space personal
         epics=$(epic_ids | while read -r e; do
             md=$(epic_md "$e")
-            [[ $(fm_get "$md" source) == github && $(fm_get "$md" status) != closed ]] || continue
+            [[ $(fm_get "$md" source) == github && $(task_status "$md") != closed ]] || continue
             printf '%s\t%s\n' "$e" "$(epic_label "$e")"
         done)
         if [[ -n $epics ]]; then

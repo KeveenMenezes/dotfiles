@@ -18,7 +18,9 @@ hook_is_epic "$md" && exit 0
 dir=${md%/*} # the note's folder: TASK.md or <id>.md (notes vault), with .task/ beside it
 state="$dir/.task/state.json"
 [[ -s $state ]] || exit 0
-stage=$(jq -r '.stage // ""' "$state")
+# shellcheck source=../stage.sh
+. "$lib/stage.sh"
+stage=$(note_stage "$md" "$(jq -r '.stage // ""' "$state")") # the front matter's (task/stage.sh)
 round=$(jq -r '.rounds // 0' "$state")
 case $stage in done | discarded | paused | descartada | pausada) exit 0 ;; esac
 mem() { # memory.py's commands through baton when it is in PATH (task/baton.sh); TASK_BATON=0 keeps memory.py

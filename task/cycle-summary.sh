@@ -14,12 +14,15 @@ if [[ ${TASK_BATON:-} != 0 ]] && command -v "${TASK_BATON_BIN:-baton}" >/dev/nul
 fi
 t="$dir/.task"
 [[ -s $t/state.json ]] || exit 0
+# shellcheck source=stage.sh
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/stage.sh"
+stage=$(note_state_stage "$dir") # the note's front matter (an older note: state.json's)
 j() { if [[ -s $1 ]] && jq -e . "$1" >/dev/null 2>&1; then cat "$1"; else echo "$2"; fi; }
-jq -nr --arg mode "${mode#--}" \
+jq -nr --arg mode "${mode#--}" --arg stage "$stage" \
     --argjson st "$(j "$t/state.json" '{}')" --argjson acc "$(j "$t/acceptance.json" '[]')" \
     --argjson rev "$(j "$t/review.json" '[]')" --argjson pr "$(j "$t/pr.json" '{}')" '
 def plural($n; $w): "\($n) \($w)\(if $n == 1 then "" else "s" end)";
-($st.stage // "") as $s |
+$stage as $s |
 ($acc | map(select(.passes != true))) as $todo |
 ($rev | map(select(.status == "open"))) as $open |
 ($open | map(select(.severity == "blocking"))) as $blk |
