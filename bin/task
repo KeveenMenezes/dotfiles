@@ -771,7 +771,7 @@ cwd_or_pick_repos() { # prompt -> the clone this folder is in (current space), e
 }
 
 gh_repo_of() { # dir -> owner/repo of its GitHub origin
-    git -C "$1" remote get-url origin 2>/dev/null | sed -nE 's#^(https://|git@|ssh://git@)github\.com[:/]([^/]+/[^/]+)$#\2#p' | sed 's/\.git$//'
+    { git -C "$1" remote get-url origin 2>/dev/null || true; } | sed -nE 's#^(https://|git@|ssh://git@)github\.com[:/]([^/]+/[^/]+)$#\2#p' | sed 's/\.git$//'
 }
 
 gh_personal_repos() { # owner/repo of the clones whose owner is not a work org (both repositories folders), unique
