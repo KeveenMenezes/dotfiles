@@ -32,7 +32,7 @@ This repository contains configuration files and scripts for customizing your de
 
 - **claude/skills/** — Claude Code skills linked into `~/.claude/skills`: `background-panes` (live panes for background jobs), `run-panes` (apps the user asked to run by hand: each in its own pane of a `run` tab, `run-pool.sh up|wait|focus|status|read|restart|stop`; they keep running after the agent), `multi-agent-panes` (one monitor pane per subagent) and `stacked-branches` (the checks before rebasing a branch whose base PR was merged; moved out of the global CLAUDE.md, which keeps one line). The official `herdr` skill is generated from the installed binary, not versioned.
 
-- **bin/task** + **task/** — work organized as Epic → Task → role agents (see [Tasks](#tasks)). `task/lib.sh` holds the herdr/git helpers, `task/epic.sh` epics, spaces and role agents, `task/layout.sh` where tasks live in herdr (park, auto-park, WIP, bg tab, relayout), `task/board.sh` the live board, `task/roles/` the role prompts, `task/templates/` TASK.md / EPIC.md / CLAUDE.md, `task/memory.py` Log rotation and size limits, `task/hooks/session-start.sh` the hook that brings the epic's Goal and Shared decisions (and TASK.md after a compaction) into the agents, `task/stats.py` the token report, `task/tests/e2e.sh` the end-to-end test, `task/config.sh.example` the template for `~/.config/task/config.sh`.
+- **bin/task** + **task/** — work organized as Epic → Task → role agents (see [Tasks](#tasks)). `task/lib.sh` holds the herdr/git helpers, `task/epic.sh` epics, spaces and role agents, `task/layout.sh` where tasks live in herdr (park, auto-park, WIP, bg tab, relayout), `task/board.sh` the live board, `task/roles/` the role prompts, `task/templates/` TASK.md / EPIC.md / CLAUDE.md, `task/memory.py` Log rotation and size limits, `task/hooks/session-start.sh` the hook that brings the epic's Goal and Shared decisions (and TASK.md after a compaction) into the agents, `task/hooks/post-tool.sh` the hook that writes the Log lines and checks TASK.md's size, `task/cycle-summary.sh` the cycle summary (briefings, session start, the Next step block), `task/watch.sh` + `task/launchd/` the `task watch` daemon, `task/stats.py` the token report, `task/tests/e2e.sh` the end-to-end test, `task/tests/unit.sh` the unit test (no herdr, no Claude), `task/config.sh.example` the template for `~/.config/task/config.sh`.
 
 - **bin/pr-view** — PR panel for the terminal (fzf + delta): header with state, review, CI and size; Description, Checks, Comments and one entry per file with its diff in the preview; actions to open the task, review with Claude or open the browser. Used by Ctrl+click, `prefix ctrl+r` and gh-dash `V`.
 
@@ -363,23 +363,36 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   GitHub issues labeled `epic`, and their tasks are sub-issues.
 - **Task:** `$TASK_ROOT/<ticket>-<slug>/` holds `TASK.md` (Context, Repositories, Decisions, Next step, Log;
   `epic:`, `parent:` and one `session_<role>` per agent in the front matter), a `CLAUDE.md` that imports it,
-  `.claude/settings.json` with the SessionStart hook, and one git worktree per repository on
+  `.claude/settings.json` with the SessionStart, PostToolUse and Stop hooks, and one git worktree per repository on
   `<prefix>/<ticket>/<slug>`.
 - **200k window for role agents:** `opus`/`sonnet` run with a 1M window by default; every role agent starts with
   `--settings task/roles/settings-200k.json` (`CLAUDE_CODE_DISABLE_1M_CONTEXT=1`), so auto-compaction plus the
   TASK.md / EPIC.md the SessionStart hook re-injects keep sessions short. `TASK_1M_<role>=1` keeps 1M for a role.
 - **Memory stays small:** TASK.md / EPIC.md are read on every call of their sessions, so their Log keeps only the
-  newest 8 entries (`TASK_LOG_KEEP`); `task log "<text>"` (agents, and every Log line `task` writes) appends one
+  newest 8 entries (`TASK_LOG_KEEP`); `task log "<text>"` (every Log line `task` writes, and `task capture`) appends one
   and moves the oldest, in order, to `LOG.md` in the same folder, which no session imports. `task compact-memory
   [--dry-run]` rotated the existing files once (it skips tasks whose agent is working or blocked). `task lint
   [--all]` warns when TASK.md passes 12 KB or EPIC.md 10 KB, naming the biggest sections (long reviews or
-  inventories belong in `analises/*.md`, linked); the Stop hook adds the same warning once per stage.
+  inventories belong in `analises/*.md`, linked); the PostToolUse hook rotates and lints TASK.md after every
+  edit and tells the agent when it passes the limit.
+- **The Log writes itself:** agents never call `task log`. Stages, approvals, criteria and findings log from code;
+  the PostToolUse hook (`task/hooks/post-tool.sh`, matcher `Bash|Edit|Write|MultiEdit`) adds `pushed <repo>
+  <branch> @<sha>` after a `git push`, `PR opened: <url>` after `gh pr create`, and `tests green in <repo> @<sha>:
+  <command>` after a test run with no failure in its output (npm/pnpm/yarn/bun test, pytest, go test, cargo test,
+  dotnet test, rspec, jest/vitest, make test|check, `*e2e.sh`/`*unit.sh`), never the same line twice in a row
+  (`.task/autolog.json`). `TASK_POST_HOOK=off` turns it off.
+- **Next step, half generated:** its first line is the agent's sentence (the board, `task status` and auto-park
+  read it); under it `task` keeps a block between `<!-- auto:start … -->` and `<!-- auto:end -->` (stage, round,
+  plan and check, acceptance count, pending criteria, open findings, PRs), rewritten on every stage change,
+  approval, criterion, finding and PR sync, and on each Stop. Role briefings carry the same summary with the criteria
+  and findings in full, and the SessionStart hook adds a `Task cycle now: …` line, so agents don't look them up.
 - **Spaces:** work (`TASK_ROOT`, Azure, `feature/`) and personal (`TASK_PERSONAL_ROOT` under
   `~/Documents/personal`, GitHub, `feat/`). The folders' `.envrc` pick the gh and Claude accounts, so agents
   only need the right working folder.
-- **herdr: only work in progress is on screen.** `task epic open` opens the epic's `control` tab: the
-  **controller** agent (plans, hands out, follows up; doesn't edit code) and the **hub pane** next to it. A task
-  comes on screen when `task open` / `task agent` needs it (the controller creates it with `--no-focus`), with
+- **herdr: only work in progress is on screen.** `task epic open` opens the epic's `control` tab: the **hub pane**
+  and, on demand, the **controller** agent on its left (plans, splits, decides; doesn't edit code nor do the
+  mechanical work): `task epic open <epic> --agent`, `C` in the hub, or `task agent <epic> controller`. A task
+  comes on screen when `task open` / `task agent` needs it (the controller, when running, creates it with `--no-focus`), with
   its **role agents**: the implementer in the task's tab, and the reviewer and the tester always in their own tab
   (`review` / `test`), never as a split.
   - **With herdr workspace groups** (`workspace create --group`, from the fork): the epic is a sidebar group
@@ -395,8 +408,13 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   something other than a shell (`--force` closes those).
 - **Auto-park:** tasks done upstream, or idle for 8 hours (`TASK_PARK_HOURS`; idle = newest of TASK.md and the
   role transcripts) that have a TASK.md Next step, are parked by `task autopark`, which runs from
-  `task epic open`, `task epic sync` and every 15 minutes inside the running board. No daemon. A working or
-  blocked agent is never parked.
+  `task epic open`, `task epic sync`, every 15 minutes inside the running board or hub, and from `task watch`
+  (one shared 15-minute clock, so they never run twice). A working or blocked agent is never parked.
+- **`task watch`:** a light daemon, so nothing waits for a panel to be open. Every minute (`--interval S`):
+  `task epic sync --all` every 15 minutes (`TASK_WATCH_SYNC_EVERY`), auto-park, the PR sync and nudges of the
+  tasks in ship (the cycle tick), and a herdr notification once per blocked agent. Without herdr it skips the
+  herdr part. `task watch --once` runs one pass; `task watch install|uninstall|status` manages the launchd agent
+  (`task/launchd/task-watch.plist`, label `dev.task.watch`, log `~/Library/Logs/task-watch.log`).
 - **WIP limit:** opening a 4th task in an epic (`TASK_WIP_LIMIT`, 3) warns and suggests the idlest task to park;
   it never refuses.
 - **The hub (`ctrl+a T t`, `task pick`):** one screen for every task and epic, grouped by epic. Each row: on
@@ -407,7 +425,7 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   open · `y` approve · `s` stage · `h` history · `p` park · `x` close · `e` edit TASK.md · `R` a role · `m` move ·
   epics `S` sync · `C` controller · `X` close · `n` new task · `N` new epic · `A` auto-park · `ctrl-a` done tasks ·
   `/` search · `?` keys (park and close ask first).
-- **The hub pane:** in every epic's control tab, next to the controller: the epic's tasks by Azure/GitHub column
+- **The hub pane:** in every epic's control tab (next to the controller when it runs): the epic's tasks by Azure/GitHub column
   (planned / in progress / review / test / done, from upstream only: Azure `System.State`, the GitHub issue, its
   labels and PRs; agents, screen state and the cycle stage never move a row). It stays open, reloads itself every
   30 seconds (`TASK_HUB_REFRESH`) and runs the epic's auto-park every 15 minutes. `task board` still prints the
@@ -466,8 +484,10 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   their next plan.
 - **Roles per stage:** build and ship belong to the implementer (one session, resumed); check to a fresh reviewer
   and then the tester (its own session), each briefed when its part starts and in its own tab. The previous role's
-  pane is closed (its session kept) unless it is working or blocked. A Stop hook in each task folder reminds the agent
-  once per stage to update Next step and to call `task ready`; it never loops (`task hooks --apply` writes it).
+  pane is closed (its session kept) unless it is working or blocked. A Stop hook in each task folder refreshes the
+  Next step block and reminds the agent once per stage to rewrite Next step's first line and to call `task ready`;
+  it never loops (`task hooks --apply` writes the hooks into existing folders; run it from `~/dotfiles`, since the
+  hooks point at the checkout that renders them).
 - **Cycle panel keys:** `y` approve the plan / confirm ship or a proposal · `k` check yes/no · `g` then `b`/`c`/`s`/`d`/`x`/`p` jump
   to a stage · `p` pause · `s` ask the implementer to propose a stage · `c` PR comments · `a` approve drafts · `?`
   help (an unusual step needs the key twice).
@@ -489,9 +509,8 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
 - **The numbers:** `task cycle <id> --history [--json]` lists every stage change with the time spent per stage;
   `task stats` counts each call in its time window, the in-task share by tokens, hours per stage (exits left out),
   and per task the lead time build → ship, the user's gates and interventions, tokens, findings, rounds and checks
-  skipped, plus the tooling hours.
-- **Start inside a task:** a SessionStart hook (both accounts) adds one line when Claude starts in a repository
-  outside any task folder: ask which task the work belongs to (`task pick` / `task new`). A notice, never a block.
+  skipped, plus the tooling hours and the agents' `task` calls per subcommand and per role (to compare before and
+  after automating).
 - **Short help:** `task help` lists the everyday commands; `task help --all` everything.
 - **Change map (optional):** `.task/map.json`, only when the change touches three or more systems: nodes
   (external / service / data / flag / test / api, a one-line summary, status planned / doing / done / failed) and
@@ -535,7 +554,8 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
 | `task epic relayout <epic> [--apply]` | Moves an existing epic to the current layout; dry run by default |
 | `task visual sync [--dry-run] [--names]` | Re-reports the sidebar metadata (stage, needs_you, group WIP); `--names` also renames and regroups live workspaces to the short names |
 | `task agent <id> [implementer\|tester\|reviewer] [--focus]` / `task agent <epic> controller` | Starts or finds a role agent (same session every time) and prints its herdr name |
-| `task epic list\|open <epic>\|pick` | Epics / the epic's control tab: controller + hub pane (task tabs come on demand) |
+| `task epic list\|open <epic> [--agent]\|pick` | Epics / the epic's control tab: hub pane, + the controller with `--agent` (task tabs come on demand) |
+| `task watch [--once] [--interval S]` / `task watch install\|uninstall\|status` | The daemon: epic sync, auto-park, PR sync/nudge of tasks in ship, blocked-agent notifications; the launchd agent |
 | `task epic sync [--all\|ids]` | Links tasks to their epics (Azure / GitHub), refreshes upstream state and the EPIC.md task lists |
 | `task epic new --github owner/repo "title" [--short S]` | Personal epic: issue labeled `epic` (issues must be enabled on the repository) |
 | `task add-repo <id> <repo> [--variant V \| --branch B]` | One more worktree |
@@ -546,11 +566,12 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
 | `task capture [text]` | Line in the current task's log, else the Inbox |
 | `task status [epic] [--pr] [--json] [--all]` | Per epic, active tasks (● on screen, parked) with upstream state, live roles, Next step and, with `--pr`, each worktree's PR / checks / review (looked up in parallel, each with its folder's gh account via direnv; the text streams task by task, and an org IP allow list shows as `gh blocked … (VPN off?)`); `--all` adds done tasks and the board column |
 | `task handoff <id> <pane\|agent>` | Asks an existing conversation to write what it knows about the task into TASK.md (moving old sessions over) |
-| `task stats [--days N] [--json] [--save]` | Token use per session: average/peak context per call, compactions, subagents' share, sessions inside task folders; `--save` keeps the numbers in `_stats/` |
+| `task stats [--days N] [--json] [--save]` | Token use per session: average/peak context per call, compactions, subagents' share, sessions inside task folders, the agents' `task` calls per subcommand; `--save` keeps the numbers in `_stats/` |
 | `task close <id\|.> [--yes]` | Refuses with pending changes or a working/blocked agent (the pane running it does not count, so `! task close .` works inside the task's own agent); shows merge state; asks `y/N` (not with `.` — the task of the current folder — nor `--yes`); removes the worktrees (branches stay), marks `TASK.md` `status: closed`, and only then closes the task's tab or workspace (the one holding the calling pane last, from a detached process). Only the user closes a task: the task folder's `.claude/settings.json` denies `Bash(task close:*)` to its agents, and `!` (bash mode) does not go through permissions |
 | `task migrate [--apply] [--drop-links]` | One-off: moves loose sibling worktrees into task folders, leaving compatibility links at the old paths |
 
-Test: `task/tests/e2e.sh` (inside herdr) runs everything against an isolated herdr session with fake `az`/`gh`
+Tests: `task/tests/unit.sh` (anywhere, seconds; no herdr, no Claude) covers the cycle summary, the Next step
+block, the hooks, `task hooks`, `task watch` (fake herdr) and `task stats`. `task/tests/e2e.sh` (inside herdr) runs everything against an isolated herdr session with fake `az`/`gh`
 and real Claude agents (one Haiku prompt and one `/compact`), and checks sessions, resume, the hook, the
 layout, park / auto-park / WIP, the board (data and keys), the bg tab with the background-panes skill, memory rotation
 and the relayout plan. `E2E_GROUPS_BIN=<herdr with --group>` adds the workspace-per-task checks on a second

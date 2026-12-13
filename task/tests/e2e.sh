@@ -210,10 +210,15 @@ check "workspace per epic" test -n "$WS"
 eq "epic open: only the control tab (task tabs come on demand)" \
     "$(tk tab list --workspace "$WS" | jq -r '[.result.tabs[].label] | join(",")')" "control"
 CTL_TAB=$(tk tab list --workspace "$WS" | jq -r '.result.tabs[] | select(.label == "control") | .tab_id')
-eq "control tab: the controller and the hub pane" "$(tk pane list --workspace "$WS" | jq -r --arg t "$CTL_TAB" '[.result.panes[] | select(.tab_id == $t) | .label] | sort | join(",")')" "controller,hub"
+eq "control tab: the left pane (for the controller) and the hub pane" "$(tk pane list --workspace "$WS" | jq -r --arg t "$CTL_TAB" '[.result.panes[] | select(.tab_id == $t) | .label] | sort | join(",")')" "controller,hub"
 HP=$(tk pane list --workspace "$WS" | jq -r --arg t "$CTL_TAB" '.result.panes[] | select(.tab_id == $t and .label == "hub") | .pane_id')
 for _ in $(seq 40); do grep -q '▸ planned' <<<"$(tk pane read "$HP" --source visible 2>/dev/null)" && break; sleep 0.5; done
 check "the hub pane: the epic by Azure/GitHub column" grep -q '▸ planned' <<<"$(tk pane read "$HP" --source visible 2>/dev/null)"
+eq "epic open: no controller agent (on demand)" "$(tk agent get e70-ctl 2>/dev/null | jq -r '.result.agent.pane_id // empty')" ""
+check "and no controller session yet" test -z "$(fm "$E/EPIC.md" session_controller)"
+"$TASK" agent 70-test-epic controller >/dev/null 2>"$T/ctl.err" || cat "$T/ctl.err"
+eq "task agent <epic> controller: in the control tab's left pane" "$(tk agent get e70-ctl | jq -r '.result.agent.pane_id')" \
+    "$(tk pane list --workspace "$WS" | jq -r --arg t "$CTL_TAB" '.result.panes[] | select(.tab_id == $t and .label == "controller") | .pane_id')"
 ctl_sid=$(fm "$E/EPIC.md" session_controller)
 eq "controller runs its own session" "$(sid_of e70-ctl)" "$ctl_sid"
 eq "controller in the epic folder" "$(tk agent get e70-ctl | jq -r '.result.agent.cwd')" "$E"
@@ -378,7 +383,7 @@ BP=$(tk tab create --workspace "$WS" --label board --cwd "$T" 2>/dev/null | jq -
 tk pane rename "$BP" board >/dev/null 2>&1
 tk pane run "$BP" "/usr/bin/env TASK_LAYOUT=tabs '$TASK' board 70-test-epic" >/dev/null 2>&1
 for _ in $(seq 40); do tk pane read "$BP" --source visible 2>/dev/null | grep -q 'WIP' && break; sleep 0.5; done
-check "the board runs next to the controller" grep -q 'WIP' <<<"$(tk pane read "$BP" --source visible 2>/dev/null)"
+check "the board runs in its own tab" grep -q 'WIP' <<<"$(tk pane read "$BP" --source visible 2>/dev/null)"
 board_dump() { tk pane read "$BP" --source visible 2>&1 | grep -v '^[[:space:]]*$' | sed 's/^/    board│ /'; }
 grep -q 'WIP' <<<"$(tk pane read "$BP" --source visible 2>/dev/null)" || board_dump
 

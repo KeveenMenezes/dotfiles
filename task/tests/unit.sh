@@ -1,0 +1,236 @@
+#!/opt/homebrew/bin/bash
+# Unit tests of `task` that need neither herdr nor Claude: the hooks (fed their JSON input), the cycle summary and
+# the generated Next step block, task hooks, task watch (--once, install/uninstall into a temp folder), task stats
+# on a fake transcript, and the role prompts. Everything lives in a throwaway folder; herdr, gh and az are fakes.
+#
+#   task/tests/unit.sh        (anywhere; ~10 s)
+set -uo pipefail
+DOT=$(cd "$(dirname "$0")/../.." && pwd)
+TASK="$DOT/bin/task"
+T=$(mktemp -d "${TMPDIR:-/tmp}/task-unit.XXXXXX")
+PASS=0 FAIL=0
+trap 'rm -rf "$T"; echo "── $PASS ok, $FAIL failed"; [[ $FAIL -eq 0 ]]' EXIT
+
+ok() { PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m %s\n' "$1"; }
+bad() { FAIL=$((FAIL + 1)); printf '  \033[31m✗\033[0m %s%s\n' "$1" "${2:+ — $2}"; }
+check() { local d=$1; shift; if "$@" >/dev/null 2>&1; then ok "$d"; else bad "$d"; fi; }
+eq() { if [[ $2 == "$3" ]]; then ok "$1"; else bad "$1" "expected '$3', got '$2'"; fi; }
+has() { if grep -qE -- "$3" <<<"$2"; then ok "$1"; else bad "$1" "no /$3/ in: $(head -c 300 <<<"$2")"; fi; }
+hasnt() { if grep -qE -- "$3" <<<"$2"; then bad "$1" "unexpected /$3/ in: $(grep -E -- "$3" <<<"$2" | head -2)"; else ok "$1"; fi; }
+
+# ── fixtures: one space, an epic, a task with a git worktree; fake herdr / gh / az ────────────────────────────────
+mkdir -p "$T"/{bin,cache,la,tasks/_epics/e1,projects,claude/projects/p1}
+cat >"$T/config.sh" <<EOF
+TASK_ROOT="$T/tasks"
+TASK_REPOS_DIR="$T/projects"
+TASK_PROJECT_DIRS=()
+EOF
+cat >"$T/bin/herdr" <<'EOF'
+#!/bin/bash
+# fake herdr: answers only when $HERDR_UP exists; agents come from $HERDR_AGENTS; notifications go to $HERDR_LOG
+[[ -e $HERDR_UP ]] || exit 1
+case "$1 $2" in
+"workspace list") echo '{"result":{"workspaces":[]}}' ;;
+"agent list") cat "$HERDR_AGENTS" 2>/dev/null || echo '{"result":{"agents":[]}}' ;;
+"notification show") echo "$3" >>"$HERDR_LOG" ;;
+*) echo '{"result":{}}' ;;
+esac
+EOF
+cat >"$T/bin/gh" <<'EOF'
+#!/bin/bash
+case "$1 $2" in
+"pr view") echo '{"url":"https://github.com/o/r/pull/7","number":7,"state":"OPEN","isDraft":false,"mergedAt":null,"reviews":[],"comments":[]}' ;;
+"api user"*) echo me ;;
+api*) echo '[]' ;;
+*) exit 1 ;;
+esac
+EOF
+printf '#!/bin/bash\nexit 1\n' >"$T/bin/az"
+chmod +x "$T"/bin/*
+export TASK_CONFIG="$T/config.sh" XDG_CACHE_HOME="$T/cache" HERDR_BIN_PATH="$T/bin/herdr" HERDR_UP="$T/herdr.up" \
+    HERDR_AGENTS="$T/agents.json" HERDR_LOG="$T/notifications" TASK_GH="$T/bin/gh" TASK_DIRENV=0 TASK_NOTIFY=1 \
+    TASK_CYCLE_ROLES=0 TASK_STOP_HOOK=on PATH="$T/bin:$PATH" TASK_LAUNCHAGENTS="$T/la" TASK_WATCH_LAUNCHCTL=0
+unset TASK_PERSONAL_ROOT HERDR_ENV
+cat >"$T/tasks/_epics/e1/EPIC.md" <<'EOF'
+---
+source: local
+ref: "-"
+short: E1
+title: "Unit epic"
+status: active
+created: 2026-12-12
+---
+# E1 · Unit epic
+
+## Goal
+Test the task tool.
+
+## Shared decisions
+- none
+
+## Log
+EOF
+A="$T/tasks/t1"
+mkdir -p "$A"
+git init -q -b feature/t1 "$A/repo" && git -C "$A/repo" commit -q --allow-empty -m init
+sed -e 's/{{TICKET}}/-/' -e 's/{{TITLE}}/Unit task/' -e 's/{{EPIC}}/e1/' -e 's/{{DATE}}/2026-12-12/' -e 's/{{LABEL}}/t1/' \
+    -e 's/{{NOW}}/2026-12-12 10:00/' "$DOT/task/templates/TASK.md" >"$A/TASK.md"
+perl -0pi -e 's/## Next step\n\n/## Next step\nWrite the code, then the tests.\n/' "$A/TASK.md"
+first_line() { awk '/^## Next step/{f=1; next} /^## /{f=0} f && NF {print; exit}' "$1"; }
+
+echo "cycle state and the generated Next step block"
+"$TASK" stage t1 build --yes >/dev/null 2>&1
+"$TASK" accept t1 add "the thing works" --step "run it" >/dev/null 2>&1
+"$TASK" accept t1 add "the docs say how" >/dev/null 2>&1
+check "the block is under Next step" grep -q '^<!-- auto:start' "$A/TASK.md"
+eq "the agent's sentence stays first" "$(first_line "$A/TASK.md")" "Write the code, then the tests."
+has "the block: stage and acceptance" "$(sed -n '/auto:start/,/auto:end/p' "$A/TASK.md")" '^- stage build · plan not approved yet · acceptance 0/2'
+has "the block: pending criteria" "$(sed -n '/auto:start/,/auto:end/p' "$A/TASK.md")" '^- todo a1: the thing works'
+"$TASK" accept t1 pass a1 --note "ran it" >/dev/null 2>&1
+has "accept pass refreshes the block" "$(sed -n '/auto:start/,/auto:end/p' "$A/TASK.md")" 'acceptance 1/2'
+hasnt "a passing criterion leaves the pending list" "$(sed -n '/auto:start/,/auto:end/p' "$A/TASK.md")" 'todo a1'
+has "accept pass is logged" "$(sed -n '/^## Log/,$p' "$A/TASK.md")" 'acceptance: a1 passes \(1/2\) — ran it'
+"$TASK" review-finding t1 add blocking src/x.go:3 "nil deref" >/dev/null 2>&1
+has "a finding shows in the block" "$(sed -n '/auto:start/,/auto:end/p' "$A/TASK.md")" '^- finding f1 blocking src/x.go:3: nil deref'
+eq "one block, however many refreshes" "$(grep -c '^<!-- auto:start' "$A/TASK.md")" 1
+out=$("$TASK" status --json 2>/dev/null | jq -r '.. | objects | select(.id? == "t1") | .next' 2>/dev/null | head -1)
+eq "task status shows the agent's sentence, not the block" "$out" "Write the code, then the tests."
+printf '' | python3 -I "$DOT/task/memory.py" next "$A/TASK.md"
+check "an empty block removes it" bash -c "! grep -q 'auto:start' '$A/TASK.md'"
+eq "removing it keeps the sentence" "$(first_line "$A/TASK.md")" "Write the code, then the tests."
+
+echo "cycle summary: briefings and session start"
+out=$(bash "$DOT/task/cycle-summary.sh" --brief "$A")
+has "the brief: the cycle line" "$out" '^Cycle now: stage build · plan not approved yet · acceptance 1/2 · 1 open finding \(1 blocking\)'
+has "the brief: every criterion" "$out" 'a1 pass: the thing works; a2 todo: the docs say how'
+has "the brief: the open findings" "$out" 'Open findings: f1 blocking src/x.go:3: nil deref'
+check "cycle_briefing appends the brief" grep -q 'TASK_CYCLE_SUMMARY" --brief' "$DOT/task/cycle.sh"
+out=$(jq -n --arg c "$A/repo" '{cwd: $c, source: "startup"}' | bash "$DOT/task/hooks/session-start.sh")
+has "SessionStart: one cycle line" "$out" '^Task cycle now: stage build · plan not approved yet · acceptance 1/2'
+has "SessionStart: still the epic digest" "$out" '^Goal: Test the task tool.'
+out=$(jq -n --arg c "$T/projects" '{cwd: $c, source: "startup"}' | bash "$DOT/task/hooks/session-start.sh")
+eq "SessionStart outside task folders: nothing" "$out" ""
+
+echo "PostToolUse hook: automatic Log lines"
+bash_hook() { # command stdout [cwd]
+    jq -n --arg c "$1" --arg o "$2" --arg d "${3:-$A/repo}" '{tool_name: "Bash", cwd: $d, tool_input: {command: $c}, tool_response: {stdout: $o, stderr: ""}}' |
+        bash "$DOT/task/hooks/post-tool.sh"
+}
+logn() { sed -n '/^## Log/,$p' "$A/TASK.md" | grep -c "$1"; }
+sha=$(git -C "$A/repo" rev-parse --short HEAD)
+bash_hook "git push -u origin feature/t1" "To x:o/r.git
+   1..2  feature/t1 -> feature/t1"
+eq "git push: logged with repo, branch and sha" "$(logn "pushed repo feature/t1 @$sha")" 1
+bash_hook "git push" ""
+eq "the same push twice: one line" "$(logn "pushed repo")" 1
+bash_hook "git push --dry-run" ""
+bash_hook "git push" "Everything up-to-date"
+bash_hook "grep 'git push' notes.md" ""
+eq "dry run, up to date and a mention: nothing" "$(logn "pushed repo")" 1
+bash_hook "gh pr create --title t --body b" "https://github.com/o/r/pull/7"
+eq "gh pr create: logged with the URL" "$(logn "PR opened: https://github.com/o/r/pull/7")" 1
+bash_hook "go test ./... 2>&1 | tail -3" "ok  x 0.1s"
+eq "green tests: logged with the command" "$(logn "tests green in repo @$sha: go test ./...")" 1
+bash_hook "npm test | tail" "Tests: 2 failed, 3 passed"
+bash_hook "pytest -q" "1 failed, 4 passed"
+bash_hook "go test ./x" "--- FAIL: TestX"
+eq "failing tests: nothing" "$(logn "tests green")" 1
+bash_hook "echo npm test; ls" ""
+bash_hook "ls -la" ""
+eq "no test command: nothing" "$(logn "tests green")" 1
+bash_hook "go test ./..." "ok" "$T/projects"
+eq "outside task folders: nothing" "$(logn "tests green")" 1
+check "the hook never fails on junk input" bash -c "echo 'not json' | bash '$DOT/task/hooks/post-tool.sh'"
+
+echo "PostToolUse hook: TASK.md edits"
+for i in $(seq 12); do python3 -I "$DOT/task/memory.py" log "$A/TASK.md" "entry $i" --keep 99; done
+edit_hook() { jq -n --arg f "$1" --arg d "$A/repo" '{tool_name: "Edit", cwd: $d, tool_input: {file_path: $f}}' | bash "$DOT/task/hooks/post-tool.sh"; }
+out=$(edit_hook "$A/TASK.md")
+check "an edit rotates the Log into LOG.md" grep -q "entry 1$" "$A/LOG.md"
+check "the block comes back after an edit" grep -q '^<!-- auto:start' "$A/TASK.md"
+eq "under the limit: no notice" "$out" ""
+head -c 13000 /dev/zero | tr '\0' 'x' >>"$A/TASK.md"
+out=$(edit_hook "$A/TASK.md")
+has "over the limit: a short notice to the agent" "$(jq -r .hookSpecificOutput.additionalContext <<<"$out")" 'TASK.md is [0-9.]+ KB \(limit 12 KB'
+out=$(edit_hook "$A/repo/README.md")
+eq "another file: nothing" "$out" ""
+perl -0pi -e 's/x{13000}//' "$A/TASK.md"
+
+echo "Stop hook"
+rm -f "$A"/.task/reminded-*
+out=$(jq -n --arg c "$A/repo" '{cwd: $c}' | bash "$DOT/task/hooks/stop-reminder.sh")
+has "it asks only for the first line of Next step" "$(jq -r .reason <<<"$out")" 'rewrite the first line of TASK.md.s Next step'
+hasnt "no change map: no map chore" "$(jq -r .reason <<<"$out")" 'task map'
+
+echo "task hooks"
+out=$("$TASK" hooks 2>&1)
+has "dry run lists the task's settings" "$out" 'hooks  .*tasks/t1/.claude/settings.json'
+"$TASK" hooks --apply >/dev/null 2>&1
+check "--apply writes valid JSON" jq -e . "$A/.claude/settings.json"
+eq "--apply: the PostToolUse hook" "$(jq -r '.hooks.PostToolUse[0] | .matcher + " " + .hooks[0].command' "$A/.claude/settings.json")" \
+    "Bash|Edit|Write|MultiEdit bash $DOT/task/hooks/post-tool.sh"
+has "then nothing to update" "$("$TASK" hooks 2>&1)" 'every task and epic folder is current'
+
+echo "task watch"
+rm -f "$HERDR_UP"
+"$TASK" stage t1 ship --yes >/dev/null 2>&1
+out=$("$TASK" watch --once 2>&1)
+eq "--once without herdr: exit 0" "$?" 0
+has "--once without herdr: says so" "$out" 'herdr is not running'
+has "--once: epic sync ran" "$out" 'epic sync: done'
+has "--once: the ship task's PR synced" "$out" 'ship: 1 task'
+eq "--once: pr.json written by pr_sync" "$(jq -r '.prs[0].url' "$A/.task/pr.json" 2>/dev/null)" "https://github.com/o/r/pull/7"
+has "--once: the block shows the PR" "$(sed -n '/auto:start/,/auto:end/p' "$A/TASK.md")" 'PR repo#7 open'
+out=$("$TASK" watch --once 2>&1)
+hasnt "the sync waits for its interval" "$out" 'epic sync'
+: >"$HERDR_UP"
+jq -n --arg d "$A/repo" '{result: {agents: [{pane_id: "w1:p1", name: "t1-impl", agent_status: "blocked", cwd: $d}]}}' >"$HERDR_AGENTS"
+out=$("$TASK" watch --once 2>&1)
+has "--once with herdr: autopark ran" "$out" 'autopark:'
+eq "a blocked agent: one notification" "$(cat "$HERDR_LOG" 2>/dev/null)" "t1-impl blocked"
+"$TASK" watch --once >/dev/null 2>&1
+eq "still blocked: no second one" "$(wc -l <"$HERDR_LOG" | tr -d ' ')" 1
+jq '.result.agents[0].agent_status = "idle"' "$HERDR_AGENTS" >"$T/a" && mv "$T/a" "$HERDR_AGENTS"
+"$TASK" watch --once >/dev/null 2>&1
+jq '.result.agents[0].agent_status = "blocked"' "$HERDR_AGENTS" >"$T/a" && mv "$T/a" "$HERDR_AGENTS"
+"$TASK" watch --once >/dev/null 2>&1
+eq "blocked again later: notified again" "$(wc -l <"$HERDR_LOG" | tr -d ' ')" 2
+jq -n '{result: {agents: [{pane_id: "w9:p1", agent_status: "blocked", cwd: "/elsewhere"}]}}' >"$HERDR_AGENTS"
+"$TASK" watch --once >/dev/null 2>&1
+eq "an agent blocked outside task folders: not ours" "$(wc -l <"$HERDR_LOG" | tr -d ' ')" 2
+"$TASK" watch install >/dev/null 2>&1
+P="$T/la/dev.task.watch.plist"
+check "install: the plist in LaunchAgents" test -f "$P"
+check "install: it lints" plutil -lint "$P"
+eq "install: runs this checkout's task watch" "$(plutil -extract ProgramArguments.1 raw "$P")" "$TASK"
+check "the versioned template lints once rendered" bash -c "plutil -lint '$P'"
+"$TASK" watch uninstall >/dev/null 2>&1
+check "uninstall: the plist is gone" test ! -e "$P"
+check "a bad interval is refused" bash -c "! '$TASK' watch --interval 1 >/dev/null 2>&1"
+
+echo "task stats: task calls per subcommand"
+now=$(date -u +%Y-%m-%dT%H:%M:%S.000Z)
+tu() { jq -cn --arg id "$1" --arg c "$2" --arg t "$now" --arg cwd "$A" '{type: "assistant", timestamp: $t, cwd: $cwd, sessionId: "s1",
+    message: {id: $id, model: "claude-x", usage: {input_tokens: 1, output_tokens: 1}, content: [{type: "tool_use", id: $id, name: "Bash", input: {command: $c}}]}}'; }
+{
+    tu u1 "task log 'pushed'"
+    tu u2 "cd x && task accept . list"
+    tu u3 "grep task log notes.md"
+    tu u4 "task stage . && task review-finding . list"
+    tu u4 "task stage . && task review-finding . list"
+} >"$T/claude/projects/p1/s1.jsonl"
+out=$(TASK_ROOTS="$T/tasks" TASK_CLAUDE_DIRS="$T/claude" python3 -I "$DOT/task/stats.py" --days 1 --json 2>/dev/null)
+eq "stats: the calls by subcommand (a mention is no call, a repeated message counts once)" \
+    "$(jq -cS '.summary.task_calls.by_subcommand' <<<"$out" 2>/dev/null)" '{"accept list":1,"log":1,"review-finding list":1,"stage":1}'
+has "stats: text output has the line" "$(TASK_ROOTS="$T/tasks" TASK_CLAUDE_DIRS="$T/claude" python3 -I "$DOT/task/stats.py" --days 1 2>/dev/null)" 'task calls by the agents'
+
+echo "instructions"
+out=$(cat "$DOT"/task/roles/{implementer,tester,reviewer}.md "$DOT/task/templates/CLAUDE-task.md")
+hasnt "roles: no manual task lint" "$out" 'task lint'
+hasnt "roles: the log line is no chore" "$out" 'Log\*\*: milestones with `task log'
+hasnt "reviewer: no 'review: N findings' log" "$(cat "$DOT/task/roles/reviewer.md")" 'review: N findings'
+hasnt "controller: no missing section" "$(cat "$DOT/task/roles/controller.md")" 'Epics and tasks'
+check "where-am-i is gone" test ! -e "$DOT/task/hooks/where-am-i.sh"
+check "epic open: no controller unless --agent" grep -q 'local e ws name agent=0' "$DOT/task/epic.sh"
+for f in "$DOT"/bin/task "$DOT"/task/*.sh "$DOT"/task/hooks/*.sh; do bash -n "$f" || bad "syntax: $f"; done
+ok "bash -n on bin/task, task/*.sh and the hooks"
