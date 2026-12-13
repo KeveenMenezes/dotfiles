@@ -7,6 +7,9 @@ TASK.md / EPIC.md), calls, average and peak context per call, compactions and th
 Context per call = input + cache read + cache write tokens of one API response: what the model re-reads on
 every turn. Long sessions mixing topics show up as a high average and many compactions.
 
+Also counts the agents' calls of `task` itself, per subcommand ("accept list", "log", "stage"…) and per role, from
+the Bash tool calls in the transcripts: what is still done by hand that code could do.
+
 Usage: task stats [--days N] [--json] [--save]   (env from bin/task: TASK_ROOTS, TASK_CLAUDE_DIRS)
 """
 import argparse
@@ -75,12 +78,32 @@ def ts_of(d):
         return None
 
 
+TASK_CALL = re.compile(r"(?:^\s*|[;&|(`\n]\s*|/bin/|\b[A-Z_][A-Z0-9_]*=\S*\s+)task\s+([a-z][a-z-]*)((?:\s+[^\s;&|)`]+){0,2})")
+VERB_AFTER_ID = {"accept", "review-finding", "map", "pr"}  # task accept <id|.> list → "accept list"
+VERB_FIRST = {"epic"}  # task epic sync → "epic sync"
+
+
+def task_calls(command):
+    """The `task` subcommands one Bash command line runs: ["log", "accept list", …]."""
+    out = []
+    for m in TASK_CALL.finditer(command or ""):
+        sub, rest = m.group(1), m.group(2).split()
+        verb = None
+        if sub in VERB_AFTER_ID and len(rest) >= 2:
+            verb = rest[1]
+        elif sub in VERB_FIRST and rest:
+            verb = rest[0]
+        out.append(f"{sub} {verb}" if verb and re.fullmatch(r"[a-z][a-z-]*", verb) else sub)
+    return out
+
+
 def usage_of(path, cutoff=0):
     """Counts only the calls (and compactions) whose own timestamp is inside the window: a long-lived transcript
     touched today no longer brings its whole history in. active_s = time between calls, gaps over 15 min left out."""
     calls = ctx_sum = peak = compactions = 0
     cwd = None
     stamps = []
+    tcalls, seen_tools = {}, set()
     for line in open(path, encoding="utf-8", errors="ignore"):
         try:
             d = json.loads(line)
@@ -94,6 +117,11 @@ def usage_of(path, cutoff=0):
         if d.get("isCompactSummary") or d.get("subtype") == "compact_boundary":
             compactions += 1
         m = d.get("message")
+        for c in (m.get("content") if isinstance(m, dict) and isinstance(m.get("content"), list) else []):
+            if isinstance(c, dict) and c.get("type") == "tool_use" and c.get("name") == "Bash" and c.get("id") not in seen_tools:
+                seen_tools.add(c.get("id"))
+                for k in task_calls((c.get("input") or {}).get("command", "")):
+                    tcalls[k] = tcalls.get(k, 0) + 1
         if isinstance(m, dict) and isinstance(m.get("usage"), dict):
             u = m["usage"]
             c = u.get("input_tokens", 0) + u.get("cache_read_input_tokens", 0) + u.get("cache_creation_input_tokens", 0)
@@ -104,7 +132,8 @@ def usage_of(path, cutoff=0):
                 stamps.append(t)
     stamps.sort()
     active = sum(min(b - a, 900) for a, b in zip(stamps, stamps[1:]) if b - a <= 900)
-    return {"calls": calls, "ctx_sum": ctx_sum, "peak": peak, "compactions": compactions, "cwd": cwd, "active_s": int(active)}
+    return {"calls": calls, "ctx_sum": ctx_sum, "peak": peak, "compactions": compactions, "cwd": cwd, "active_s": int(active),
+            "task_calls": tcalls}
 
 
 def place(cwd, by_dir):
@@ -150,7 +179,7 @@ def main():
                 "session": sid, "account": os.path.basename(os.path.expanduser(cd)), "where": kind, "id": ident,
                 "role": role, "calls": u["calls"], "avg_ctx": u["ctx_sum"] // u["calls"], "peak_ctx": u["peak"],
                 "compactions": u["compactions"], "ctx_total": u["ctx_sum"], "subagent_ctx": subs, "cwd": u["cwd"] or "",
-                "active_s": u["active_s"],
+                "active_s": u["active_s"], "task_calls": u["task_calls"],
             })
 
     sessions.sort(key=lambda s: s["ctx_total"], reverse=True)
@@ -222,6 +251,13 @@ def main():
                 "findings": len(findings), "findings_blocking": sum(1 for f in findings if f.get("severity") == "blocking"),
                 "checks_skipped": skipped,
             })
+    by_sub, by_role = {}, {}
+    for x in sessions:
+        for k, n in x["task_calls"].items():
+            by_sub[k] = by_sub.get(k, 0) + n
+            r = by_role.setdefault(x["role"] or "other", {})
+            r[k] = r.get(k, 0) + n
+    in_task_sessions = [x for x in sessions if x["where"] == "task"] or [None]
     tooling = [x for x in sessions if "/dotfiles" in (x.get("cwd") or "") or (x["where"] == "epic" and x["id"].startswith("gh-dotfiles"))
                or (x["where"] == "task" and x["id"].startswith("dotfiles-"))]
     summary = {
@@ -236,6 +272,12 @@ def main():
         "cycle": {"tasks_with_a_stage": cyc_tasks, "hours_per_stage": {k: round(v / 3600, 1) for k, v in per_stage.items()},
                   "avg_rounds": round(sum(rounds) / len(rounds), 2) if rounds else 0},
         "tasks": per_task,
+        "task_calls": {
+            "total": sum(by_sub.values()),
+            "per_task_session": round(sum(sum(x["task_calls"].values()) for x in in_task_sessions if x) / max(len([x for x in in_task_sessions if x]), 1), 1),
+            "by_subcommand": dict(sorted(by_sub.items(), key=lambda kv: -kv[1])),
+            "by_role": {r: dict(sorted(v.items(), key=lambda kv: -kv[1])) for r, v in sorted(by_role.items())},
+        },
         "tooling_hours": round(sum(x["active_s"] for x in tooling) / 3600, 1),
         "targets": TARGETS,
     }
@@ -271,6 +313,11 @@ def main():
     print(f"  task cycle: {c['tasks_with_a_stage']} tasks with a stage · hours per stage: "
           + (" ".join(f"{k} {v}" for k, v in c["hours_per_stage"].items()) or "none") + f" · average rounds {c['avg_rounds']}")
     print(f"  tooling hours (dotfiles, the Ambiente epic): {summary['tooling_hours']}")
+    tc = summary["task_calls"]
+    print(f"  task calls by the agents: {tc['total']} ({tc['per_task_session']} per task session)"
+          + ("" if not tc["by_subcommand"] else " · " + " ".join(f"{k} {n}" for k, n in list(tc["by_subcommand"].items())[:12])))
+    for r, v in tc["by_role"].items():
+        print(f"    {r:11} " + " ".join(f"{k} {n}" for k, n in list(v.items())[:8]))
     if summary["tasks"]:
         print(f"\n{'task':34} {'stage':6} {'lead h':>6} {'gates':>5} {'user':>4} {'tokens':>7} {'finds':>5} {'rounds':>6} {'skip':>4}")
         for x in sorted(summary["tasks"], key=lambda x: x["task"]):
