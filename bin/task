@@ -56,7 +56,9 @@
 #   task doctor migrate [<id>…|--all] [--apply] [--include-idle]
 #                                            moves notes (note, Log, .task/, analises/) to the notes vault (TASK_NOTES);
 #                                            the code stays; dry run unless --apply; refuses a task with a live agent
-#                                            (--include-idle: idle ones allowed, listed to restart) (baton)
+#                                            (--include-idle: idle ones allowed, listed to restart); also converts
+#                                            notes to the front matter of ADR 0008 (stage, repos, epic view) (baton)
+#   task doctor vault [--apply]              writes the vault's bases/tasks.base (Obsidian Bases views; baton)
 #   task panels <id|.> [--rearrange]         adds the cycle + map panels to a live task (idle implementer only);
 #                                            --rearrange moves an older tab's map under the cycle panel
 #   task map <id|.> add-node ID KIND LABEL [--summary S] [--link L] | add-edge FROM TO | set NODE STATUS
