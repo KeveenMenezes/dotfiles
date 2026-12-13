@@ -16,7 +16,7 @@
 #   task board [epic] [--json|--once]        epic board from Azure/GitHub: planned / in progress / review / test / done
 #   task board <epic> --restart              restarts the running board of the epic with the current code
 #   task bg [id]                             root pane of the task's bg tab (background-task panes)
-#   task epic list|open <epic> [--no-agent] [--no-focus] [--no-board]|sync [--all|ids]|new --github owner/repo "title"|pick
+#   task epic list|open <epic> [--agent] [--no-focus] [--no-board]|sync [--all|ids]|new --github owner/repo "title"|pick
 #   task epic new [--github owner/repo "title" | --local "title" | --azure <id>]   (no arguments: a wizard)
 #   task epic close <epic> [--close-issue] [--yes]   archives an epic whose tasks are closed or parked
 #   task move <task> <epic> [--relink] [--yes]       moves a task to another epic (upstream only with --relink)
@@ -59,7 +59,11 @@
 #   task status [epic] [--pr] [--json]      the board: per epic, active tasks with upstream state, live roles,
 #                                            Next step and (with --pr) each worktree's PR / checks / review
 #   task handoff <id> <pane|agent>           asks an existing conversation to write what it knows into TASK.md
-#   task stats [--days N] [--json] [--save]  token use per session (context size, compactions, subagents)
+#   task stats [--days N] [--json] [--save]  token use per session (context size, compactions, subagents) and
+#                                            the agents' task calls per subcommand and per role
+#   task watch [--once] [--interval S]       the mechanical controller: epic sync, autopark, PR sync / nudge of
+#                                            tasks in ship, a notification when an agent turns blocked
+#   task watch install|uninstall|status     runs it at login (launchd agent, task/launchd/task-watch.plist)
 #   task migrate [--apply [file]] [--include-busy] [--drop-links]
 #   task path <id>                           path of the task folder
 #   task review <owner/repo> <pr> [--review] opens the PR's task (creates it if needed); --review opens Claude reviewing
@@ -115,6 +119,8 @@ source "$DOT/task/relink.sh"
 source "$DOT/task/visual.sh"
 # shellcheck source=../task/ado.sh
 source "$DOT/task/ado.sh"
+# shellcheck source=../task/watch.sh
+source "$DOT/task/watch.sh"
 use_space "$(space_of_path "$PWD")"
 
 # ── TASK.md ──────────────────────────────────────────────────────────────────
@@ -1133,6 +1139,7 @@ migrate-stage) shift; cmd_migrate_stage "$@" ;;
 cycle) shift; cmd_cycle "$@" ;;
 panels) shift; cmd_panels "$@" ;;
 hooks) shift; cmd_hooks "$@" ;;
+watch) shift; cmd_watch "$@" ;;
 pr) shift; cmd_pr "$@" ;;
 approve) shift; cmd_approve "$@" ;;
 review-finding) shift; cmd_review_finding "$@" ;;
