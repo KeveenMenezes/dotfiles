@@ -85,9 +85,9 @@ hub_preview() { # kind key
             [[ -e $wt/.git ]] || continue
             printf '  %s\n' "$(TASK_PR_CACHE_ONLY=1 pr_line "$wt")"
         done
-        if [[ -s $d/.task/map.json ]]; then
+        if [[ -s $(task_note_dir "$key")/.task/map.json ]]; then
             printf '\n\033[1mmap (work order)\033[0m\n'
-            python3 -I "$DOT/task/map.py" "$d/.task/map.json" order 2>/dev/null | head -12 | sed 's/^/  /'
+            python3 -I "$DOT/task/map.py" "$(task_note_dir "$key")/.task/map.json" order 2>/dev/null | head -12 | sed 's/^/  /'
         fi
         printf '\n\033[1mworktrees\033[0m\n'
         for wt in "$d"/*/; do
@@ -98,7 +98,7 @@ hub_preview() { # kind key
         done ;;
     epic)
         require_epic "$key"
-        awk '/^## Goal/{f=1; next} /^## /{f=0} f && NF' "$(epic_dir "$EPIC")/EPIC.md" | head -8
+        awk '/^## Goal/{f=1; next} /^## /{f=0} f && NF' "$(epic_md "$EPIC")" | head -8
         printf '\n'
         board_data "$EPIC" 2>/dev/null | jq -r --argjson cols "$(printf '%s\n' "${BOARD_COLUMNS[@]}" | jq -R . | jq -s .)" '
             . as $r | $cols[] as $c | "\u001b[1m\($c)\u001b[0m  " + ([$r[] | select(.column == $c) | .id] | join("  "))' ;;
@@ -178,7 +178,7 @@ hub_act() { # key kind id: one hub action (the destructive ones confirm)
     h:task) cmd_cycle "$id" --history ;;
     p:task) hub_confirm "park $id?" && cmd_park "$id" ;;
     x:task) hub_confirm "close $id (checks, worktrees go, branches stay)?" && cmd_close "$id" ;;
-    e:task) "${EDITOR:-nvim}" "$(task_dir "$id")/TASK.md" ;;
+    e:task) "${EDITOR:-nvim}" "$(task_md "$id")" ;;
     R:task)
         r=$(printf 'implementer\nreviewer\ntester\n' | fzf --layout=reverse --height 40% --prompt "role for $id › ") || return 0
         cmd_agent "$id" "$r" --focus ;;

@@ -8,7 +8,7 @@
 #                          test, dotnet test, rspec, jest, vitest, make test|check, *e2e.sh, *unit.sh; not when its
 #                          output shows a failure, as `… | tail` exits 0)
 #     the same line twice in a row (per kind) is written once: .task/autolog.json keeps the last one.
-#   Edit/Write/MultiEdit of the task's TASK.md: the Log rotation, the generated Next step block and the size check
+#   Edit/Write/MultiEdit of the task's note (TASK.md, or <id>.md in the notes vault): the Log rotation, the generated Next step block and the size check
 #     (memory.py rotate / next / lint --brief); over the limit the agent gets one short line (additionalContext).
 # Outside task folders, on any other tool or on any error it does nothing: a hook must never break a session.
 set -uo pipefail
@@ -24,10 +24,13 @@ q() { jq -r "$1 // empty" <<<"$input" 2>/dev/null; }
 tool=$(q .tool_name)
 cwd=$(q .cwd)
 cwd=${cwd:-$PWD}
-dir=$cwd
-while [[ $dir != / && ! -f $dir/TASK.md ]]; do dir=$(dirname "$dir"); done
-md="$dir/TASK.md"
-[[ -f $md && -d $dir/.task ]] || exit 0
+# shellcheck source=note.sh
+. "$lib/hooks/note.sh"
+hook_note "$cwd" || exit 0
+md=$HOOK_NOTE
+hook_is_epic "$md" && exit 0
+dir=${md%/*} # the note's folder (.task/ is there in both layouts); the code folder is $HOOK_CODE
+[[ -d $dir/.task ]] || exit 0
 
 log_once() { # kind text: a Log line, unless it is the last one written for this kind
     local kind=$1 text=$2 f="$dir/.task/autolog.json" last
@@ -103,7 +106,7 @@ Edit | Write | MultiEdit)
     f=$(q .tool_input.file_path)
     [[ -n $f ]] || exit 0
     [[ $f == /* ]] || f="$cwd/$f"
-    [[ $(cd "$(dirname "$f")" 2>/dev/null && pwd -P)/$(basename "$f") == "$(cd "$dir" && pwd -P)/TASK.md" ]] || exit 0
+    [[ $(cd "$(dirname "$f")" 2>/dev/null && pwd -P)/$(basename "$f") == "$(cd "$dir" && pwd -P)/${md##*/}" ]] || exit 0
     mem rotate "$md" >/dev/null 2>&1 || true
     if [[ -s $dir/.task/state.json ]]; then
         bash "$lib/cycle-summary.sh" --block "$dir" 2>/dev/null | mem next "$md" 2>/dev/null || true

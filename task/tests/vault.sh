@@ -1,0 +1,216 @@
+#!/opt/homebrew/bin/bash
+# The notes vault (task v2 storage, ADR 0007 in baton): the notes leave the code folders. Needs neither herdr nor
+# Claude; az, gh and herdr are fakes. With a vault configured (TASK_NOTES), a task's note is
+# <vault>/tasks/<id>/<id>.md (+ <id>.log.md, .task/, analises/) and its code stays in <root>/<id>; an old task
+# (TASK.md in its folder) keeps working beside it until `task doctor migrate` moves it.
+#
+#   task/tests/vault.sh [baton binary]   (anywhere; ~20 s). Without a baton the bash path only, and no migrate.
+set -uo pipefail
+BATON=${1:+$(cd "$(dirname "$1")" && pwd)/$(basename "$1")}
+DOT=$(cd "$(dirname "$0")/../.." && pwd)
+TASK="$DOT/bin/task"
+T=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/task-vault.XXXXXX")" && pwd -P)
+PASS=0 FAIL=0
+trap 'if [[ $FAIL -eq 0 && -z ${VAULT_KEEP:-} ]]; then rm -rf "$T"; else echo "kept: $T"; fi; echo "── $PASS ok, $FAIL failed"; [[ $FAIL -eq 0 ]]' EXIT
+
+ok() { PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m %s\n' "$1"; }
+bad() { FAIL=$((FAIL + 1)); printf '  \033[31m✗\033[0m %s%s\n' "$1" "${2:+ — $2}"; }
+check() { local d=$1; shift; if "$@" >/dev/null 2>&1; then ok "$d"; else bad "$d"; fi; }
+eq() { if [[ $2 == "$3" ]]; then ok "$1"; else bad "$1" "expected '$3', got '$2'"; fi; }
+has() { if grep -qE -- "$3" <<<"$2"; then ok "$1"; else bad "$1" "no /$3/ in: $(head -c 400 <<<"$2")"; fi; }
+hasnt() { if grep -qE -- "$3" <<<"$2"; then bad "$1" "unexpected /$3/ in: $(grep -E -- "$3" <<<"$2" | head -2)"; else ok "$1"; fi; }
+fm() { awk -v k="$2" 'NR==1&&$0=="---"{f=1;next} f&&$0=="---"{exit} f&&index($0,k": ")==1{sub(k": *","");print;exit}' "$1"; }
+
+# ── fixtures: a work space with a vault, a git repo to branch from; Azure Task 100 → … → Epic 70 ──────────────────
+mkdir -p "$T"/{bin,cache,tasks,notes,projects,claude}
+git init -q --bare -b main "$T/origin.git"
+git clone -q "$T/origin.git" "$T/projects/repo-a" 2>/dev/null
+git -C "$T/projects/repo-a" commit -q --allow-empty -m init && git -C "$T/projects/repo-a" push -q origin main
+git -C "$T/projects/repo-a" remote set-head origin main
+cat >"$T/config.sh" <<EOF
+TASK_ROOT="$T/tasks"
+TASK_NOTES="$T/notes"
+TASK_REPOS_DIR="$T/projects"
+TASK_PROJECT_DIRS=()
+TASK_BRANCH_PREFIX=feature
+EOF
+sed '/^TASK_NOTES=/d' "$T/config.sh" >"$T/config-old.sh" # the same space without a vault
+cat >"$T/bin/az" <<'EOF'
+#!/bin/bash
+[[ $1 == account ]] && { echo token; exit 0; }
+id=""; while (($#)); do [[ $1 == --id ]] && id=$2; shift; done
+item() { jq -n --arg t "$1" --arg ti "$2" --arg p "$3" '{fields: {"System.WorkItemType": $t, "System.Title": $ti, "System.State": "Active"},
+  relations: (if $p == "" then [] else [{rel: "System.LinkTypes.Hierarchy-Reverse", url: ("https://x/_apis/wit/workItems/" + $p)}] end)}'; }
+case $id in
+100) item Task "[DEV] Alpha work" 90 ;; 110) item Task "[DEV] Old work" 90 ;; 90) item "User Story" "[RC9] S-01: Alpha" 80 ;;
+80) item Feature "[RC9] Feature" 70 ;; 70) item Epic "[RC9] Test epic" "" ;; *) exit 1 ;;
+esac
+EOF
+printf '#!/bin/bash\nexit 1\n' >"$T/bin/gh"
+cat >"$T/bin/herdr" <<'EOF'
+#!/bin/bash
+# fake herdr: up only when $HERDR_UP exists; the agents come from $HERDR_AGENTS
+[[ -e ${HERDR_UP:-/nonexistent} ]] || exit 1
+case "$1 $2" in
+"agent list") cat "$HERDR_AGENTS" 2>/dev/null || echo '{"result":{"agents":[]}}' ;;
+"workspace list") echo '{"result":{"workspaces":[]}}' ;;
+"pane list") echo '{"result":{"panes":[]}}' ;;
+*) echo '{"result":{}}' ;;
+esac
+EOF
+chmod +x "$T"/bin/*
+export TASK_CONFIG="$T/config.sh" XDG_CACHE_HOME="$T/cache" HERDR_BIN_PATH="$T/bin/herdr" HERDR_UP="$T/herdr.up" \
+    HERDR_AGENTS="$T/agents.json" TASK_DOTFILES="$DOT" TASK_AZ="$T/bin/az" TASK_GH="$T/bin/gh" TASK_DIRENV=0 \
+    TASK_NOTIFY=0 TASK_CYCLE_ROLES=0 TASK_VISUAL=0 TASK_TRACKER=0 TASK_STOP_HOOK=on TASK_PREFLIGHT=off \
+    TASK_CLAUDE_DIRS="$T/claude" BATON_CONFIG="$T/no-config.toml" PATH="$T/bin:$PATH"
+unset TASK_PERSONAL_ROOT TASK_PERSONAL_NOTES HERDR_ENV BATON_ROOTS BATON_NOTES
+if [[ -n $BATON ]]; then export TASK_BATON=1 TASK_BATON_BIN="$BATON"; else export TASK_BATON=0; fi
+echo "path: $([[ -n $BATON ]] && echo "baton ($BATON)" || echo bash)"
+
+V="$T/notes"
+echo "an old task first: no vault configured (a6)"
+(cd "$T/projects" && TASK_CONFIG="$T/config-old.sh" "$TASK" new 110 old --repo repo-a --no-open) >"$T/new-old.out" 2>&1
+O="$T/tasks/110-old"
+check "without a vault: the old layout" test -f "$O/TASK.md"
+E=$(fm "$O/TASK.md" epic)
+eq "the old task's epic: a plain id" "$E" 70-test-epic
+check "without a vault: the epic in the old layout too" test -f "$T/tasks/_epics/$E/EPIC.md"
+has "without a vault: CLAUDE.md imports TASK.md" "$(cat "$O/CLAUDE.md")" '^@TASK.md$'
+check "without a vault: no additional directory" bash -c "! jq -e '.permissions.additionalDirectories' '$O/.claude/settings.json'"
+check "without a vault: nothing in the vault" test ! -e "$V/tasks"
+
+echo "then task new and epic new with a vault (a6)"
+(cd "$T/projects" && "$TASK" new 100 alpha --repo repo-a --no-open) >"$T/new.out" 2>&1
+A="$T/tasks/100-alpha" AN="$V/tasks/100-alpha/100-alpha.md"
+check "the note is in the vault" test -f "$AN"
+check "the code folder has no TASK.md" test ! -e "$A/TASK.md"
+check "the worktree stays in the code folder" test -e "$A/repo-a/.git"
+eq "the epic: the same one, as a wikilink" "$(fm "$AN" epic)" "\"[[$E]]\""
+check "no second copy of the old epic in the vault" test ! -e "$V/epics/$E"
+has "the old epic lists the vault task" "$(cat "$T/tasks/_epics/$E/EPIC.md")" '`100-alpha`'
+c=$(cat "$A/CLAUDE.md")
+hasnt "CLAUDE.md does not import the note" "$c" '^@'
+has "CLAUDE.md says where the note is" "$c" "The note is \`$AN\`"
+eq "settings: the note's folder is an additional directory" "$(jq -r '.permissions.additionalDirectories[0]' "$A/.claude/settings.json")" "$V/tasks/100-alpha"
+check "settings: still no task close" jq -e '.permissions.deny | index("Bash(task close:*)")' "$A/.claude/settings.json"
+eq "task path: the code folder" "$("$TASK" path 100-alpha 2>/dev/null)" "$A"
+out=$(jq -n --arg c "$A/repo-a" '{cwd: $c, source: "startup"}' | bash "$DOT/task/hooks/session-start.sh")
+has "a vault task, its epic still in the old layout: the epic's Shared decisions" "$out" "<file path=\"$T/tasks/_epics/$E/EPIC.md\" part="
+(cd "$T/projects" && "$TASK" epic new --local "Second epic") >"$T/epic2.out" 2>&1
+E2=$(ls "$V/epics" 2>/dev/null | head -1)
+EN="$V/epics/$E2/$E2.md" ED="$T/tasks/_epics/$E2"
+check "epic new: its note in the vault" test -n "$E2" -a -f "$EN"
+check "epic new: its code folder has CLAUDE.md and settings, no EPIC.md" bash -c "test -f '$ED/CLAUDE.md' -a -f '$ED/.claude/settings.json' -a ! -e '$ED/EPIC.md'"
+eq "epic new: settings name its note's folder" "$(jq -r '.permissions.additionalDirectories[0]' "$ED/.claude/settings.json")" "$V/epics/$E2"
+hasnt "epic new: CLAUDE.md does not import the note" "$(cat "$ED/CLAUDE.md")" '^@'
+
+cycle() { # code folder, note folder, label: the cycle commands from the code folder, files checked in the note's
+    local d=$1 nd=$2 l=$3 out
+    (cd "$d" && "$TASK" stage . build && "$TASK" accept . add "it works" --step "run it" &&
+        "$TASK" ready . build --note "plan: x" --check "no: small" && "$TASK" approve . &&
+        "$TASK" map . add-node api service "The API" && "$TASK" review-finding . add minor x.go "naming" &&
+        "$TASK" log "a line from $l") >"$T/cycle-$l.out" 2>&1
+    eq "$l: stage" "$(jq -r .stage "$nd/.task/state.json" 2>/dev/null)" build
+    eq "$l: plan approved" "$(jq -r .plan_approved "$nd/.task/state.json" 2>/dev/null)" true
+    eq "$l: a criterion" "$(jq -r '.[0].id' "$nd/.task/acceptance.json" 2>/dev/null)" a1
+    eq "$l: a finding" "$(jq -r '.[0].id' "$nd/.task/review.json" 2>/dev/null)" f1
+    eq "$l: the map" "$(jq -r '.nodes[0].id' "$nd/.task/map.json" 2>/dev/null)" api
+    has "$l: the Log line" "$(cat "$nd"/*.md)" "a line from $l"
+    has "$l: the Next step block" "$(cat "$nd"/*.md)" '^- stage build · plan approved'
+    out=$(cd "$d" && "$TASK" lint 2>&1)
+    hasnt "$l: lint finds the note" "$out" 'no task|not inside'
+}
+cycle "$A/repo-a" "$V/tasks/100-alpha" vault
+check "vault: no .task in the code folder" test ! -e "$A/.task"
+cycle "$O/repo-a" "$O" old
+out=$("$TASK" status --json 2>/dev/null)
+has "status lists the vault task" "$out" '"100-alpha"'
+has "status lists the old task" "$out" '"110-old"'
+out=$("$TASK" list "$E" --json 2>/dev/null)
+has "list by epic: both (wikilink and plain id)" "$out" '100-alpha'
+has "list by epic: the old one too" "$out" '110-old'
+has "stats sees both" "$("$TASK" stats --json 2>/dev/null)" '"tasks_with_a_stage": 2'
+
+echo "the epic (a5)"
+"$TASK" move 100-alpha "$E2" --yes >"$T/move.out" 2>&1
+eq "task move: the vault note's epic, a wikilink" "$(fm "$AN" epic)" "\"[[$E2]]\""
+has "task move: the vault epic's note lists it" "$(sed -n '/^## Tasks/,/^## [^T]/p' "$EN")" '`100-alpha`'
+hasnt "task move: the old epic's note no longer does" "$(sed -n '/^## Tasks/,/^## [^T]/p' "$T/tasks/_epics/$E/EPIC.md")" '`100-alpha`'
+perl -0pi -e 's/(<!-- tasks:start -->\n).*?(<!-- tasks:end -->)/$1$2/s' "$EN"
+hasnt "(the Tasks block emptied)" "$(cat "$EN")" '`100-alpha`'
+perl -pi -e 's/^ticket: .*/ticket: "-"/' "$AN" # no Azure link to follow: sync keeps the epic it has
+"$TASK" epic sync 100-alpha >/dev/null 2>&1
+has "epic sync rewrites the vault note's Tasks block" "$(sed -n '/^## Tasks/,/^## [^T]/p' "$EN")" '`100-alpha`'
+out=$(jq -n --arg c "$ED" '{cwd: $c, source: "startup"}' | bash "$DOT/task/hooks/session-start.sh")
+has "controller in _epics/<id>: the epic's note" "$out" "<file path=\"$EN\">"
+out=$(jq -n --arg c "$ED" '{cwd: $c, source: "compact"}' | bash "$DOT/task/hooks/session-start.sh")
+has "controller after compact: the epic's note" "$out" "Current epic memory \\($EN"
+
+echo "the agent in a vault task's code folder (a4)"
+for src in startup resume clear compact; do
+    out=$(jq -n --arg c "$A/repo-a" --arg s "$src" '{cwd: $c, source: $s}' | bash "$DOT/task/hooks/session-start.sh")
+    has "SessionStart $src: the whole note" "$out" "<file path=\"$AN\">"
+    has "SessionStart $src: the epic's Shared decisions" "$out" "<file path=\"$EN\" part=\"title, Goal, Shared decisions\">"
+    has "SessionStart $src: the cycle line" "$out" '^Task cycle now: stage build'
+done
+out=$(jq -n --arg c "$O/repo-a" '{cwd: $c, source: "startup"}' | bash "$DOT/task/hooks/session-start.sh")
+hasnt "old task, startup: not the whole TASK.md (CLAUDE.md imports it)" "$out" "<file path=\"$O/TASK.md\">"
+has "old task: its old epic's Shared decisions" "$out" "<file path=\"$T/tasks/_epics/$E/EPIC.md\" part="
+for i in 1 2 3 4 5 6 7 8 9 10 11 12; do printf -- '- 2026-01-01 00:%02d filler %s\n' "$i" "$i" >>"$AN"; done
+jq -n --arg c "$A/repo-a" --arg f "$AN" '{tool_name: "Edit", cwd: $c, tool_input: {file_path: $f}}' | bash "$DOT/task/hooks/post-tool.sh" >/dev/null
+check "PostToolUse on <id>.md: the Log rotates into <id>.log.md" grep -q 'filler 1$' "$V/tasks/100-alpha/100-alpha.log.md"
+has "PostToolUse on <id>.md: the pointer is a wikilink" "$(cat "$AN")" '^Older entries: \[\[100-alpha\.log\]\]'
+jq -n --arg c "$A/repo-a" '{tool_name: "Bash", cwd: $c, tool_input: {command: "go test ./..."}, tool_response: {stdout: "ok", stderr: ""}}' |
+    bash "$DOT/task/hooks/post-tool.sh" >/dev/null
+has "PostToolUse: a green test run lands in the note" "$(cat "$AN")" 'tests green in repo-a'
+out=$(jq -n --arg c "$A/repo-a" '{cwd: $c}' | bash "$DOT/task/hooks/stop-reminder.sh")
+has "Stop: the reminder" "$out" '"decision": "block"'
+check "Stop: its marker in the note's .task" bash -c "ls '$V/tasks/100-alpha/.task/' | grep -q '^reminded-build'"
+
+echo "task hooks keeps both layouts as they are"
+out=$("$TASK" hooks 2>&1)
+hasnt "task hooks: nothing to change" "$out" 'would|update'
+
+if [[ -z $BATON ]]; then echo "migrate: skipped (task/tests/vault.sh <baton binary>)"; exit 0; fi
+echo "task doctor migrate (a2, a3)"
+cp -R "$O" "$T/before-old"
+out=$("$TASK" doctor migrate 110-old 2>&1)
+has "dry run: the steps" "$out" 'move +note'
+has "dry run: says so" "$out" 'dry run: nothing changed'
+check "dry run: nothing moved" diff -r "$O" "$T/before-old"
+printf '{"result":{"agents":[{"name":"t110-impl","agent_status":"working","cwd":"%s"}]}}' "$O/repo-a" >"$HERDR_AGENTS"
+touch "$HERDR_UP"
+out=$("$TASK" doctor migrate 110-old --apply 2>&1)
+has "busy: refused, naming the agent" "$out" 't110-impl'
+check "busy: nothing moved" diff -r "$O" "$T/before-old"
+echo '{"result":{"agents":[]}}' >"$HERDR_AGENTS"
+out=$("$TASK" doctor migrate --all --apply 2>&1)
+ON="$V/tasks/110-old/110-old.md"
+check "--apply: the note moved" test -f "$ON" -a ! -e "$O/TASK.md"
+check "--apply: .task moved" test -s "$V/tasks/110-old/.task/state.json" -a ! -e "$O/.task"
+check "--apply: the worktree stayed" test -e "$O/repo-a/.git"
+eq "--apply: epic as a wikilink" "$(fm "$ON" epic)" "\"[[$E]]\""
+hasnt "--apply: CLAUDE.md no longer imports" "$(cat "$O/CLAUDE.md")" '^@TASK.md$'
+eq "--apply: settings name the note's folder" "$(jq -r '.permissions.additionalDirectories[0]' "$O/.claude/settings.json")" "$V/tasks/110-old"
+has "--apply: logged" "$(cat "$ON")" 'notes moved to the vault'
+check "--apply: the old epic moved too" test -f "$V/epics/$E/$E.md" -a ! -e "$T/tasks/_epics/$E/EPIC.md"
+check "--apply: the epic's code folder stays" test -f "$T/tasks/_epics/$E/CLAUDE.md"
+out=$(jq -n --arg c "$O/repo-a" '{cwd: $c, source: "startup"}' | bash "$DOT/task/hooks/session-start.sh")
+has "the migrated task's agent: the whole note" "$out" "<file path=\"$ON\">"
+has "the migrated task's agent: its epic's note in the vault" "$out" "<file path=\"$V/epics/$E/$E.md\" part="
+out=$("$TASK" doctor migrate --all 2>&1)
+hasnt "again: nothing to do" "$out" 'step\(s\)|move  '
+out=$("$TASK" hooks 2>&1)
+hasnt "after migrate, task hooks has nothing to change (bash and baton write the same)" "$out" 'would|update'
+out=$(cd "$O/repo-a" && "$TASK" stage . 2>&1)
+has "the migrated task works from its code folder" "$out" 'build'
+
+echo "the vault as an Obsidian graph (a7)"
+dangling=""
+while IFS= read -r f; do
+    e=$(fm "$f" epic | tr -d '"[]')
+    [[ -z $e || $e == - ]] && continue
+    [[ -f $V/epics/$e/$e.md ]] || dangling+=" $f→$e"
+done < <(find "$V/tasks" -name '*.md' ! -name '*.log.md' -path '*/tasks/*/*')
+eq "every epic link resolves to a note in the vault" "$dangling" ""
+eq "no code in the vault" "$(find "$V" -name .git | wc -l | tr -d ' ')" 0

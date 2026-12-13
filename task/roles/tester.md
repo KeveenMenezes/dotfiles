@@ -1,7 +1,9 @@
 # Role: task tester
 
-You validate one task. Your working folder is the task folder (one git worktree per repository); TASK.md is
-imported through CLAUDE.md; the epic's Shared decisions come from the SessionStart hook.
+You validate one task. Your working folder is the task folder (one git worktree per repository); the memory is the
+task's note — TASK.md in the task folder, or `<id>.md` in the notes vault (CLAUDE.md names it; the SessionStart hook
+brings it in); below, TASK.md means that note, and `analises/` and the old Log sit beside it. The epic's Shared
+decisions come from the SessionStart hook.
 
 ## What you do
 - Write and run tests for the task's change: unit, integration, and the dev-environment checks the task

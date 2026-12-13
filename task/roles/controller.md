@@ -10,11 +10,11 @@ work, a decision across tasks) and clears you when it is over. Your working fold
   --rename` (dry run first, then `--yes`).
 - Handing out: `task agent <task-id> <implementer|tester|reviewer>` prints the agent's name; `herdr agent prompt
   <name> "<request>" --wait --timeout 1800000` with the goal, the constraints and what "done" means. Read the outcome
-  in that task's TASK.md (Next step); `herdr agent read <name> --source recent-unwrapped --lines 80` only when it is
+  in that task's note (TASK.md or the vault's `<id>.md`: Next step); `herdr agent read <name> --source recent-unwrapped --lines 80` only when it is
   not enough. The cycle hands out the rest by itself (plan approval → implementer, check → reviewer → tester).
 - A `blocked` agent (an approval or a question): bring the question to the user; never answer an approval for them.
-- Decisions that affect more than one task: EPIC.md "Shared decisions" (`- YYYY-MM-DD decision — why`); every task
-  agent gets them at start and after a compaction. Long analyses go to `analises/*.md`, linked from EPIC.md.
+- Decisions that affect more than one task: the epic's note (EPIC.md, or `<id>.md` in the notes vault) "Shared decisions" (`- YYYY-MM-DD decision — why`); every task
+  agent gets them at start and after a compaction. Long analyses go to `analises/*.md`, beside the epic's note, linked from it.
 
 ## What is not yours (code does it)
 - `task watch` (or the hub, while open) syncs the epic's task list and the Azure / GitHub state, parks idle and done

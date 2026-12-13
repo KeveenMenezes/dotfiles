@@ -45,14 +45,14 @@ watch_tick() {
     fi
     for s in $(all_spaces); do
         use_space "$s"
-        for md in "$TASK_ROOT"/*/.task/state.json; do
-            [[ -f $md && ! -L ${md%/.task/state.json} ]] || continue
-            id=$(basename "${md%/.task/state.json}")
+        while read -r -u 3 id; do
+            md="$(task_note_dir "$id")/.task/state.json"
+            [[ -f $md ]] || continue
             st=$(jq -r '.stage // ""' "$md" 2>/dev/null || true)
-            [[ $st == ship && $(fm_get "$(task_dir "$id")/TASK.md" status) =~ ^(active|ativa)$ ]] || continue
+            [[ $st == ship && $(fm_get "$(task_md "$id")" status) =~ ^(active|ativa)$ ]] || continue
             cycle_tick "$id" 2>/dev/null || true
             n=$((n + 1))
-        done
+        done 3< <(task_ids)
     done
     wait # cycle_tick syncs the PRs in the background
     ((n)) && watch_say "ship: $n task(s) checked (PR state, nudge)"

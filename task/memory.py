@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Keeps TASK.md / EPIC.md small: the "## Log" section holds only the newest entries; older ones move, in order,
-to LOG.md in the same folder (never imported into a session). No dependencies.
+to LOG.md in the same folder (<id>.log.md beside a vault note <id>.md; never imported into a session). No dependencies.
 
   memory.py log FILE TEXT [--keep N]           appends "- <now> TEXT" to the Log section, then rotates
   memory.py rotate FILE... [--keep N] [--dry-run]   moves the oldest Log entries beyond N into LOG.md
@@ -21,6 +21,27 @@ import time
 
 KEEP = int(os.environ.get("TASK_LOG_KEEP", "8"))
 POINTER = "Older entries: LOG.md (`task log` adds one and moves the oldest there)."
+POINTER_RE = re.compile(r"^Older entries: \S+ \(`task log` adds one and moves the oldest there\)\.$")
+
+
+def log_name(path):
+    """-> the note's log file name: LOG.md beside a TASK.md / EPIC.md, <id>.log.md beside a vault note <id>.md."""
+    b = os.path.basename(path)
+    return "LOG.md" if b in ("TASK.md", "EPIC.md") else b[:-3] + ".log.md"
+
+
+def pointer(path):
+    """-> the note's pointer line: LOG.md, or a wikilink [[<id>.log]] in a vault (baton memory.LogRef)."""
+    n = log_name(path)
+    return POINTER if n == "LOG.md" else POINTER.replace("LOG.md", "[[%s]]" % n[:-3])
+
+
+def is_epic(path):
+    """-> True for an epic's note: EPIC.md, or <id>.md in a vault's epics/<id>/."""
+    p = os.path.abspath(path)
+    d = os.path.dirname(p)
+    b = os.path.basename(p)
+    return b == "EPIC.md" or (b == os.path.basename(d) + ".md" and os.path.basename(os.path.dirname(d)) == "epics")
 HEAD = re.compile(r"^## ")
 LOG_HEAD = re.compile(r"^## Log\s*$")
 
@@ -67,7 +88,7 @@ def split(lines):
     end = next((i for i in range(start + 1, len(lines)) if HEAD.match(lines[i])), len(lines))
     body = lines[start + 1:end]
     first = next((i for i, l in enumerate(body) if l.startswith("- ")), len(body))
-    preamble = [l for l in body[:first] if l.strip() and l.strip() != POINTER]
+    preamble = [l for l in body[:first] if l.strip() and not POINTER_RE.match(l.strip())]
     entries = []
     for l in body[first:]:
         if l.startswith("- ") or not entries:
@@ -89,11 +110,11 @@ def split(lines):
 
 
 def log_path(path):
-    return os.path.join(os.path.dirname(os.path.abspath(path)), "LOG.md")
+    return os.path.join(os.path.dirname(os.path.abspath(path)), log_name(path))
 
 
-def rebuild(before, preamble, entries, trailer, after, has_log):
-    pre = list(preamble) + ([POINTER + "\n"] if has_log else [])
+def rebuild(before, preamble, entries, trailer, after, has_log, ptr=POINTER):
+    pre = list(preamble) + ([ptr + "\n"] if has_log else [])
     out = before + pre + [l for e in entries for l in e]
     if out and not out[-1].endswith("\n"):
         out[-1] += "\n"
@@ -113,7 +134,7 @@ def rotate_locked(path, keep, dry):
     moved = entries[:-keep] if keep > 0 and len(entries) > keep else []
     kept = entries[len(moved):]
     has_log = os.path.exists(lp) or bool(moved)
-    new = "".join(rebuild(before, preamble, kept, trailer, after, has_log))
+    new = "".join(rebuild(before, preamble, kept, trailer, after, has_log, pointer(path)))
     if not dry and moved:
         fresh = not os.path.exists(lp) or os.path.getsize(lp) == 0
         chunk = "".join(l if l.endswith("\n") else l + "\n" for e in moved for l in e)
@@ -149,7 +170,7 @@ def cmd_log(path, text, keep):
         else:
             before, preamble, entries, trailer, after = parts
             entries.append(entry)
-            lines = rebuild(before, preamble, entries, trailer, after, os.path.exists(log_path(path)))
+            lines = rebuild(before, preamble, entries, trailer, after, os.path.exists(log_path(path)), pointer(path))
         write(path, "".join(lines))
         rotate_locked(path, keep, False)
 
@@ -212,7 +233,7 @@ def cmd_lint(paths, task_kb, epic_kb, quiet, brief=False):
     over = 0
     for p in paths:
         size = os.path.getsize(p)
-        limit = (epic_kb if os.path.basename(p) == "EPIC.md" else task_kb) * 1024
+        limit = (epic_kb if is_epic(p) else task_kb) * 1024
         if size <= limit:
             if not quiet:
                 print("ok   %5.1f KB  %s" % (size / 1024, p))

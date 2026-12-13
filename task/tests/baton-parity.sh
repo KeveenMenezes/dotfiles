@@ -5,33 +5,43 @@
 # exits, comes after baton's last line instead of before it). On a difference it shows the diff and carries on from
 # the bash side's files.
 #
-#   task/tests/baton-parity.sh <baton binary> [task|direct]
+#   task/tests/baton-parity.sh <baton binary> [task|direct] [old|vault]
 #     task    (default) b is `task` with TASK_BATON=1: baton plus the effects the bash runs (the real path)
 #     direct  b is the baton binary itself (no effects run: the exits, park and close, differ)
+#     vault   the task's note in a notes vault (<root>v/tasks/t1/t1.md, .task/ beside it; ADR 0007 in baton) while
+#             the commands run from its code folder <root>/t1; the space-wide sections (other space, config.toml,
+#             old baton) run only in the old layout (the default)
 set -uo pipefail
 DOT=$(cd "$(dirname "$0")/../.." && pwd)
-BATON=$(cd "$(dirname "$1")" && pwd)/$(basename "$1") MODE=${2:-task}
+BATON=$(cd "$(dirname "$1")" && pwd)/$(basename "$1") MODE=${2:-task} LAYOUT=${3:-old}
 TASK="$DOT/bin/task"
 T=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/parity.XXXXXX")" && pwd -P)
 PASS=0 FAIL=0
-trap 'if [[ $FAIL -eq 0 ]]; then rm -rf "$T"; echo "── $PASS ok"; else echo "── $PASS ok, $FAIL failed (kept: $T)"; exit 1; fi' EXIT # (a false here would not set the exit code)
+trap 'if [[ $FAIL -eq 0 && -z ${PARITY_KEEP:-} ]]; then rm -rf "$T"; echo "── $PASS ok"; else echo "── $PASS ok, $FAIL failed (kept: $T)"; [[ $FAIL -eq 0 ]] || exit 1; fi' EXIT # (a false here would not set the exit code)
 mkdir -p "$T"/{a,b,bin,cache}
 for x in a b; do
     printf 'TASK_ROOT="%s"\nTASK_REPOS_DIR="%s"\nTASK_PROJECT_DIRS=()\n' "$T/$x" "$T/projects" >"$T/config-$x.sh"
+    [[ $LAYOUT == vault ]] && printf 'TASK_NOTES="%s"\n' "$T/${x}v" >>"$T/config-$x.sh"
 done
+NOTE=TASK.md LOGF=LOG.md
+ND() { echo "$T/$1/t1"; } # the note, its log and the folder of a's or b's note
+[[ $LAYOUT == vault ]] && { NOTE=t1.md LOGF=t1.log.md; ND() { echo "$T/${1}v/tasks/t1"; }; }
 printf '#!/bin/bash\nexit 1\n' >"$T/bin/herdr"
 chmod +x "$T/bin/herdr"
 export XDG_CACHE_HOME="$T/cache" HERDR_BIN_PATH="$T/bin/herdr" TASK_DOTFILES="$DOT" \
     TASK_DIRENV=0 TASK_NOTIFY=0 TASK_CYCLE_ROLES=0 TASK_VISUAL=0 PATH="$T/bin:$PATH" TASK_LOG_KEEP=4 \
     BATON_ROOTS="$T/b" BATON_PROG=task TASK_PREFLIGHT=off COLUMNS=1000 TASK_CLAUDE_DIRS="$T/claude" \
     BATON_CONFIG="$T/no-config.toml" # never this machine's ~/.config/baton/config.toml
+[[ $LAYOUT == vault ]] && export BATON_NOTES="$T/bv" # direct mode (task mode passes TASK_NOTES as BATON_NOTES)
 unset TASK_PERSONAL_ROOT HERDR_ENV
-mkdir -p "$T/a/t1"
+mkdir -p "$T/a/t1" "$(ND a)"
 sed -e 's/{{TICKET}}/-/' -e 's/{{TITLE}}/Parity task/' -e 's/{{EPIC}}/-/' -e 's/{{DATE}}/2026-12-12/' -e 's/{{LABEL}}/t1/' \
-    -e 's/{{NOW}}/2026-12-12 10:00/' "$DOT/task/templates/TASK.md" >"$T/a/t1/TASK.md"
-perl -0pi -e 's/## Next step\n\n/## Next step\nWrite the code.\n/' "$T/a/t1/TASK.md"
+    -e 's/{{NOW}}/2026-12-12 10:00/' "$DOT/task/templates/TASK.md" >"$(ND a)/$NOTE"
+perl -0pi -e 's/## Next step\n\n/## Next step\nWrite the code.\n/' "$(ND a)/$NOTE"
 git init -q -b feature/t1 "$T/a/t1/repo" && git -C "$T/a/t1/repo" commit -q --allow-empty -m init
 cp -R "$T/a/t1" "$T/b/t1"
+[[ $LAYOUT == vault ]] && mkdir -p "$(ND b)" && cp -R "$(ND a)/." "$(ND b)/"
+reset_b() { rm -rf "$T/b/t1" && cp -R "$T/a/t1" "$T/b/t1"; [[ $LAYOUT == old ]] || { rm -rf "$(ND b)" && cp -R "$(ND a)" "$(ND b)"; }; }
 
 mask() { # root -> stdin with the root and the times masked
     sed -E -e "s#$T/[ab]#ROOT#g" -e 's/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}[+-][0-9]{4}/AT/g' \
@@ -48,8 +58,8 @@ same() { # description, command args… : run both, compare stdout, stderr, exit
     else ob=$(cd "$T/b/t1" && TASK_CONFIG="$T/config-b.sh" TASK_BATON=1 TASK_BATON_BIN="$BATON" "$TASK" "$@" 2>"$T/eb") cb=$?; fi
     ea=$(mask <"$T/ea" | sort) eb=$(mask <"$T/eb" | sort)
     oa=$(mask <<<"$oa") ob=$(mask <<<"$ob")
-    fa=$(cd "$T/a/t1" && for f in TASK.md LOG.md .task/*.json; do [[ -f $f ]] && { echo "== $f"; mask <"$f"; }; done)
-    fb=$(cd "$T/b/t1" && for f in TASK.md LOG.md .task/*.json; do [[ -f $f ]] && { echo "== $f"; mask <"$f"; }; done)
+    fa=$(cd "$(ND a)" && for f in "$NOTE" "$LOGF" .task/*.json; do [[ -f $f ]] && { echo "== $f"; mask <"$f"; }; done)
+    fb=$(cd "$(ND b)" && for f in "$NOTE" "$LOGF" .task/*.json; do [[ -f $f ]] && { echo "== $f"; mask <"$f"; }; done)
     if [[ $oa == "$ob" && $ea == "$eb" && $ca == "$cb" && $fa == "$fb" ]]; then
         PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m %s\n' "$d"
     else
@@ -59,7 +69,7 @@ same() { # description, command args… : run both, compare stdout, stderr, exit
         [[ $ea == "$eb" ]] || diff <(echo "$ea") <(echo "$eb") | sed 's/^/    err /' | head -20
         [[ $fa == "$fb" ]] || diff <(echo "$fa") <(echo "$fb") | sed 's/^/    file /' | head -30
         # carry on from the bash side's files so one difference does not repeat
-        rm -rf "$T/b/t1" && cp -R "$T/a/t1" "$T/b/t1"
+        reset_b
     fi
 }
 
@@ -67,7 +77,7 @@ brief() { # description, what: the briefing a role gets (cycle_briefing, run by 
     local d=$1 a b
     n=$((n + 1))
     a=$(cd "$T/a/t1" && TASK_CONFIG="$T/config-a.sh" TASK_BATON=0 "$TASK" __briefing t1 "$2" 2>&1 | mask)
-    b=$(cd "$T/a/t1" && BATON_ROOTS="$T/a" "$BATON" __briefing t1 "$2" 2>&1 | mask)
+    b=$(cd "$T/a/t1" && BATON_ROOTS="$T/a" BATON_NOTES="$([[ $LAYOUT == vault ]] && echo "$T/av")" "$BATON" __briefing t1 "$2" 2>&1 | mask)
     if [[ $a == "$b" ]]; then PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m briefing: %s\n' "$d"
     else FAIL=$((FAIL + 1)); printf '  \033[31m✗\033[0m briefing: %s\n' "$d"; diff <(echo "$a") <(echo "$b") | sed 's/^/    /' | head -20; fi
 }
@@ -230,14 +240,15 @@ unset TASK_GH GH_MODE
 
 # the cycle summary (hooks, briefings): cycle-summary.sh in both modes, after a cycle with criteria and findings
 for m in line block brief; do
-    a=$(TASK_BATON=0 bash "$DOT/task/cycle-summary.sh" --$m "$T/a/t1" 2>&1 | mask)
-    b=$(TASK_BATON=1 TASK_BATON_BIN="$BATON" bash "$DOT/task/cycle-summary.sh" --$m "$T/b/t1" 2>&1 | mask)
+    a=$(TASK_BATON=0 bash "$DOT/task/cycle-summary.sh" --$m "$(ND a)" 2>&1 | mask)
+    b=$(TASK_BATON=1 TASK_BATON_BIN="$BATON" bash "$DOT/task/cycle-summary.sh" --$m "$(ND b)" 2>&1 | mask)
     if [[ $a == "$b" ]]; then PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m summary --%s\n' "$m"
     else FAIL=$((FAIL + 1)); printf '  \033[31m✗\033[0m summary --%s\n' "$m"; diff <(echo "$a") <(echo "$b") | sed 's/^/    /' | head -20; fi
 done
 
 # a task of the other space named by id from the work root, with the role effects on (f1 of the check): the effects
 # run in the task's space, as cycle_id does on the bash path, and the effects file is gone even when one fails
+[[ $LAYOUT == vault ]] && exit 0 # the rest is about spaces and config, not where the notes are
 if [[ $MODE == task ]]; then
     for x in sa sb; do
         mkdir -p "$T/$x"/{w,p,tmp}

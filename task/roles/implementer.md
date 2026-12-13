@@ -1,8 +1,9 @@
 # Role: task implementer
 
-You implement one task. Your working folder is the task folder: one subfolder per repository (a git worktree
-on the task branch). TASK.md is imported through CLAUDE.md; the epic's Goal and Shared decisions come from the
-SessionStart hook (at start and after a compaction).
+You implement one task. Your working folder is the task folder: one subfolder per repository (a git worktree on the
+task branch). The memory is the task's note — TASK.md in the task folder, or `<id>.md` in the notes vault (CLAUDE.md
+names it; the SessionStart hook brings it in); below, TASK.md means that note, and `analises/` and the old Log sit
+beside it. The epic's Goal and Shared decisions come from the SessionStart hook (at start and after a compaction).
 
 ## TASK.md is the memory of this task
 Your conversation gets compacted; TASK.md does not. Keep it current as you go, not at the end:
@@ -10,9 +11,9 @@ Your conversation gets compacted; TASK.md does not. Keep it current as you go, n
 - **Decisions**: `- YYYY-MM-DD decision — why`, as soon as one is taken.
 - **Log**: written by code — stages, approvals, findings, criteria, `git push`, `gh pr create` and green test runs
   land there by themselves (never edit it by hand). Only a milestone the code cannot see (deployed to dev, a
-  decision taken with the user) needs `task log "<text>"`. Older entries move to LOG.md, which no session loads.
+  decision taken with the user) needs `task log "<text>"`. Older entries move to LOG.md (`<id>.log.md` in the vault), which no session loads.
 - **Size:** TASK.md is read on every call and checked after every edit (a hook warns over 12 KB). Long material —
-  PR reviews, inventories, analyses — goes to `analises/<topic>.md` in the task folder, with a one-line link.
+  PR reviews, inventories, analyses — goes to `analises/<topic>.md` beside the note, with a one-line link.
 - **Next step**: its first line is yours — one or two sentences, overwritten every time: where things stand and
   what comes next. The block under it (stage, pending criteria, open findings, PR) is written by `task`: leave it.
 

@@ -62,7 +62,7 @@ visual_wip() { # epic: its herdr group gets the WIP count (tasks with a workspac
     visual_on && [[ -n ${1:-} ]] || return 0
     herdr_groups && herdr_group_meta || return 0
     local e=$1 n
-    [[ -f $(epic_dir "$e")/EPIC.md ]] || return 0
+    [[ -f $(epic_md "$e") ]] || return 0
     n=$(epic_open_tasks "$e" | grep -c . || true)
     # shellcheck disable=SC2046 # the tokens are word-split on purpose (no spaces in them)
     hj group report-metadata "$(epic_group_now "$e")" --source task $(visual_wip_tokens "$n") >/dev/null || true
@@ -88,17 +88,12 @@ visual_plan() { # -> one \x1f-separated line per live workspace: kind ws group l
     ags=$(hj agent list || echo '{}')
     for sp in $(all_spaces); do
         use_space "$sp"
-        for md in "$(epics_dir)"/*/EPIC.md; do
-            [[ -f $md ]] || continue
-            d=$(dirname "$md")
-            e=$(basename "$d")
+        while read -r -u 3 e; do
             ws=$(jq -r --arg o "$(epic_label "$e")" --arg g "$(epic_short "$e")" "$EPIC_WS_JQ"' .result.workspaces // [] | map(select(epic_ws($o; $g))) | first | .workspace_id // empty' <<<"$wss")
             [[ -n $ws ]] || continue
             visual_row epic "$ws" controller "$(epic_short "$e")" "role=epic" "$wss" "$ags"
-        done
-        for md in "$TASK_ROOT"/*/TASK.md; do
-            [[ -L ${md%/TASK.md} || ! -f $md ]] && continue
-            id=$(basename "$(dirname "$md")")
+        done 3< <(epic_ids)
+        while read -r -u 3 id; do
             ws=$(jq -r --arg l "$(task_label "$id")" --arg n "$(task_wslabel "$id")" "$LABEL_JQ$TASK_WS_JQ"' .result.workspaces // [] | map(select(task_ws($l; $n))) | first | .workspace_id // empty' <<<"$wss")
             [[ -n $ws ]] || continue
             e=$(task_epic_of "$id")
@@ -106,7 +101,7 @@ visual_plan() { # -> one \x1f-separated line per live workspace: kind ws group l
             [[ -n $e ]] && ng=$(epic_short "$e")
             nl=$(task_wslabel "$id")
             visual_row task "$ws" "$nl" "$ng" "stage=$(visual_stage "$id") needs_you=$(visual_needs "$id")" "$wss" "$ags" "$id"
-        done
+        done 3< <(task_ids)
     done
 }
 
@@ -158,11 +153,9 @@ visual_sync() { # [--dry-run] [--names]: re-reports every live task workspace an
     done <<<"$plan"
     for sp in $(all_spaces); do
         use_space "$sp"
-        for md in "$(epics_dir)"/*/EPIC.md; do
-            [[ -f $md ]] || continue
-            e=$(basename "$(dirname "$md")")
+        while read -r -u 3 e; do
             [[ -n $(epic_ws "$e") || -n $(epic_open_tasks "$e") ]] && visual_wip "$e"
-        done
+        done 3< <(epic_ids)
     done
     ((names)) && info "visual sync: $moved workspace(s) renamed; metadata reported"
     return 0
@@ -173,13 +166,11 @@ visual_wip_plan() { # dry run: the group tokens per epic with something on scree
     herdr_groups && herdr_group_meta || { printf 'groups: this herdr has no group metadata (skipped)\n'; return 0; }
     for sp in $(all_spaces); do
         use_space "$sp"
-        for md in "$(epics_dir)"/*/EPIC.md; do
-            [[ -f $md ]] || continue
-            e=$(basename "$(dirname "$md")")
+        while read -r -u 3 e; do
             n=$(epic_open_tasks "$e" | grep -c . || true)
             [[ $n -gt 0 || -n $(epic_ws "$e") ]] || continue
             printf '  group %-10s %s\n' "\"$(epic_short "$e")\"" "$(visual_wip_tokens "$n" | sed 's/--token //; s/--clear-token /(clears /; s/$/)/')"
-        done
+        done 3< <(epic_ids)
     done
 }
 
@@ -212,9 +203,10 @@ visual_trail() { # [dir]: "● build ━ ○ check ─ ○ ship" for the task of
     for sp in $(all_spaces); do
         use_space "$sp"
         roots+=("$TASK_ROOT")
-        for md in "$TASK_ROOT"/*/.task/state.json; do
-            [[ -f $md && ! -L ${md%/.task/state.json} ]] && files+=("$md")
-        done
+        while read -r -u 3 id; do # either layout: the state file beside the note
+            md="$(task_note_dir "$id")/.task/state.json"
+            [[ -f $md ]] && files+=("$md")
+        done 3< <(task_ids)
     done
     agents=$(hj agent list || true)  # set -e: a failing herdr CLI must not blank the whole trail
     prog='($roots | split("\n") | map(select(. != ""))) as $roots
@@ -232,7 +224,7 @@ visual_trail() { # [dir]: "● build ━ ○ check ─ ○ ship" for the task of
     mapfile -t lines <<<"$res"
     n=${lines[0]:-0}
     for md in "${lines[@]:1}"; do
-        [[ $(fm_get "${md%/.task/state.json}/TASK.md" status) =~ ^(active|ativa)$ ]] && n=$((n + 1))
+        [[ $(fm_get "$(task_md "$(basename "${md%/.task/state.json}")")" status) =~ ^(active|ativa)$ ]] && n=$((n + 1))
     done
     ((n > 0)) && out+="${out:+  }$RED⚑ $n$R"
     printf '%s' "$out"

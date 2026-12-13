@@ -25,6 +25,8 @@ STOP_HOOK="$HOOK_DIR/stop-reminder.sh" # task folders only (it does nothing else
 POST_HOOK="$HOOK_DIR/post-tool.sh"     # task folders only: automatic Log lines, TASK.md rotation / size check
 
 WORK_ROOT=$TASK_ROOT
+WORK_NOTES=${TASK_NOTES:-}
+TASK_NOTES=$WORK_NOTES
 WORK_REPOS=$TASK_REPOS_DIR
 WORK_BRANCH_PREFIX=$TASK_BRANCH_PREFIX
 TASK_SPACE=work
@@ -34,23 +36,101 @@ use_space() { # work|personal
     personal)
         [[ -n ${TASK_PERSONAL_ROOT:-} ]] || die "configure TASK_PERSONAL_ROOT in $CONFIG"
         TASK_ROOT=$TASK_PERSONAL_ROOT TASK_REPOS_DIR=${TASK_PERSONAL_REPOS_DIR:-$HOME} TASK_SPACE=personal
+        TASK_NOTES=${TASK_PERSONAL_NOTES:-}
         TASK_BRANCH_PREFIX=${TASK_PERSONAL_BRANCH_PREFIX:-feat}
         ;;
-    *) TASK_ROOT=$WORK_ROOT TASK_REPOS_DIR=$WORK_REPOS TASK_SPACE=work TASK_BRANCH_PREFIX=$WORK_BRANCH_PREFIX ;;
+    *) TASK_ROOT=$WORK_ROOT TASK_NOTES=$WORK_NOTES TASK_REPOS_DIR=$WORK_REPOS TASK_SPACE=work TASK_BRANCH_PREFIX=$WORK_BRANCH_PREFIX ;;
     esac
 }
 
 all_spaces() { echo work; [[ -n ${TASK_PERSONAL_ROOT:-} ]] && echo personal; return 0; }
 space_root() { if [[ $1 == personal ]]; then echo "$TASK_PERSONAL_ROOT"; else echo "$WORK_ROOT"; fi; }
+space_notes() { if [[ $1 == personal ]]; then echo "${TASK_PERSONAL_NOTES:-}"; else echo "$WORK_NOTES"; fi; }
+
+# ── where the notes are (ADR 0007 of baton) ──────────────────────────────────
+# Two layouts live side by side while `task doctor migrate` moves the notes out: the old one keeps the note in the
+# code folder (<root>/<id>/TASK.md, LOG.md, .task/, analises/; <root>/_epics/<id>/EPIC.md); with a notes vault
+# (TASK_NOTES / TASK_PERSONAL_NOTES) a migrated task's note is <vault>/tasks/<id>/<id>.md, beside <id>.log.md,
+# .task/ and analises/, and an epic's <vault>/epics/<id>/<id>.md. The code stays in <root>/<id> (task_dir) and
+# <root>/_epics/<id> (epic_dir), the agents' working folders. The vault wins when both exist. Each helper takes an
+# optional space (default: the current one).
+task_md() { # id [space] -> the task's note: where it is, or where a new one goes (the vault when there is one)
+    local r=$TASK_ROOT v=$TASK_NOTES
+    [[ -n ${2:-} ]] && { r=$(space_root "$2"); v=$(space_notes "$2"); }
+    if [[ -n $v && ( -f $v/tasks/$1/$1.md || ! -f $r/$1/TASK.md ) ]]; then echo "$v/tasks/$1/$1.md"; else echo "$r/$1/TASK.md"; fi
+}
+task_note_dir() { local f; f=$(task_md "$@"); echo "${f%/*}"; } # id [space] -> .task/, analises/ and the log
+epic_md() { # id [space] -> the epic's note (same rule as task_md)
+    local r=$TASK_ROOT v=$TASK_NOTES
+    [[ -n ${2:-} ]] && { r=$(space_root "$2"); v=$(space_notes "$2"); }
+    if [[ -n $v && ( -f $v/epics/$1/$1.md || ! -f $r/_epics/$1/EPIC.md ) ]]; then echo "$v/epics/$1/$1.md"; else echo "$r/_epics/$1/EPIC.md"; fi
+}
+epic_note_dir() { local f; f=$(epic_md "$@"); echo "${f%/*}"; }
+task_ids() { # [space] -> ids of the space's tasks (the vault's first, then the old ones; a linked folder is an alias)
+    local r=$TASK_ROOT v=$TASK_NOTES md id seen=" "
+    [[ -n ${1:-} ]] && { r=$(space_root "$1"); v=$(space_notes "$1"); }
+    if [[ -n $v ]]; then
+        for md in "$v"/tasks/*/*.md; do
+            id=${md%/*}; id=${id##*/}
+            [[ $md == "$v/tasks/$id/$id.md" && -f $md ]] || continue
+            seen+="$id "; echo "$id"
+        done
+    fi
+    for md in "$r"/*/TASK.md; do
+        [[ -f $md ]] || continue
+        id=${md%/TASK.md}
+        [[ -L $id ]] && continue
+        id=${id##*/}; [[ $seen == *" $id "* ]] && continue
+        echo "$id"
+    done
+}
+task_mds() { local id; while read -r id; do [[ -n $id ]] && task_md "$id" "${1:-}"; done < <(task_ids "${1:-}"); } # [space]
+epic_ids() { # [space] -> ids of the space's epics (the vault's first)
+    local r=$TASK_ROOT v=$TASK_NOTES md id seen=" "
+    [[ -n ${1:-} ]] && { r=$(space_root "$1"); v=$(space_notes "$1"); }
+    if [[ -n $v ]]; then
+        for md in "$v"/epics/*/*.md; do
+            id=${md%/*}; id=${id##*/}
+            [[ $md == "$v/epics/$id/$id.md" && -f $md ]] || continue
+            seen+="$id "; echo "$id"
+        done
+    fi
+    for md in "$r"/_epics/*/EPIC.md; do
+        [[ -f $md ]] || continue
+        id=${md%/EPIC.md}; id=${id##*/}; [[ $seen == *" $id "* ]] && continue
+        echo "$id"
+    done
+}
+epic_mds() { local id; while read -r id; do [[ -n $id ]] && epic_md "$id" "${1:-}"; done < <(epic_ids "${1:-}"); }
+note_log() { # note -> its old-entries file (TASK.md/EPIC.md: LOG.md; <id>.md: <id>.log.md)
+    case ${1##*/} in TASK.md | EPIC.md) echo "${1%/*}/LOG.md" ;; *) echo "${1%.md}.log.md" ;; esac
+}
+note_migrated() { [[ ${1##*/} != TASK.md && ${1##*/} != EPIC.md ]]; } # note -> 0 when it lives in a vault
+note_at() { # folder -> the note it holds at that level, either layout: a task's or epic's code folder (its vault
+    # note first), an old note's folder, or a vault note's folder; fails when none
+    local x=$1 id=${1##*/} p=${1%/*} s r v
+    for s in $(all_spaces); do
+        r=$(space_root "$s") v=$(space_notes "$s")
+        [[ -n $v ]] || continue
+        if [[ $p == "$r" || $p == "$v/tasks" ]] && [[ -f $v/tasks/$id/$id.md ]]; then echo "$v/tasks/$id/$id.md"; return 0; fi
+        if [[ $p == "$r/_epics" || $p == "$v/epics" ]] && [[ -f $v/epics/$id/$id.md ]]; then echo "$v/epics/$id/$id.md"; return 0; fi
+    done
+    [[ -f $x/TASK.md ]] && { echo "$x/TASK.md"; return 0; }
+    [[ -f $x/EPIC.md ]] && { echo "$x/EPIC.md"; return 0; }
+    return 1
+}
+note_is_epic() { [[ ${1##*/} == EPIC.md || ${1%/*/*} == */epics ]]; } # note -> 0 for an epic's
+note_id() { local d=${1%/*}; echo "${d##*/}"; } # note -> its task or epic id (the folder's name in both layouts)
 
 space_of_id() { # task id -> space that has it
     local s
-    for s in $(all_spaces); do [[ -f $(space_root "$s")/$1/TASK.md ]] && { echo "$s"; return 0; }; done
+    for s in $(all_spaces); do [[ -f $(task_md "$1" "$s") ]] && { echo "$s"; return 0; }; done
     return 0
 }
 
-space_of_path() { # path -> space whose task root or repositories folder holds it (default work)
-    if [[ -n ${TASK_PERSONAL_ROOT:-} && ($1 == "$TASK_PERSONAL_ROOT"* || $1 == "${TASK_PERSONAL_REPOS_DIR:-/nonexistent}"*) ]]; then
+space_of_path() { # path -> space whose task root, notes vault or repositories folder holds it (default work)
+    if [[ -n ${TASK_PERSONAL_ROOT:-} && ($1 == "$TASK_PERSONAL_ROOT"* || $1 == "${TASK_PERSONAL_REPOS_DIR:-/nonexistent}"* ||
+        ( -n ${TASK_PERSONAL_NOTES:-} && $1 == "$TASK_PERSONAL_NOTES"* )) ]]; then
         echo personal
     else
         echo work
@@ -106,9 +186,27 @@ section_first_line() { # file heading -> first non-empty line under "## heading"
     done <"$1"
 }
 
-write_claude_settings() { # dir: SessionStart(compact) hook that re-injects TASK.md / EPIC.md after a compaction
+write_claude_settings() { # dir [note]: the hooks (SessionStart brings the note in; Stop; PostToolUse) and, for a vault
+    # note, its folder in permissions.additionalDirectories
     mkdir -p "$1/.claude"
-    render "$TEMPLATES/settings.json" "HOOK=$SESSION_HOOK" "STOP_HOOK=$STOP_HOOK" "POST_HOOK=$POST_HOOK" >"$1/.claude/settings.json"
+    render_settings "${2:-}" >"$1/.claude/settings.json"
+}
+
+render_settings() { # [note] -> the folder's .claude/settings.json; a vault note's folder is added to
+    # permissions.additionalDirectories right after the deny line (as baton doctor migrate writes it), so the agent
+    # edits the note without a prompt
+    local q=""
+    if [[ -n ${1:-} ]] && note_migrated "$1"; then q=$(jq -Rn --arg d "${1%/*}" '$d'); fi
+    render "$TEMPLATES/settings.json" "HOOK=$SESSION_HOOK" "STOP_HOOK=$STOP_HOOK" "POST_HOOK=$POST_HOOK" |
+        perl -pe 'BEGIN { $q = shift } s/("deny": \["Bash\(task close:\*\)"\])$/$1,\n    "additionalDirectories": [$q]/ if length $q' "$q"
+}
+
+vault_claude() { # note: stdin (a rendered CLAUDE.md) -> stdout; for a vault note the @TASK.md / @EPIC.md import becomes
+    # the line that names the note (baton store.VaultPointer): an import from outside the folder would ask for
+    # approval in every new folder, so the SessionStart hook brings the note in instead
+    if note_migrated "$1"; then
+        perl -pe 'BEGIN { $n = shift } $_ = "The note is `$n` (in the notes vault, outside this folder): the SessionStart hook brings it in at\nevery start; read and edit it there.\n" if /^\@(TASK|EPIC)\.md$/' "$1"
+    else cat; fi
 }
 
 # ── epics ────────────────────────────────────────────────────────────────────
@@ -116,17 +214,16 @@ epics_dir() { echo "$TASK_ROOT/_epics"; }
 epic_dir() { echo "$TASK_ROOT/_epics/$1"; }
 
 epic_find_by_ref() { # ref -> epic id in the current space
-    local md
-    for md in "$(epics_dir)"/*/EPIC.md; do
-        [[ -f $md ]] || continue
-        [[ $(fm_get "$md" ref) == "$1" ]] && { basename "$(dirname "$md")"; return 0; }
-    done
+    local e
+    while read -r -u 3 e; do
+        [[ $(fm_get "$(epic_md "$e")" ref) == "$1" ]] && { echo "$e"; return 0; }
+    done 3< <(epic_ids)
     return 0
 }
 
 space_of_epic() { # epic id -> space
     local s
-    for s in $(all_spaces); do [[ -f $(space_root "$s")/_epics/$1/EPIC.md ]] && { echo "$s"; return 0; }; done
+    for s in $(all_spaces); do [[ -f $(epic_md "$1" "$s") ]] && { echo "$s"; return 0; }; done
     return 0
 }
 
@@ -155,13 +252,13 @@ split_title() { # "[RC16] Taxas e Tarifas" -> "RC16<TAB>Taxas e Tarifas"
 
 epic_label() { # epic id -> herdr workspace label "SHORT · title"
     local md
-    md="$(epic_dir "$1")/EPIC.md"
+    md="$(epic_md "$1")"
     printf '%s · %s' "$(fm_get "$md" short)" "$(fm_get "$md" title)"
 }
 
 epic_short() { # epic id -> its short name (the herdr group): "short" in EPIC.md, else the long label
     local s
-    s=$(fm_get "$(epic_dir "$1")/EPIC.md" short)
+    s=$(fm_get "$(epic_md "$1")" short)
     if [[ -n $s ]]; then printf '%s' "$s"; else epic_label "$1"; fi
 }
 
@@ -178,16 +275,17 @@ epic_group_now() { # epic id -> the group new workspaces of the epic go to: the 
 }
 
 epic_create() { # id source ref short title -> creates the folder if missing
-    local id=$1 d
+    local id=$1 d md
     d=$(epic_dir "$id")
-    mkdir -p "$d"
-    if [[ ! -f $d/EPIC.md ]]; then
+    md=$(epic_md "$id") # the vault when there is one (ADR 0007)
+    mkdir -p "$d" "${md%/*}"
+    if [[ ! -f $md ]]; then
         render "$TEMPLATES/EPIC.md" "SOURCE=$2" "REF=$3" "SHORT=$4" "TITLE=${5//\"/\'}" \
-            "DATE=$(date +%F)" "NOW=$(date '+%F %H:%M')" >"$d/EPIC.md"
+            "DATE=$(date +%F)" "NOW=$(date '+%F %H:%M')" >"$md"
         info "epic created: $id ($4 · $5)"
     fi
-    render "$TEMPLATES/CLAUDE-epic.md" "LABEL=$4 · $5" >"$d/CLAUDE.md"
-    write_claude_settings "$d"
+    render "$TEMPLATES/CLAUDE-epic.md" "LABEL=$4 · $5" | vault_claude "$md" >"$d/CLAUDE.md"
+    write_claude_settings "$d" "$md"
 }
 
 loose_epic() { # the epic of tasks with no epic upstream
@@ -196,25 +294,23 @@ loose_epic() { # the epic of tasks with no epic upstream
 }
 
 epic_tasks() { # epic id -> active task ids in it (current space)
-    local md
-    for md in "$TASK_ROOT"/*/TASK.md; do [[ -L ${md%/TASK.md} ]] && continue;
-        [[ -f $md ]] || continue
+    local md id
+    while read -r -u 3 id; do md=$(task_md "$id")
         [[ $(fm_get "$md" epic) == "$1" ]] || continue
         case $(fm_get "$md" status) in active | ativa) basename "$(dirname "$md")" ;; esac
-    done
+    done 3< <(task_ids)
 }
 
 t_title() { local x; x=$(fm_get "$1" upstream_title); [[ -n $x ]] || x=$(fm_get "$1" title); echo "$x"; }
 
 refresh_epic_block() { # epic id: rewrites the "Tasks" block of EPIC.md from the TASK.md files
     local e=$1 md list id t next st ext
-    md="$(epic_dir "$e")/EPIC.md"
+    md="$(epic_md "$e")"
     [[ -f $md ]] || return 0
     list=$(mktemp)
-    for t in "$TASK_ROOT"/*/TASK.md; do [[ -L ${t%/TASK.md} ]] && continue;
-        [[ -f $t ]] || continue
+    while read -r t; do
         [[ $(fm_get "$t" epic) == "$e" ]] || continue
-        id=$(basename "$(dirname "$t")")
+        id=$(note_id "$t")
         st=$(fm_get "$t" status)
         [[ $st == ativa ]] && st=active
         [[ $st == encerrada ]] && st=closed
@@ -222,7 +318,7 @@ refresh_epic_block() { # epic id: rewrites the "Tasks" block of EPIC.md from the
         [[ -n $(fm_get "$t" parked) && $st != closed ]] && st="$st, parked"
         next=$(section_first_line "$t" "Next step" | cut -c1-110)
         printf -- '- `%s` %s%s — %s%s\n' "$id" "$st" "${ext:+ (${ext})}" "$(t_title "$t")" "${next:+ — next: $next}" >>"$list"
-    done
+    done < <(task_mds)
     awk -v lf="$list" '
         /<!-- tasks:start -->/ {print; while ((getline l < lf) > 0) print l; skip=1; next}
         /<!-- tasks:end -->/ {skip=0}
@@ -262,7 +358,7 @@ az_line() { # id -> "type<TAB>title<TAB>state<TAB>parent id"
 
 az_link_task() { # task id: finds the Azure epic above the task's ticket and links both
     local id=$1 md ticket cur type title state parent plabel="" e="" eid short etitle hops=0
-    md="$(task_dir "$id")/TASK.md"
+    md="$(task_md "$id")"
     ticket=$(fm_get "$md" ticket)
     [[ $ticket =~ ^[0-9]+$ ]] || return 1
     IFS=$'\t' read -r type title state parent < <(az_line "$ticket") || { warn "$id: work item $ticket not readable in Azure"; return 1; }
@@ -342,7 +438,7 @@ gh_add_sub_issue() { # owner/repo parent-number child-owner/repo child-number
 
 gh_sync_epic() { # epic id: copies the sub-issues' state into the tasks (upstream_state)
     local e=$1 ref repo n t ticket st key lab who
-    ref=$(fm_get "$(epic_dir "$e")/EPIC.md" ref)
+    ref=$(fm_get "$(epic_md "$e")" ref)
     repo=${ref%#*}
     n=${ref##*#}
     declare -A states=() labels=() assignees=()
@@ -351,8 +447,8 @@ gh_sync_epic() { # epic id: copies the sub-issues' state into the tasks (upstrea
         gh_personal api "repos/$repo/issues/$n/sub_issues" --paginate \
             --jq '.[] | [(.repository_url | split("/") | .[-2:] | join("/")) + "#" + (.number | tostring), .state,
                 ([.labels[]?.name] | join(",")), ([.assignees[]?.login] | join(","))] | join("\u001f")' 2>/dev/null)
-    for t in "$TASK_ROOT"/*/TASK.md; do [[ -L ${t%/TASK.md} ]] && continue;
-        [[ -f $t && $(fm_get "$t" epic) == "$e" ]] || continue
+    while read -r t; do
+        [[ $(fm_get "$t" epic) == "$e" ]] || continue
         ticket=$(fm_get "$t" ticket)
         if [[ -n ${states[$ticket]:-} ]]; then
             fm_set "$t" upstream_state "${states[$ticket]}"
@@ -360,7 +456,7 @@ gh_sync_epic() { # epic id: copies the sub-issues' state into the tasks (upstrea
             fm_set "$t" upstream_assignees "${assignees[$ticket]:-}" # assigned and open → in progress
             mark_done_if_finished "$t" "${states[$ticket]}"
         fi
-    done
+    done < <(task_mds)
 }
 
 # ── herdr: epic workspace, task tabs, role agents ────────────────────────────
@@ -402,12 +498,12 @@ task_tab() { task_up "$@"; } # task id -> "ws tab" (task/layout.sh: on demand, e
 agent_name_for() { # kind(task|epic) id role -> herdr agent name ([a-z][a-z0-9_-]{0,31})
     local key md
     if [[ $1 == epic ]]; then
-        key=$(fm_get "$(epic_dir "$2")/EPIC.md" ref)
+        key=$(fm_get "$(epic_md "$2")" ref)
         key=${key##*/} # owner/repo#1 -> repo#1
         [[ $key == - || -z $key ]] && key=$2
         printf 'e%s-ctl' "$(slugify "$key" | cut -c1-24)"
     else
-        md="$(task_dir "$2")/TASK.md"
+        md="$(task_md "$2")"
         key=$(fm_get "$md" ticket)
         key=${key##*/} # owner/repo#12 -> repo#12
         [[ -n $key ]] || key=$2
@@ -447,13 +543,13 @@ role_up() { # kind(task|epic) id role [--focus] -> prints the herdr agent name o
     local kind=$1 id=$2 role=$3 focus=${4:-} md dir ws tab name uuid live="" pane="" model model_var label args=() out
     if [[ $kind == epic ]]; then
         dir=$(epic_dir "$id")
-        md="$dir/EPIC.md"
+        md=$(epic_md "$id")
         ws=$(epic_workspace "$id")
         tab=$(tab_find "$ws" control)
         [[ -n $tab ]] || read -r tab _ < <(tab_create "$ws" "$dir" control)
     else
         dir=$(task_dir "$id")
-        md="$dir/TASK.md"
+        md=$(task_md "$id")
         read -r ws tab < <(task_role_tab "$id" "$role") || true
     fi
     [[ -n $tab ]] || die "no herdr tab for $kind $id ($role)"
@@ -548,6 +644,7 @@ cmd_epic() {
     relayout) epic_relayout "$@" ;;
     close) epic_close "$@" ;;
     __dir) require_epic "$1"; epic_dir "$EPIC" ;;
+    __note) require_epic "$1"; epic_md "$EPIC" ;;
     *) die "usage: task epic list|open|sync|new|pick|relayout|close" ;;
     esac
 }
@@ -557,16 +654,15 @@ epic_list() { # [--json]
     ws_json=$(hj workspace list || echo '{}')
     for s in $(all_spaces); do
         use_space "$s"
-        for md in "$(epics_dir)"/*/EPIC.md; do
-            [[ -f $md ]] || continue
-            e=$(basename "$(dirname "$md")")
+        while read -r -u 3 e; do
+            md=$(epic_md "$e")
             rows+=("$(jq -n --arg id "$e" --arg space "$s" --arg label "$(epic_label "$e")" --arg ref "$(fm_get "$md" ref)" \
                 --arg short "$(epic_short "$e")" \
                 --arg source "$(fm_get "$md" source)" --arg n "$(epic_tasks "$e" | grep -c . || true)" --argjson ws "$ws_json" "$EPIC_WS_JQ"'
                 ($ws.result.workspaces // [] | map(select(epic_ws($label; $short))) | first) as $w |
                 {id: $id, space: $space, label: $label, short: $short, ref: $ref, source: $source, tasks: ($n | tonumber),
                  workspace: ($w.workspace_id // null), agents: ($w.agent_status // null)}')")
-        done
+        done 3< <(epic_ids)
     done
     if [[ ${1:-} == --json ]]; then
         printf '%s\n' "${rows[@]}" | jq -s '.'
@@ -602,7 +698,7 @@ epic_sync() { # [--all | task-id...]: links tasks to their epics and refreshes t
     if [[ ${1:-} == --all || $# -eq 0 ]]; then
         for s in $(all_spaces); do
             use_space "$s"
-            for md in "$TASK_ROOT"/*/TASK.md; do [[ -L ${md%/TASK.md} ]] && continue; [[ -f $md ]] && ids+=("$s:$(basename "$(dirname "$md")")"); done
+            while read -r -u 3 id; do ids+=("$s:$id"); done 3< <(task_ids)
         done
     else
         for id in "$@"; do ids+=("$(space_of_id "$id"):$id"); done
@@ -612,7 +708,7 @@ epic_sync() { # [--all | task-id...]: links tasks to their epics and refreshes t
         id=${id#*:}
         [[ -n $s ]] || { warn "task not found: $id"; continue; }
         use_space "$s"
-        md="$(task_dir "$id")/TASK.md"
+        md="$(task_md "$id")"
         upgrade_task_md "$id"
         e=$(fm_get "$md" epic)
         if [[ $s == work && $(fm_get "$md" ticket) =~ ^[0-9]+$ ]]; then
@@ -626,7 +722,7 @@ epic_sync() { # [--all | task-id...]: links tasks to their epics and refreshes t
     for e in $(printf '%s\n' "${epics[@]}" | sort -u); do
         use_space "${e%%:*}"
         e=${e#*:}
-        [[ $(fm_get "$(epic_dir "$e")/EPIC.md" source) == github ]] && gh_sync_epic "$e"
+        [[ $(fm_get "$(epic_md "$e")" source) == github ]] && gh_sync_epic "$e"
         refresh_epic_block "$e"
         [[ ${TASK_NO_AUTOPARK:-} == 1 ]] || autopark_epic "$e" 0
     done
@@ -687,7 +783,7 @@ epic_pick() {
     local sel
     sel=$(epic_list --json | jq -r '.[] | [.id, ((if .workspace then "●" else "○" end) + " " + .label + "  (\(.tasks) tasks)")] | @tsv' |
         fzf --ansi --delimiter=$'\t' --with-nth=2 --layout=reverse --prompt 'epic › ' \
-            --preview "awk 'NR>1 && /^---/{f=1;next} f' \"\$($SELF epic __dir {1})/EPIC.md\" | bat -l md --style=plain --color=always --paging=never 2>/dev/null" \
+            --preview "awk 'NR>1 && /^---/{f=1;next} f' \"\$($SELF epic __note {1})\" | bat -l md --style=plain --color=always --paging=never 2>/dev/null" \
             --preview-window 'right,60%,border-left') || exit 0
     epic_open "$(cut -f1 <<<"$sel")"
 }
@@ -695,7 +791,7 @@ epic_pick() {
 # TASK.md of older tasks: English headings, "Next step" section; CLAUDE.md regenerated with the epic import.
 upgrade_task_md() {
     local md
-    md="$(task_dir "$1")/TASK.md"
+    md="$(task_md "$1")"
     # only rewrite when something changes: TASK.md's mtime is the task's idle clock
     grep -qE '^(## (Contexto|Repositórios|Decisões)|status: (ativa|encerrada))$' "$md" &&
         perl -0pi -e 's/^## Contexto$/## Context/m; s/^## Repositórios$/## Repositories/m; s/^## Decisões$/## Decisions/m;
@@ -704,12 +800,18 @@ upgrade_task_md() {
 }
 
 write_task_claude_md() { # id
-    local d e elabel=none
-    d=$(task_dir "$1")
-    e=$(fm_get "$d/TASK.md" epic)
-    [[ -n $e && -f $(epic_dir "$e")/EPIC.md ]] && elabel=$(epic_label "$e")
-    render "$TEMPLATES/CLAUDE-task.md" "LABEL=$(task_label "$1")" "EPIC_LABEL=$elabel" >"$d/CLAUDE.md"
-    write_claude_settings "$d"
+    local d md
+    d=$(task_dir "$1") md=$(task_md "$1")
+    render_task_claude "$1" >"$d/CLAUDE.md"
+    write_claude_settings "$d" "$md"
+}
+
+render_task_claude() { # id -> the task folder's CLAUDE.md (current space)
+    local md e elabel=none
+    md=$(task_md "$1")
+    e=$(fm_get "$md" epic)
+    [[ -n $e && -f $(epic_md "$e") ]] && elabel=$(epic_label "$e")
+    render "$TEMPLATES/CLAUDE-task.md" "LABEL=$(task_label "$1")" "EPIC_LABEL=$elabel" | vault_claude "$md"
 }
 
 # ── task status: the epic board, computed (no agent, no tokens) ──────────────
@@ -824,16 +926,14 @@ cmd_status() { # [epic] [--pr] [--json] [--all]  (--all: done and parked tasks t
     for s in $(all_spaces); do
         [[ -n $want && $s != "$TASK_SPACE" ]] && continue
         use_space "$s"
-        for md in "$TASK_ROOT"/*/TASK.md; do [[ -L ${md%/TASK.md} ]] && continue;
-            [[ -f $md ]] || continue
+        while read -r -u 3 id; do md=$(task_md "$id")
             st=$(fm_get "$md" status)
             case $st in active | ativa) st=active ;; done) ((all)) || continue ;; *) continue ;; esac
-            id=${md%/TASK.md} id=${id##*/}
             e=$(fm_get "$md" epic)
             [[ -n $want && $e != "$want" ]] && continue
             prs="" wts="" # with --pr: the worktrees; their PR lines are looked up in parallel after this loop
             if ((pr)); then
-                for wt in "${md%/TASK.md}"/*/; do
+                for wt in "$(task_dir "$id")"/*/; do
                     wt=${wt%/}
                     [[ -e $wt/.git ]] && wts+="$wt"$'\n'
                 done
@@ -860,7 +960,7 @@ cmd_status() { # [epic] [--pr] [--json] [--all]  (--all: done and parked tasks t
                           (if (($cyc.env_blocked // []) | length) > 0 then "blocked env" else empty end)] | join(", ")),
                  prs: ($prs | split("\n") | map(select(. != "")))} | prflags |
                  .column = column | if $wts == "" then . else .wts = ($wts | split("\n") | map(select(. != ""))) end')")
-        done
+        done 3< <(task_ids)
     done
     ((${#rows[@]})) || { ((json)) && echo '[]'; return 0; }
     sorted=$(printf '%s\n' "${rows[@]}" | jq -s 'sort_by(.space, .epic, .id)')
@@ -918,7 +1018,7 @@ cmd_status() { # [epic] [--pr] [--json] [--all]  (--all: done and parked tasks t
 cmd_handoff() { # task-id agent-target (pane id or agent name)
     local id=${1:?usage: task handoff <task-id> <pane|agent>} target=${2:?usage: task handoff <task-id> <pane|agent>} md
     require_task "$id"
-    md="$(task_dir "$id")/TASK.md"
+    md="$(task_md "$id")"
     "$TASK_HERDR" agent prompt "$target" "This work is moving to a dedicated session for task $id. Update $md with what you know about this task only (other topics stay out): '## Context' (what and why, a few lines), '## Decisions' ('- YYYY-MM-DD decision — why'), '## Next step' (one paragraph: where it stands, what comes next, open questions), and add milestones to '## Log' ('- YYYY-MM-DD HH:MM text'). Keep the front matter and the Repositories block as they are. Reply only: done." --wait --timeout 600000 >/dev/null ||
         die "the agent did not finish; check it with: herdr agent read $target"
     info "TASK.md of $id updated by $target"
@@ -927,18 +1027,18 @@ cmd_handoff() { # task-id agent-target (pane id or agent name)
 # ── closing an epic, moving a task (spec §7) ─────────────────────────────────
 epic_close() { # <epic> [--close-issue] [--yes]: every task closed, done or parked; the control workspace closes (idle
     # agents only), the folder goes to _epics/_archive; the GitHub issue closes only with confirmation
-    local want="" close_issue=0 yes=0 a e d md st blockers=() ws busy src ref
+    local want="" close_issue=0 yes=0 a e d md st blockers=() ws busy src ref id em nd
     for a in "$@"; do case $a in --close-issue) close_issue=1 ;; --yes) yes=1 ;; *) want=$a ;; esac; done
     [[ -n $want ]] || die "usage: task epic close <epic> [--close-issue] [--yes]"
     require_epic "$want"
     e=$EPIC
     d=$(epic_dir "$e")
-    for md in "$TASK_ROOT"/*/TASK.md; do [[ -L ${md%/TASK.md} ]] && continue;
+    while read -r -u 3 id; do md=$(task_md "$id")
         [[ -f $md && $(fm_get "$md" epic) == "$e" ]] || continue
         st=$(fm_get "$md" status)
         [[ $st =~ ^(closed|encerrada|done)$ || -n $(fm_get "$md" parked) ]] && continue
         blockers+=("$(basename "$(dirname "$md")")")
-    done
+    done 3< <(task_ids)
     ((${#blockers[@]} == 0)) || die "$(epic_label "$e"): tasks still open (close or park them first): ${blockers[*]}"
     ws=$(epic_ws "$e")
     if [[ -n $ws ]]; then
@@ -946,12 +1046,17 @@ epic_close() { # <epic> [--close-issue] [--yes]: every task closed, done or park
         [[ -z $busy ]] || die "$(epic_label "$e"): agents still working or blocked in its workspace: $busy"
         hj workspace close "$ws" >/dev/null 2>&1 || warn "could not close the epic's workspace"
     fi
-    src=$(fm_get "$d/EPIC.md" source)
-    ref=$(fm_get "$d/EPIC.md" ref)
-    fm_set "$d/EPIC.md" status closed
-    mem_log "$d/EPIC.md" "epic closed (archived)"
+    em=$(epic_md "$e")
+    src=$(fm_get "$em" source)
+    ref=$(fm_get "$em" ref)
+    fm_set "$em" status closed
+    mem_log "$em" "epic closed (archived)"
     mkdir -p "$TASK_ROOT/_epics/_archive"
     mv "$d" "$TASK_ROOT/_epics/_archive/$e"
+    if note_migrated "$em"; then # the vault note goes to <vault>/epics/_archive too (out of the epic lists)
+        nd=${em%/*}
+        mkdir -p "${nd%/*}/_archive" && mv "$nd" "${nd%/*}/_archive/$e"
+    fi
     info "$e archived: $TASK_ROOT/_epics/_archive/$e"
     if [[ $src == github ]]; then
         if ((close_issue)) && { ((yes)) || outward_ask "close the GitHub issue $ref?"; }; then
@@ -968,14 +1073,15 @@ cmd_move() { # <task> <epic> [--relink] [--yes]: the task moves to another epic 
     for a in "${@:3}"; do case $a in --relink) relink=1 ;; --yes) yes=1 ;; esac; done
     [[ -n $id && -n $to ]] || die "usage: task move <task> <epic> [--relink] [--yes]"
     require_task "$id"
-    md="$(task_dir "$id")/TASK.md"
+    md="$(task_md "$id")"
     from=$(fm_get "$md" epic)
     require_epic "$to"
     to=$EPIC
     [[ $from != "$to" ]] || { info "$id is already in $to"; return 0; }
     fm_set "$md" epic "$to"
+    write_task_claude_md "$id" # its CLAUDE.md names the epic
     mem_log "$md" "moved from epic ${from:-none} to $to"
-    [[ -n $from && -d $(epic_dir "$from") ]] && refresh_epic_block "$from"
+    [[ -n $from && -f $(epic_md "$from") ]] && refresh_epic_block "$from"
     refresh_epic_block "$to"
     ws=$(task_ws "$id")
     if [[ -n $ws ]] && herdr_groups; then
@@ -986,8 +1092,8 @@ cmd_move() { # <task> <epic> [--relink] [--yes]: the task moves to another epic 
     fi
     ticket=$(fm_get "$md" ticket)
     oref=""
-    [[ -n $from && -f $(epic_dir "$from")/EPIC.md ]] && oref=$(fm_get "$(epic_dir "$from")/EPIC.md" ref)
-    nref=$(fm_get "$(epic_dir "$to")/EPIC.md" ref)
+    [[ -n $from && -f $(epic_md "$from") ]] && oref=$(fm_get "$(epic_md "$from")" ref)
+    nref=$(fm_get "$(epic_md "$to")" ref)
     if [[ $ticket == *'#'* && $nref == *'#'* ]]; then # GitHub sub-issue
         if ((relink)) && { ((yes)) || outward_ask "move the sub-issue $ticket from ${oref:-none} to $nref on GitHub?"; }; then
             local cid

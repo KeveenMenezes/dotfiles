@@ -1140,6 +1140,28 @@ check "task stats: per task — lead time, gates, interventions, tokens, finding
 check "task stats: exits are not hours" jq -e '.summary.cycle.hours_per_stage | (has("done") or has("paused") or has("discarded")) | not' <<<"$stj"
 check "task stats: tooling hours" jq -e '.summary.tooling_hours | type == "number"' <<<"$stj"
 
+echo "notes vault (ADR 0007): the note outside the code folder, a real agent"
+VC="$T/config-vault.sh"
+{ cat "$TASK_CONFIG"; echo "TASK_NOTES=\"$T/work/notes\""; } >"$VC"
+VE=$(cd "$T/work/projects" && TASK_CONFIG=$VC "$TASK" epic new --local "Vault epic" 2>/dev/null)
+check "epic new: its note in the vault" test -f "$T/work/notes/epics/$VE/$VE.md"
+(cd "$T/work/projects" && TASK_CONFIG=$VC "$TASK" new - vlt --repo repo-a --epic "$VE" --no-open) >/dev/null 2>&1
+VN="$T/work/notes/tasks/vlt/vlt.md"
+check "task new: the note in the vault, the worktree in the code folder" test -f "$VN" -a -e "$T/work/tasks/vlt/repo-a/.git" -a ! -e "$T/work/tasks/vlt/TASK.md"
+eq "the epic as a wikilink" "$(fm "$VN" epic)" "[[$VE]]"
+perl -0pi -e 's/## Decisions\n/## Decisions\n- 2026-01-01 vault marker: OMEGA-9 — test\n/' "$VN"
+perl -0pi -e 's/## Shared decisions\n/## Shared decisions\n- 2026-01-01 vault epic marker: SIGMA-5 — test\n/' "$T/work/notes/epics/$VE/$VE.md"
+vname=$(TASK_CONFIG=$VC "$TASK" agent vlt 2>/dev/null)
+check "the implementer starts in the code folder" test "$(tk agent get "$vname" | jq -r '.result.agent.cwd')" = "$T/work/tasks/vlt"
+tk agent wait "$vname" --until idle --timeout 60000 >/dev/null 2>&1
+tk agent prompt "$vname" "Without using tools: reply with exactly OK-V followed by the vault marker from your task note and the vault epic marker." --wait --timeout 120000 >/dev/null 2>&1
+check "SessionStart brings the vault note and its epic's in" grep -Eq 'OK-V ?OMEGA-9.*SIGMA-5' <<<"$(tk agent read "$vname" --source recent-unwrapped --lines 40)"
+tk agent prompt "$vname" "Use the Read tool on $VN (no other tool) and reply with exactly READ- followed by its status front matter value." --wait --timeout 120000 >/dev/null 2>&1
+out=$(tk agent read "$vname" --source recent-unwrapped --lines 40)
+check "the note's folder is a working directory: Read without a permission prompt" grep -q 'READ-active' <<<"$out"
+grep -q 'READ-active' <<<"$out" || grep -v '^[[:space:]]*$' <<<"$out" | tail -12 | sed 's/^/    vlt│ /'
+tk pane close "$(tk agent get "$vname" | jq -r .result.agent.pane_id)" >/dev/null 2>&1
+
 # ── workspace per task: herdr with workspace groups (E2E_GROUPS_BIN) ──────────
 if [[ -z ${E2E_GROUPS_BIN:-} ]]; then
     printf '  \033[33m~\033[0m %s\n' "workspace-per-task checks skipped (set E2E_GROUPS_BIN to a herdr with workspace create --group)"

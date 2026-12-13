@@ -49,7 +49,7 @@ session_file() { # uuid -> path of its Claude transcript (empty when none)
 
 task_idle_s() { # id -> seconds since the last activity (TASK.md or any of its role transcripts)
     local md newest m r u f
-    md="$(task_dir "$1")/TASK.md"
+    md="$(task_md "$1")"
     newest=$(mtime "$md")
     for r in "${TASK_ROLES[@]}"; do
         u=$(fm_get "$md" "session_$r")
@@ -64,8 +64,8 @@ task_idle_s() { # id -> seconds since the last activity (TASK.md or any of its r
 
 task_epic_of() { # id -> its epic (empty when the epic folder is missing)
     local e
-    e=$(fm_get "$(task_dir "$1")/TASK.md" epic)
-    [[ -n $e && -f $(epic_dir "$e")/EPIC.md ]] && echo "$e"
+    e=$(fm_get "$(task_md "$1")" epic)
+    [[ -n $e && -f $(epic_md "$e") ]] && echo "$e"
     return 0
 }
 
@@ -133,7 +133,7 @@ shell_only() { # pane -> 0 when its foreground is a plain shell (or a monitor sc
 task_busy() { # id [agents] [self pane] -> reasons not to close it, one per line: "agent: …" (never closed) or "proc: …".
     # self pane: the pane running the command (task close from inside the task) never counts.
     local id=$1 only_agents=${2:-} self=${3:-} md r u st p pane agent
-    md="$(task_dir "$id")/TASK.md"
+    md="$(task_md "$id")"
     local agents
     agents=$(hj agent list || echo '{}')
     for r in "${TASK_ROLES[@]}"; do
@@ -163,12 +163,11 @@ task_busy() { # id [agents] [self pane] -> reasons not to close it, one per line
 # ── bringing a task up ───────────────────────────────────────────────────────
 epic_open_tasks() { # epic -> ids of its tasks that are on screen (current space)
     local md id
-    for md in "$TASK_ROOT"/*/TASK.md; do [[ -L ${md%/TASK.md} ]] && continue;
+    while read -r -u 3 id; do md=$(task_md "$id")
         [[ -f $md && $(fm_get "$md" epic) == "$1" ]] || continue
         case $(fm_get "$md" status) in active | ativa | done) ;; *) continue ;; esac
-        id=$(basename "$(dirname "$md")")
         [[ -n $(task_live "$id") ]] && echo "$id"
-    done
+    done 3< <(task_ids)
     return 0
 }
 
@@ -188,7 +187,7 @@ wip_check() { # epic new-id: warns (never refuses) when the epic already has TAS
 
 unpark() { # id: clears the parked mark once the task is back on screen
     local md
-    md="$(task_dir "$1")/TASK.md"
+    md="$(task_md "$1")"
     [[ -n $(fm_get "$md" parked) ]] || return 0
     fm_del "$md" parked
     mem_log "$md" "brought back up (unparked)"
@@ -199,7 +198,7 @@ task_up() { # id -> "ws tab": the task's main tab, created when missing (unparks
     read -r ws tab < <(task_live "$id") || true
     if [[ -n $tab ]]; then echo "$ws $tab"; return 0; fi
     dir=$(task_dir "$id")
-    md="$dir/TASK.md"
+    md=$(task_md "$id")
     label=$(task_label "$id")
     e=$(task_epic_of "$id")
     [[ -n $e ]] || { e=$(loose_epic); fm_set "$md" epic "$e"; }
@@ -254,9 +253,9 @@ task_bg() { # id -> root pane of the task's bg tab (created when missing; only w
 }
 
 task_of_path() { # path -> task id whose folder holds it (empty when none)
-    local d=$1
-    while [[ $d != / && -n $d ]]; do
-        if [[ -f $d/TASK.md ]]; then basename "$d"; return 0; fi
+    local d=$1 n
+    while [[ $d != / && -n $d ]]; do # either layout: a code folder, an old note's folder or a vault note's folder
+        if n=$(note_at "$d") && ! note_is_epic "$n"; then note_id "$n"; return 0; fi
         d=$(dirname "$d")
     done
     return 0
@@ -285,7 +284,7 @@ cmd_run_tab() { # [id]: "<ws>\t<tab label>" of the task's run tab, for the run-p
 # ── park / auto-park ─────────────────────────────────────────────────────────
 park_task() { # id reason force(0|1) -> 0 parked, 1 refused (why on stderr)
     local id=$1 reason=$2 force=$3 md busy kind ref closed=0
-    md="$(task_dir "$id")/TASK.md"
+    md="$(task_md "$id")"
     busy=$(task_busy "$id")
     if grep -q '^agent:' <<<"$busy"; then
         warn "$id not parked: $(grep '^agent:' <<<"$busy" | sed 's/^agent: //' | paste -sd';' -) (a working or blocked agent is never closed)"
@@ -328,7 +327,7 @@ cmd_park() { # id [--force] [--reason TEXT]
 
 autopark_epic() { # epic dry(0|1): parks its open tasks that are done upstream or idle >= TASK_PARK_HOURS
     local e=$1 dry=$2 md id st reason idle busy n=0
-    for md in "$TASK_ROOT"/*/TASK.md; do [[ -L ${md%/TASK.md} ]] && continue;
+    while read -r -u 3 id; do md=$(task_md "$id")
         [[ -f $md && $(fm_get "$md" epic) == "$e" ]] || continue
         st=$(fm_get "$md" status)
         case $st in active | ativa | done) ;; *) continue ;; esac
@@ -356,7 +355,7 @@ autopark_epic() { # epic dry(0|1): parks its open tasks that are done upstream o
         else
             park_task "$id" "auto, $reason" 0 && n=$((n + 1))
         fi
-    done
+    done 3< <(task_ids)
     ((n == 0)) || info "$(epic_label "$e"): $n task(s) parked"
     return 0
 }
@@ -370,9 +369,7 @@ cmd_autopark() { # [epic…] [--dry-run]: runs from epic open, epic sync and the
     fi
     for s in $(all_spaces); do
         use_space "$s"
-        for md in "$(epics_dir)"/*/EPIC.md; do
-            [[ -f $md ]] && autopark_epic "$(basename "$(dirname "$md")")" "$dry"
-        done
+        while read -r -u 3 e; do autopark_epic "$e" "$dry"; done 3< <(epic_ids)
     done
     return 0
 }
@@ -397,7 +394,7 @@ relayout_plan() { # epic -> TSV: action id detail
     mode=$(layout_mode)
     ws=$(epic_ws "$e")
     printf 'control\t-\t%s\n' "${ws:-(no workspace yet: created on epic open)}$([[ $mode == workspaces ]] && echo " · group \"$(epic_group_now "$e")\"") · hub (+ the controller on demand)"
-    for md in "$TASK_ROOT"/*/TASK.md; do [[ -L ${md%/TASK.md} ]] && continue;
+    while read -r -u 3 id; do md=$(task_md "$id")
         [[ -f $md && $(fm_get "$md" epic) == "$e" ]] || continue
         st=$(fm_get "$md" status)
         case $st in active | ativa | done) ;; *) continue ;; esac
@@ -417,7 +414,7 @@ relayout_plan() { # epic -> TSV: action id detail
         else
             printf 'stay\t%s\t%s\n' "$id" "open, already in the $mode layout"
         fi
-    done
+    done 3< <(task_ids)
 }
 
 relayout_move() { # epic id: moves the task's live panes from its tab in the epic workspace into its own workspace
@@ -491,6 +488,6 @@ epic_relayout() { # epic [--apply]
         keep) warn "$id kept where it is: $detail" ;;
         esac
     done <<<"$plan"
-    mem_log "$(epic_dir "$e")/EPIC.md" "relayout to the $(layout_mode) layout"
+    mem_log "$(epic_md "$e")" "relayout to the $(layout_mode) layout"
     visual_sync >/dev/null 2>&1 || true # the moved workspaces get their stage / needs_you, the group its WIP
 }

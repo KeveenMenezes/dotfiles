@@ -46,8 +46,8 @@ cycle_id() { # id or "." (the task of the current folder) -> task id (and the sp
     CYCLE_ID=$id
 }
 
-state_file() { printf '%s/.task/state.json' "$(task_dir "$1")"; }
-map_file() { printf '%s/.task/map.json' "$(task_dir "$1")"; }
+state_file() { printf '%s/.task/state.json' "$(task_note_dir "$1")"; }
+map_file() { printf '%s/.task/map.json' "$(task_note_dir "$1")"; }
 
 with_lock() { # file cmd… : runs cmd holding an exclusive lock on file.lock (flock(2), 10 s timeout)
     local lock="$1.lock" fd rc=0
@@ -99,14 +99,14 @@ cycle_relabel() { # id: the task's own workspace reports its stage / needs_you a
     visual_report "$1"
 }
 
-task_log() { mem_log "$(task_dir "$1")/TASK.md" "$2"; next_refresh "$1"; }
+task_log() { mem_log "$(task_md "$1")" "$2"; next_refresh "$1"; }
 
 TASK_CYCLE_SUMMARY="${TASK_MEMORY_PY%/*}/cycle-summary.sh"
 next_refresh() { # id: rewrites the generated block under TASK.md's "## Next step" (stage, pending criteria, open
     # findings, PR) from .task/; the agent's own lines above it stay. Every task_log calls it, so stage, ready,
     # approve, accept, review-finding and the PR round keep it current.
     local d md
-    d=$(task_dir "$1") md="$d/TASK.md"
+    md=$(task_md "$1"); d=${md%/*}
     [[ -f $md && -s $d/.task/state.json ]] || return 0
     bash "$TASK_CYCLE_SUMMARY" --block "$d" 2>/dev/null | mem next "$md" 2>/dev/null || true
 }
@@ -214,7 +214,7 @@ cycle_briefing() { # id stage|plan-approved|test -> the message a role gets when
     esac
     printf 'Task %s, %s%s. Your part: %s Keep the first line of TASK.md Next step current (one sentence, in English; the block under it is written by task); talk to the user in their own language (usually Brazilian Portuguese).' "$id" "$s" "$( ((r > 0)) && echo " (round $r)" || true)" "$what"
     # where the cycle stands, the criteria and the open findings: the role starts without querying task
-    f=$(bash "$TASK_CYCLE_SUMMARY" --brief "$(task_dir "$id")" 2>/dev/null || true)
+    f=$(bash "$TASK_CYCLE_SUMMARY" --brief "$(task_note_dir "$id")" 2>/dev/null || true)
     [[ -z $f ]] || printf ' %s' "$f"
 }
 
@@ -224,7 +224,7 @@ cycle_roles() { # id prev next: the role of the new stage gets its briefing (bor
     [[ ${TASK_CYCLE_ROLES:-1} == 1 ]] || return 0
     local id=$1 prev=$2 s=$3 nr pr md old prevs name pane st _
     nr=$(cycle_role_of "$s") pr=$(cycle_role_of "$prev")
-    md="$(task_dir "$id")/TASK.md"
+    md="$(task_md "$id")"
     if [[ $prev == check && $s != check ]]; then cycle_park_role "$id" reviewer; cycle_park_role "$id" tester; fi
     [[ -n $nr ]] || return 0
     if [[ $nr == reviewer && $prev != check ]]; then # a fresh reviewer for each check, in the same review tab
@@ -285,7 +285,7 @@ cycle_fresh_reviewer() { # id old-session: the old reviewer's pane makes way for
 
 cycle_park_role() { # id role: closes the role's pane when its agent is idle (the session stays, resumable)
     local id=$1 role=$2 u pane _ st
-    u=$(fm_get "$(task_dir "$id")/TASK.md" "session_$role")
+    u=$(fm_get "$(task_md "$id")" "session_$role")
     [[ -n $u ]] || return 0
     read -r pane _ < <(agent_of_session "$u") || true
     [[ -n $pane ]] || return 0
@@ -406,7 +406,7 @@ cmd_approve() { # <id|.> [--check yes|no]: gate 1 — the user approves the plan
 }
 
 # ── review findings (.task/review.json) ──────────────────────────────────────
-review_file() { printf '%s/.task/review.json' "$(task_dir "$1")"; }
+review_file() { printf '%s/.task/review.json' "$(task_note_dir "$1")"; }
 
 cycle_findings_text() { # id -> the open blocking findings in one line (empty when none)
     local f
@@ -454,7 +454,7 @@ cmd_review_finding() { # <id|.> add <blocking|minor> <file[:line]> "summary" | s
 # Anthropic's feature_list format: [{id, description, steps: [..], passes}] (+ note, at once tested). JSON because a
 # model is less likely to rewrite it by accident than a Markdown section. The implementer adds them at plan time; only
 # the tester flips passes (its role says so); only `task` writes the file, under the same lock as state.json.
-accept_file() { printf '%s/.task/acceptance.json' "$(task_dir "$1")"; }
+accept_file() { printf '%s/.task/acceptance.json' "$(task_note_dir "$1")"; }
 
 accept_count() { # id -> "N/M" passing (empty when the task has no criteria)
     local f
@@ -585,8 +585,7 @@ lang_en() { # [--apply]: rewrite Portuguese stages/exits (state.json) and map st
     local apply=$1 s md id f n total=0
     for s in $(all_spaces); do
         use_space "$s"
-        for md in "$TASK_ROOT"/*/TASK.md; do [[ -L ${md%/TASK.md} ]] && continue;
-            id=$(basename "$(dirname "$md")")
+        while read -r -u 3 id; do md=$(task_md "$id")
             f=$(state_file "$id")
             if [[ -s $f ]] && ! cmp -s <(jq -S . "$f") <(jq -S "$CYCLE_EN_JQ" "$f"); then
                 printf 'state  %s\n' "$id"
@@ -602,7 +601,7 @@ lang_en() { # [--apply]: rewrite Portuguese stages/exits (state.json) and map st
                     ((apply)) && with_lock "$f" python3 -I "$DOT/task/map.py" "$f" lang-en --apply >/dev/null
                 fi
             fi
-        done
+        done 3< <(task_ids)
     done
     if ((total == 0)); then info "nothing left to rewrite"
     elif ((apply)); then info "$total files rewritten (build / check / ship, English)"
@@ -613,8 +612,7 @@ unset_inferred() { # [--apply]: stages the old migrate-stage inferred from upstr
     local apply=$1 s md id f st total=0
     for s in $(all_spaces); do
         use_space "$s"
-        for md in "$TASK_ROOT"/*/TASK.md; do [[ -L ${md%/TASK.md} ]] && continue;
-            id=$(basename "$(dirname "$md")")
+        while read -r -u 3 id; do md=$(task_md "$id")
             f=$(state_file "$id")
             [[ -s $f ]] || continue
             st=$(state_read "$id")
@@ -626,7 +624,7 @@ unset_inferred() { # [--apply]: stages the old migrate-stage inferred from upstr
                 by: "controller", note: "unset: inferred from upstream"}] | .stage = null | .ready = null'
             task_log "$id" "stage unset by controller: inferred from upstream (was $(jq -r .stage <<<"$st"))"
             cycle_relabel "$id"
-        done
+        done 3< <(task_ids)
     done
     if ((total == 0)); then info "no inferred stage left"
     elif ((apply)); then info "$total stages unset"
@@ -646,16 +644,14 @@ cmd_migrate_stage() { # [epic] [--apply] | --unset-inferred [--apply] | --lang-e
     for s in $(all_spaces); do
         [[ -n $want && $s != "$TASK_SPACE" ]] && continue
         use_space "$s"
-        for md in "$TASK_ROOT"/*/TASK.md; do [[ -L ${md%/TASK.md} ]] && continue;
-            [[ -f $md ]] || continue
-            id=$(basename "$(dirname "$md")")
+        while read -r -u 3 id; do md=$(task_md "$id")
             [[ $(fm_get "$md" status) =~ ^(active|ativa)$ ]] || continue
             e=$(fm_get "$md" epic)
             [[ -n $want && $e != "$want" ]] && continue
             [[ -s $(state_file "$id") ]] && continue
             out+=("$(jq -nc --arg id "$id" --arg epic "$e" '{id: $id, epic: $epic, stage: null}')")
             if ((apply)); then with_lock "$(state_file "$id")" state_apply "$id" '.'; fi
-        done
+        done 3< <(task_ids)
     done
     if ((json)); then printf '%s\n' "${out[@]}" | jq -s .; return; fi
     ((${#out[@]})) || { info "every active task already has a state"; return 0; }
@@ -710,8 +706,9 @@ space_tag() { # space -> the account cue: the work account in amber, personal in
 cycle_sig() { # id -> changes when the panel can change (its files; no clock: the panel shows "since HH:MM"). It runs
     # every second while the panel is open: one stat for every file (a missing one prints its error line, just as
     # stable) and the drafts by glob, instead of a stat per file plus ls | paste
-    local d=$TASK_ROOT/$1 s
-    s=$(stat -f %m "$d/.task/state.json" "$d/TASK.md" "$d/.task/acceptance.json" "$d/.task/map.json" \
+    local md d s
+    md=$(task_md "$1"); d=${md%/*}
+    s=$(stat -f %m "$d/.task/state.json" "$md" "$d/.task/acceptance.json" "$d/.task/map.json" \
         "$d/.task/pr.json" "$d/.task/pr-seen.json" 2>&1)
     printf '%s ' "${s//$'\n'/ }"
     printf '%s,' "$d/.task/drafts"/*
@@ -781,23 +778,23 @@ cycle_frame() { # id cols lines -> the cycle panel: stage strip, round, time in 
         printf '%smap: %s%s\n' "$D" "$m" "$R"
     fi
     # PR rounds: new colleague comments are input, drafts wait for a, a merged PR is information (y: done)
-    local pj="$(task_dir "$id")/.task/pr.json" nc nd
+    local pj="$(task_note_dir "$id")/.task/pr.json" nc nd
     if [[ -s $pj ]]; then
         nc=$(pr_new_comments "$id" | jq length)
         ((nc > 0)) && waits+=("${Y}PR:$R $nc new comment$( ((nc > 1)) && echo s || true) (c sends them to the implementer)")
         jq -e 'any(.prs[]; .merged)' "$pj" >/dev/null 2>&1 && waits+=("${Y}PR merged:$R y exits to done")
         jq -e '.stale' "$pj" >/dev/null 2>&1 && waits+=("${D}PR data stale since $(date -r "$(mtime "$pj")" '+%H:%M') (gh failed: VPN?)$R")
     fi
-    local dr=("$(task_dir "$id")/.task/drafts"/reply-*.md) # (no ls | wc: under pipefail a missing file ends the panel)
+    local dr=("$(task_note_dir "$id")/.task/drafts"/reply-*.md) # (no ls | wc: under pipefail a missing file ends the panel)
     nd=0
     [[ -e ${dr[0]} ]] && nd=${#dr[@]}
     ((nd > 0)) && waits+=("${Y}drafts:$R $nd repl$( ((nd > 1)) && echo ies || echo y) (a posts them)")
-    [[ -f $(task_dir "$id")/.task/drafts/nudge.md ]] && waits+=("${Y}nudge:$R no answer for 24 working hours (a copies it)")
+    [[ -f $(task_note_dir "$id")/.task/drafts/nudge.md ]] && waits+=("${Y}nudge:$R no answer for 24 working hours (a copies it)")
     if ((${#waits[@]})); then
         printf '\n%swaiting on you%s\n' "$B" "$R"
         printf '  %s\n' "${waits[@]}"
     fi
-    next=$(awk '/^## Next step/{f=1; next} /^## /{f=0} /^<!-- auto:/{next} f && NF' "$(task_dir "$id")/TASK.md" 2>/dev/null | head -c 1200)
+    next=$(awk '/^## Next step/{f=1; next} /^## /{f=0} /^<!-- auto:/{next} f && NF' "$(task_md "$id")" 2>/dev/null | head -c 1200)
     if [[ -n $next ]]; then
         printf '\n%snext step%s\n' "$B" "$R"
         fold -s -w "$((cols > 10 ? cols - 2 : 40))" <<<"$next" | head -8 | sed 's/^/  /'
@@ -914,7 +911,7 @@ cycle_key() { # id key: the cycle panel's keys. y approves the plan / confirms a
         fi
         target=$(jq -r '.ready.next // ""' <<<"$st")
         # in ship, a merged PR is information: y exits to done
-        if [[ -z $target && $s == ship ]] && jq -e 'any(.prs[]; .merged)' "$(task_dir "$id")/.task/pr.json" >/dev/null 2>&1; then target=done; fi
+        if [[ -z $target && $s == ship ]] && jq -e 'any(.prs[]; .merged)' "$(task_note_dir "$id")/.task/pr.json" >/dev/null 2>&1; then target=done; fi
         [[ -n $target ]] || { PANEL_MSG="nothing to confirm (no plan or stage proposed)"; return 0; } ;;
     g) PANEL_PENDING=g; PANEL_MSG="go to: b build · c check · s ship · d done · x discarded · p paused"; return 0 ;;
     p) target=paused ;;
@@ -977,23 +974,23 @@ cmd_hooks() { # [--apply]: brings every task and epic folder to the current temp
     }
     for s in $(all_spaces); do
         use_space "$s"
-        for md in "$TASK_ROOT"/*/TASK.md; do [[ -L ${md%/TASK.md} ]] && continue;
-            [[ -f $md ]] || continue
-            d=$(dirname "$md") id=$(basename "$d")
-            local tmp elabel=none
-            tmp=$(mktemp); render "$TEMPLATES/settings.json" "HOOK=$SESSION_HOOK" "STOP_HOOK=$STOP_HOOK" "POST_HOOK=$POST_HOOK" >"$tmp"
+        while read -r -u 3 id; do md=$(task_md "$id")
+            d=$(task_dir "$id")
+            local tmp
+            tmp=$(mktemp); render_settings "$md" >"$tmp"
             hooks_sync "$d/.claude/settings.json" "$tmp" hooks
-            e=$(fm_get "$md" epic)
-            [[ -n $e && -f $(epic_dir "$e")/EPIC.md ]] && elabel=$(epic_label "$e")
-            tmp=$(mktemp); render "$TEMPLATES/CLAUDE-task.md" "LABEL=$(task_label "$id")" "EPIC_LABEL=$elabel" >"$tmp"
+            tmp=$(mktemp); render_task_claude "$id" >"$tmp"
             hooks_sync "$d/CLAUDE.md" "$tmp" claude
-        done
-        for md in "$TASK_ROOT"/_epics/*/EPIC.md; do
-            [[ -f $md ]] || continue
-            e=$(basename "$(dirname "$md")")
-            tmp=$(mktemp); render "$TEMPLATES/CLAUDE-epic.md" "LABEL=$(epic_label "$e")" >"$tmp"
-            hooks_sync "$(dirname "$md")/CLAUDE.md" "$tmp" claude
-        done
+        done 3< <(task_ids)
+        while read -r -u 3 e; do
+            md=$(epic_md "$e") d=$(epic_dir "$e")
+            if note_migrated "$md"; then # a vault epic's code folder: its settings name the note's folder
+                tmp=$(mktemp); render_settings "$md" >"$tmp"
+                hooks_sync "$d/.claude/settings.json" "$tmp" hooks
+            fi
+            tmp=$(mktemp); render "$TEMPLATES/CLAUDE-epic.md" "LABEL=$(epic_label "$e")" | vault_claude "$md" >"$tmp"
+            hooks_sync "$d/CLAUDE.md" "$tmp" claude
+        done 3< <(epic_ids)
     done
     if ((n == 0)); then info "every task and epic folder is current"
     elif ((apply)); then info "$n files updated (agents read them on their next session)"
@@ -1076,10 +1073,10 @@ cmd_panels() { # <id|.> [--rearrange]: adds the cycle and map panels beside a li
 # Nothing reaches GitHub without the user's key press (a, or --post --yes on the CLI).
 
 pr_sync() { # id: refreshes .task/pr.json; when gh fails (no VPN…) the last good file stays, marked stale
-    local id=$1 dir f tmp wt b j n inline me ok=1 out=()
-    dir=$(task_dir "$id")
-    f="$dir/.task/pr.json"
-    mkdir -p "$dir/.task"
+    local id=$1 dir nd f tmp wt b j n inline me ok=1 out=()
+    dir=$(task_dir "$id") nd=$(task_note_dir "$id") # code (worktrees) · note (.task/)
+    f="$nd/.task/pr.json"
+    mkdir -p "$nd/.task"
     for wt in "$dir"/*/; do
         wt=${wt%/}
         [[ -e $wt/.git ]] || continue
@@ -1101,7 +1098,7 @@ pr_sync() { # id: refreshes .task/pr.json; when gh fails (no VPN…) the last go
                         [$inline[]? | {id: ("i" + (.id | tostring)), kind: "inline", author: .user.login, body, path,
                           line: (.line // .original_line), at: .created_at}])}' <<<"$j")")
     done
-    tmp=$(mktemp "$dir/.task/.pr.XXXXXX")
+    tmp=$(mktemp "$nd/.task/.pr.XXXXXX")
     if ((ok == 0)) && [[ -s $f ]]; then
         jq '.stale = true' "$f" >"$tmp" && mv -f "$tmp" "$f"
         return 0
@@ -1111,17 +1108,17 @@ pr_sync() { # id: refreshes .task/pr.json; when gh fails (no VPN…) the last go
 }
 
 pr_new_comments() { # id -> JSON array of comments from others not sent to the implementer yet
-    local dir
-    dir=$(task_dir "$1")
-    [[ -s $dir/.task/pr.json ]] || { echo '[]'; return 0; }
-    jq -c --argjson seen "$(cat "$dir/.task/pr-seen.json" 2>/dev/null || echo '[]')" '
+    local dir nd
+    dir=$(task_dir "$1") nd=$(task_note_dir "$1") # code (worktrees) · note (.task/)
+    [[ -s $nd/.task/pr.json ]] || { echo '[]'; return 0; }
+    jq -c --argjson seen "$(cat "$nd/.task/pr-seen.json" 2>/dev/null || echo '[]')" '
         [.prs[] | .repo as $r | .number as $n | .me as $me | .comments[] |
-         select(.author != $me and (.id as $i | $seen | index($i) | not)) | . + {repo: $r, number: $n}]' "$dir/.task/pr.json"
+         select(.author != $me and (.id as $i | $seen | index($i) | not)) | . + {repo: $r, number: $n}]' "$nd/.task/pr.json"
 }
 
 pr_comments() { # id [--send]: the new comments as the implementer's input (triage); --send prompts it and marks them sent
-    local id=$1 send=${2:-} new msg name dir
-    dir=$(task_dir "$id")
+    local id=$1 send=${2:-} new msg name dir nd
+    dir=$(task_dir "$id") nd=$(task_note_dir "$id") # code (worktrees) · note (.task/)
     new=$(pr_new_comments "$id")
     [[ $(jq length <<<"$new") -gt 0 ]] || { echo "no new PR comments"; return 0; }
     msg="New review comments on the pull request of task $id (round input). Triage each one: a question → write the answer as a draft in .task/drafts/reply-<id>.md (the user posts it with a); a change request → note it in TASK.md and run task ready . build --note \"PR round: <summary>\"; a disagreement → write it in TASK.md Next step for the user. Do not post anything yourself.
@@ -1130,17 +1127,17 @@ $(jq -r '.[] | "- [\(.id)] \(.author) on \(.repo)#\(.number)\(if .path then " \(
     name=$(agent_name_for task "$id" implementer)
     hj agent get "$name" >/dev/null 2>&1 || { echo "no implementer running (task agent $id implementer)"; return 1; }
     hj agent prompt "$name" "$msg" >/dev/null 2>&1 || { echo "could not reach $name"; return 1; }
-    jq -c --argjson new "$new" '. + [$new[].id] | unique' <(cat "$dir/.task/pr-seen.json" 2>/dev/null || echo '[]') >"$dir/.task/pr-seen.json.tmp" &&
-        mv -f "$dir/.task/pr-seen.json.tmp" "$dir/.task/pr-seen.json"
+    jq -c --argjson new "$new" '. + [$new[].id] | unique' <(cat "$nd/.task/pr-seen.json" 2>/dev/null || echo '[]') >"$nd/.task/pr-seen.json.tmp" &&
+        mv -f "$nd/.task/pr-seen.json.tmp" "$nd/.task/pr-seen.json"
     task_log "$id" "PR round: $(jq length <<<"$new") new comments sent to $name"
     echo "sent $(jq length <<<"$new") comments to $name"
 }
 
 pr_drafts() { # id [--post [--yes]]: lists the drafts; --post posts the replies and re-requests review (only with --yes
     # or a terminal confirmation: this writes to GitHub), the nudge is copied (TASK_CLIP, default pbcopy), never posted
-    local id=$1 post=${2:-} yes=${3:-} dir d f cid c wt n reviewers=() r posted=0
-    dir=$(task_dir "$id")
-    d="$dir/.task/drafts"
+    local id=$1 post=${2:-} yes=${3:-} dir nd d f cid c wt n reviewers=() r posted=0
+    dir=$(task_dir "$id") nd=$(task_note_dir "$id") # code (worktrees) · note (.task/)
+    d="$nd/.task/drafts"
     shopt -s nullglob
     local replies=("$d"/reply-*.md) nudge="$d/nudge.md"
     shopt -u nullglob
@@ -1157,7 +1154,7 @@ pr_drafts() { # id [--post [--yes]]: lists the drafts; --post posts the replies 
     mkdir -p "$d/sent"
     for f in "${replies[@]}"; do
         cid=$(basename "$f" .md | sed 's/^reply-//')
-        c=$(jq -c --arg i "$cid" '[.prs[] | .repo as $r | .number as $n | .comments[] | select(.id == $i) | . + {repo: $r, number: $n}][0] // empty' "$dir/.task/pr.json" 2>/dev/null)
+        c=$(jq -c --arg i "$cid" '[.prs[] | .repo as $r | .number as $n | .comments[] | select(.id == $i) | . + {repo: $r, number: $n}][0] // empty' "$nd/.task/pr.json" 2>/dev/null)
         [[ -n $c ]] || { echo "skipped $cid: not in the PR comments"; continue; }
         wt="$dir/$(jq -r .repo <<<"$c")"
         n=$(jq -r .number <<<"$c")
@@ -1178,7 +1175,7 @@ pr_drafts() { # id [--post [--yes]]: lists the drafts; --post posts the replies 
         printf '%s\n' "${reviewers[@]}" | sort -u | jq -R 'split(" ") | {pr: .[0], reviewer: .[1]}' | jq -s \
             '{at: (now | floor), prs: (group_by(.pr) | map({pr: .[0].pr, reviewers: map(.reviewer)})),
               reviewers: (map(.reviewer) | unique), repo: (.[0].pr | split("#")[0]), number: (.[0].pr | split("#")[1] | tonumber)}' \
-            >"$dir/.task/pr-posted.json"
+            >"$nd/.task/pr-posted.json"
         task_log "$id" "PR round: $posted replies posted, review re-requested ($(printf '%s\n' "${reviewers[@]}" | sort -u | paste -sd';' -))"
     fi
     if [[ -f $nudge ]]; then
@@ -1197,15 +1194,15 @@ print(h)' "$1"
 }
 
 pr_nudge_check() { # id: 24 working hours after the last post with no new comment → a nudge draft (copied with a)
-    local id=$1 dir p at
-    dir=$(task_dir "$id")
-    p="$dir/.task/pr-posted.json"
-    [[ -s $p && ! -f $dir/.task/drafts/nudge.md ]] || return 0
+    local id=$1 dir nd p at
+    dir=$(task_dir "$id") nd=$(task_note_dir "$id") # code (worktrees) · note (.task/)
+    p="$nd/.task/pr-posted.json"
+    [[ -s $p && ! -f $nd/.task/drafts/nudge.md ]] || return 0
     at=$(jq -r .at "$p")
     (($(work_hours_since "$at") >= ${TASK_NUDGE_HOURS:-24})) || return 0
     [[ $(jq --argjson at "$at" '[.[] | select((.at // "") | fromdateiso8601? // 0 | . > $at)] | length' <<<"$(pr_new_comments "$id")") == 0 ]] || return 0
-    mkdir -p "$dir/.task/drafts"
-    jq -r '"Hi \(.reviewers | map("@" + .) | join(" ")), a gentle reminder: I answered your comments on \(if .prs then (.prs | map(.pr) | join(", ")) else "\(.repo)#\(.number)" end). Could you take another look when you have a moment? Thanks!"' "$p" >"$dir/.task/drafts/nudge.md"
+    mkdir -p "$nd/.task/drafts"
+    jq -r '"Hi \(.reviewers | map("@" + .) | join(" ")), a gentle reminder: I answered your comments on \(if .prs then (.prs | map(.pr) | join(", ")) else "\(.repo)#\(.number)" end). Could you take another look when you have a moment? Thanks!"' "$p" >"$nd/.task/drafts/nudge.md"
     task_log "$id" "PR round: no answer for ${TASK_NUDGE_HOURS:-24} working hours; nudge drafted (a copies it)"
 }
 
@@ -1214,7 +1211,7 @@ cycle_tick_step() { # id [--sync]: the ship tick of `baton watch`, which checked
     local id=${1:?usage: task __cycle-tick <id> [--sync]} s
     s=$(space_of_id "$id")
     [[ -n $s ]] && use_space "$s"
-    [[ -f $(task_dir "$id")/TASK.md ]] || die "no task $id"
+    [[ -f $(task_md "$id") ]] || die "no task $id"
     [[ ${2:-} == --sync ]] && { pr_sync "$id" >/dev/null 2>&1 || true; }
     pr_nudge_check "$id" 2>/dev/null || true
 }
@@ -1222,7 +1219,7 @@ cycle_tick() { # id: what the cycle panel does on its own each second: in pr, re
     # seconds (in the background) and draft a nudge when one is due
     local id=$1 dir f lock
     [[ $(state_read "$id" | jq -r '.stage // ""') == ship ]] || return 0
-    dir=$(task_dir "$id")
+    dir=$(task_note_dir "$id")
     f="$dir/.task/pr.json"
     if [[ ! -s $f ]] || (($(date +%s) - $(mtime "$f") >= ${TASK_PR_CACHE_TTL:-300})); then
         lock="$dir/.task/pr.sync.lock"
@@ -1240,7 +1237,7 @@ cmd_pr() { # <id|.> sync | comments [--send] | drafts [--post [--yes]] | body [-
     cycle_id "$id"
     id=$CYCLE_ID
     case $sub in
-    sync) pr_sync "$id" && info "$(task_label "$id"): PR state refreshed ($(jq -r '[.prs[].comments[]] | length' "$(task_dir "$id")/.task/pr.json") comments$(jq -r 'if .stale then ", stale: gh failed" else "" end' "$(task_dir "$id")/.task/pr.json"))" ;;
+    sync) pr_sync "$id" && info "$(task_label "$id"): PR state refreshed ($(jq -r '[.prs[].comments[]] | length' "$(task_note_dir "$id")/.task/pr.json") comments$(jq -r 'if .stale then ", stale: gh failed" else "" end' "$(task_note_dir "$id")/.task/pr.json"))" ;;
     comments) pr_comments "$id" "${1:-}" ;;
     drafts) pr_drafts "$id" "${1:-}" "${2:-}" ;;
     body) cmd_pr_body "$id" "$@" ;;
@@ -1254,7 +1251,7 @@ cmd_pr_body() { # <id|.> [--post [--yes]]: the PR description: summary + the cha
     cycle_id "$id"
     id=$CYCLE_ID
     dir=$(task_dir "$id")
-    md="$dir/TASK.md"
+    md=$(task_md "$id")
     ticket=$(fm_get "$md" ticket)
     if [[ $ticket == */*#* ]]; then closes="Closes $ticket" # GitHub closes the issue when the PR merges
     elif [[ $TASK_SPACE == work && $ticket =~ ^[0-9]+$ ]]; then closes="AB#$ticket"; fi # Azure Boards links the PR

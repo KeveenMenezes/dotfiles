@@ -8,22 +8,26 @@ set -euo pipefail
 input=$(cat || true)
 [[ ${TASK_STOP_HOOK:-on} == off ]] && exit 0 # (tests: real agents must not act on a reminder)
 [[ $(jq -r '.stop_hook_active // false' <<<"$input" 2>/dev/null) == true ]] && exit 0
-dir=$(jq -r '.cwd // empty' <<<"$input" 2>/dev/null || true)
-dir=${dir:-$PWD}
-while [[ $dir != / && ! -f $dir/TASK.md ]]; do dir=$(dirname "$dir"); done
+cwd=$(jq -r '.cwd // empty' <<<"$input" 2>/dev/null || true)
+lib="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.."
+# shellcheck source=note.sh
+. "$lib/hooks/note.sh"
+hook_note "${cwd:-$PWD}" || exit 0
+md=$HOOK_NOTE
+hook_is_epic "$md" && exit 0
+dir=${md%/*} # the note's folder: TASK.md or <id>.md (notes vault), with .task/ beside it
 state="$dir/.task/state.json"
-[[ -f $dir/TASK.md && -s $state ]] || exit 0
+[[ -s $state ]] || exit 0
 stage=$(jq -r '.stage // ""' "$state")
 round=$(jq -r '.rounds // 0' "$state")
 case $stage in done | discarded | paused | descartada | pausada) exit 0 ;; esac
-lib="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.."
 mem() { # memory.py's commands through baton when it is in PATH (task/baton.sh); TASK_BATON=0 keeps memory.py
     if [[ ${TASK_BATON:-} != 0 ]] && command -v "${TASK_BATON_BIN:-baton}" >/dev/null 2>&1; then
         "${TASK_BATON_BIN:-baton}" "$@"
     else python3 -I "$lib/memory.py" "$@"; fi
 }
 # the generated part of Next step (stage, pending criteria, findings, PR): on every stop, reminded or not
-bash "$lib/cycle-summary.sh" --block "$dir" 2>/dev/null | mem next "$dir/TASK.md" 2>/dev/null || true
+bash "$lib/cycle-summary.sh" --block "$dir" 2>/dev/null | mem next "$md" 2>/dev/null || true
 # an invalid baton config.toml stops every baton command, so the hooks' Log lines above are lost: say so once
 if [[ ${TASK_BATON:-} != 0 ]] && command -v "${TASK_BATON_BIN:-baton}" >/dev/null 2>&1 \
     && [[ $("${TASK_BATON_BIN:-baton}" help 2>/dev/null) == *$'\n  config '* ]]; then
@@ -48,6 +52,6 @@ else
     reason="Task cycle (stage $stage, round $round): before you stop, rewrite the first line of TASK.md's Next step: one sentence in English on where it stands and what comes next (the block under it is written by task; talk to the user in their own language)$map, and if the $stage work is done call task ready . <next> --note \"<what is done>\". If nothing changed, just stop."
 fi
 # memory over the size limit (task lint): one line, same once-per-stage marker; never moves anything itself
-lint=$(mem lint --brief "$dir/TASK.md" 2>/dev/null | head -1 || true)
+lint=$(mem lint --brief "$md" 2>/dev/null | head -1 || true)
 [[ -n $lint ]] && reason+=" Also: $lint. Move long sections (PR reviews, inventories) to analises/*.md with a link; keep Next step short."
 jq -n --arg r "$reason" '{decision: "block", reason: $r}'

@@ -1,9 +1,14 @@
 # Template for ~/.config/task/config.sh (the real one is not versioned: it has work paths).
 #   mkdir -p ~/.config/task && cp task/config.sh.example ~/.config/task/config.sh
 
-# Where the task folders live (one per task: TASK.md + one worktree per repository).
-# Inside an Obsidian vault, TASK.md becomes a note.
+# Where the task folders live (one per task: one worktree per repository, CLAUDE.md, .claude/; and TASK.md while
+# the task's note is not in the notes vault).
 TASK_ROOT="$HOME/Documents/empresa/tasks"
+# The notes vault (optional; open it in Obsidian): the notes leave the code folders and live as
+# <vault>/tasks/<id>/<id>.md (+ <id>.log.md, .task/, analises/) and <vault>/epics/<id>/<id>.md; the code stays in
+# $TASK_ROOT/<id>. Set: task new / epic new write there and `task doctor migrate --all --apply` moves the old ones
+# (both layouts work meanwhile). Empty: everything stays in $TASK_ROOT, as before.
+TASK_NOTES=""
 
 # Where the main repository clones live (task new --repo <name> uses $TASK_REPOS_DIR/<name>)
 TASK_REPOS_DIR="$HOME/Documents/empresa/projects"
@@ -13,6 +18,7 @@ TASK_REPOS_DIR="$HOME/Documents/empresa/projects"
 TASK_PERSONAL_ROOT="$HOME/Documents/personal/tasks"
 TASK_PERSONAL_REPOS_DIR="$HOME/Documents/personal/projects"
 TASK_PERSONAL_BRANCH_PREFIX=feat
+TASK_PERSONAL_NOTES="" # the personal space's notes vault (as TASK_NOTES)
 
 # GitHub organizations of the work account: their repositories use the work folder's gh account (its direnv),
 # every other owner the personal one; a task on a GitHub issue goes to the space where the repo is cloned

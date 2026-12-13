@@ -24,7 +24,7 @@ cmd_relink() {
     require_task "$id"
     local dir md busy title state kind new newdir oldenc newenc roles=() r u pane _ steps=() wt main
     dir=$(task_dir "$id")
-    md="$dir/TASK.md"
+    md=$(task_md "$id")
     busy=$(task_busy "$id" agents 2>/dev/null | grep '^agent:' || true)
     [[ -z $busy ]] || die "$id: an agent is busy, nothing changed — $(sed 's/^agent: //' <<<"$busy" | paste -sd';' -)"
     # the ticket and its title
@@ -60,7 +60,12 @@ cmd_relink() {
             [[ -e $wt/.git ]] || continue
             steps+=("git worktree move $wt → $newdir/$(basename "$wt") (branch $(git -C "$wt" branch --show-current) unchanged)")
         done
-        steps+=("move the rest of $dir (TASK.md, .task/, .claude/…) to $newdir; symlink $id → $new")
+        if note_migrated "$md"; then
+            steps+=("move the rest of $dir (CLAUDE.md, .claude/…) to $newdir; symlink $id → $new")
+            steps+=("move the note's folder ${md%/*} → ${md%/*/*}/$new ($id.md → $new.md, $id.log.md → $new.log.md)")
+        else
+            steps+=("move the rest of $dir (TASK.md, .task/, .claude/…) to $newdir; symlink $id → $new")
+        fi
         oldenc=$(relink_enc "$dir") newenc=$(relink_enc "$newdir")
         while IFS= read -r a; do steps+=("transcripts: $a → ${a/$oldenc/$newenc} (a symlink stays)"); done < <(relink_transcripts "$oldenc" "$dir")
         steps+=("TASK.md heading and CLAUDE.md for $new; herdr label $(task_label "$new")")
@@ -98,7 +103,18 @@ cmd_relink() {
             [[ -e ${a/$oldenc/$newenc} ]] && continue
             mv "$a" "${a/$oldenc/$newenc}" && ln -s -- "$(basename "${a/$oldenc/$newenc}")" "$a"
         done <<<"$tlist"
-        md="$newdir/TASK.md"
+        if note_migrated "$md"; then # the vault note's folder and files take the new id (no symlink in the vault)
+            local nd=${md%/*} nnd="${md%/*/*}/$new"
+            [[ -e $nnd ]] && die "$nnd already exists (the code moved to $newdir; move the note by hand)"
+            mv "$nd" "$nnd"
+            mv "$nnd/$id.md" "$nnd/$new.md"
+            [[ -f $nnd/$id.log.md ]] && mv "$nnd/$id.log.md" "$nnd/$new.log.md"
+            md="$nnd/$new.md"
+            perl -pi -e "s/\\[\\[\\Q$id\\E\\.log\\]\\]/[[$new.log]]/g" "$md" # the Log's pointer to the old entries
+            write_claude_settings "$newdir" "$md"
+        else
+            md="$newdir/TASK.md"
+        fi
         perl -0pi -e "s/^# \\Q$id\\E\$/# $new/m" "$md"
         write_task_claude_md "$new" 2>/dev/null || true
         mem_log "$md" "relinked to $ticket, renamed from $id"
@@ -106,9 +122,9 @@ cmd_relink() {
         mem_log "$md" "linked to $ticket"
     fi
     [[ $kind == azure ]] && { az_link_task "$new" >/dev/null 2>&1 || warn "$new: Azure epic link not refreshed"; }
-    [[ -n $olde && -d $(epic_dir "$olde") ]] && refresh_epic_block "$olde"
+    [[ -n $olde && -f $(epic_md "$olde") ]] && refresh_epic_block "$olde"
     olde=$(fm_get "$md" epic)
-    [[ -n $olde && -d $(epic_dir "$olde") ]] && refresh_epic_block "$olde"
+    [[ -n $olde && -f $(epic_md "$olde") ]] && refresh_epic_block "$olde"
     for r in "${roles[@]}"; do # back on screen, each by its session id, in the new folder
         ("$SELF" agent "$new" "$r" >/dev/null 2>&1) || warn "could not resume the $r of $new (task agent $new $r)"
     done

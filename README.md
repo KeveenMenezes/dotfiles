@@ -32,7 +32,7 @@ This repository contains configuration files and scripts for customizing your de
 
 - **claude/skills/** — Claude Code skills linked into `~/.claude/skills`: `background-panes` (live panes for background jobs), `run-panes` (apps the user asked to run by hand: each in its own pane of a `run` tab, `run-pool.sh up|wait|focus|status|read|restart|stop`; they keep running after the agent), `multi-agent-panes` (one monitor pane per subagent) and `stacked-branches` (the checks before rebasing a branch whose base PR was merged; moved out of the global CLAUDE.md, which keeps one line). The official `herdr` skill is generated from the installed binary, not versioned.
 
-- **bin/task** + **task/** — work organized as Epic → Task → role agents (see [Tasks](#tasks)). `task/lib.sh` holds the herdr/git helpers, `task/epic.sh` epics, spaces and role agents, `task/layout.sh` where tasks live in herdr (park, auto-park, WIP, bg tab, relayout), `task/board.sh` the live board, `task/roles/` the role prompts, `task/templates/` TASK.md / EPIC.md / CLAUDE.md, `task/memory.py` Log rotation and size limits (baton's when installed), `task/baton.sh` the hand-off to baton (`TASK_BATON`), `task/hooks/session-start.sh` the hook that brings the epic's Goal and Shared decisions (and TASK.md after a compaction) into the agents, `task/hooks/post-tool.sh` the hook that writes the Log lines and checks TASK.md's size, `task/cycle-summary.sh` the cycle summary (briefings, session start, the Next step block), `task/watch.sh` + `task/launchd/` the `task watch` daemon, `task/stats.py` the token report, `task/tests/e2e.sh` the end-to-end test, `task/tests/unit.sh` the unit test (no herdr, no Claude), `task/config.sh.example` the template for `~/.config/task/config.sh`.
+- **bin/task** + **task/** — work organized as Epic → Task → role agents (see [Tasks](#tasks)). `task/lib.sh` holds the herdr/git helpers, `task/epic.sh` epics, spaces and role agents, `task/layout.sh` where tasks live in herdr (park, auto-park, WIP, bg tab, relayout), `task/board.sh` the live board, `task/roles/` the role prompts, `task/templates/` TASK.md / EPIC.md / CLAUDE.md, `task/memory.py` Log rotation and size limits (baton's when installed), `task/baton.sh` the hand-off to baton (`TASK_BATON`), `task/hooks/session-start.sh` the hook that brings the epic's Goal and Shared decisions (and TASK.md after a compaction) into the agents, `task/hooks/post-tool.sh` the hook that writes the Log lines and checks TASK.md's size, `task/cycle-summary.sh` the cycle summary (briefings, session start, the Next step block), `task/watch.sh` + `task/launchd/` the `task watch` daemon, `task/stats.py` the token report, `task/tests/e2e.sh` the end-to-end test, `task/tests/unit.sh` the unit test (no herdr, no Claude), `task/tests/vault.sh` the notes vault in both layouts and `task doctor migrate`, `task/hooks/note.sh` how the hooks find a note in either layout, `task/config.sh.example` the template for `~/.config/task/config.sh`.
 
 - **bin/pr-view** — PR panel for the terminal (fzf + delta): header with state, review, CI and size; Description, Checks, Comments and one entry per file with its diff in the preview; actions to open the task, review with Claude or open the browser. Used by Ctrl+click, `prefix ctrl+r` and gh-dash `V`.
 
@@ -365,6 +365,18 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   `epic:`, `parent:` and one `session_<role>` per agent in the front matter), a `CLAUDE.md` that imports it,
   `.claude/settings.json` with the SessionStart, PostToolUse and Stop hooks, and one git worktree per repository on
   `<prefix>/<ticket>/<slug>`.
+- **Notes vault (task v2 storage, baton ADR 0007):** with `TASK_NOTES` set (`TASK_PERSONAL_NOTES` for the personal
+  space; passed to baton as `BATON_NOTES`) the notes leave the code folders: a task's note is
+  `$TASK_NOTES/tasks/<id>/<id>.md` (with `<id>.log.md`, `.task/`, `analises/`), an epic's
+  `$TASK_NOTES/epics/<id>/<id>.md`, and the front matter says `epic: "[[<epic>]]"`, so the vault opens in Obsidian
+  as a small epic ↔ task graph with no code in it. The code folders stay (`$TASK_ROOT/<id>/` with the worktrees,
+  `CLAUDE.md` and `.claude/`; `$TASK_ROOT/_epics/<id>/` for the controller), so agents keep their working folder and
+  resume their sessions. Their CLAUDE.md names the note instead of importing it, `.claude/settings.json` lists the
+  note's folder in `permissions.additionalDirectories` (read and edit without a prompt; the hooks find the note
+  there), and the SessionStart hook brings the note in on every start. Both layouts work at once; `task new` and
+  `task epic new` use the vault when it is set. `task doctor migrate [<id>…|--all] [--apply]` (baton) moves the
+  older tasks and epics: a dry run first, idempotent, and it leaves a task alone while one of its agents is working.
+  Other files in the folder (qa/, inputs, credentials) stay with the code.
 - **200k window for role agents:** `opus`/`sonnet` run with a 1M window by default; every role agent starts with
   `--settings task/roles/settings-200k.json` (`CLAUDE_CODE_DISABLE_1M_CONTEXT=1`), so auto-compaction plus the
   TASK.md / EPIC.md the SessionStart hook re-injects keep sessions short. `TASK_1M_<role>=1` keeps 1M for a role.
@@ -579,6 +591,7 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
 | `task agent <id> [implementer\|tester\|reviewer] [--focus]` / `task agent <epic> controller` | Starts or finds a role agent (same session every time) and prints its herdr name |
 | `task epic list\|open <epic> [--agent]\|pick` | Epics / the epic's control tab: hub pane, + the controller with `--agent` (task tabs come on demand) |
 | `task watch [--once] [--interval S]` / `task watch install\|uninstall\|status` | The daemon: epic sync, auto-park, PR sync/nudge of tasks in ship, blocked-agent notifications; the launchd agent |
+| `task doctor migrate [<id>…\|--all] [--apply]` | Moves notes into the vault (`TASK_NOTES`): note, log, `.task/`, `analises/`; dry run unless `--apply` (baton) |
 | `task epic sync [--all\|ids]` | Links tasks to their epics (Azure / GitHub), refreshes upstream state and the EPIC.md task lists |
 | `task epic new --github owner/repo "title" [--short S]` | Personal epic: issue labeled `epic` (issues must be enabled on the repository) |
 | `task add-repo <id> <repo> [--variant V \| --branch B]` | One more worktree |
@@ -601,7 +614,9 @@ layout, park / auto-park / WIP, the board (data and keys), the bg tab with the b
 and the relayout plan. `E2E_GROUPS_BIN=<herdr with --group>` adds the workspace-per-task checks on a second
 isolated session (`tkg`); without it they are reported as skipped. baton (`TASK_BATON`): `unit.sh` and `e2e.sh` pass in
 both modes; `task/tests/baton-parity.sh <baton>` runs the delegated commands both ways on twin roots and diffs the
-files and output, `baton-real.sh <baton>` compares the summary and the memory commands on this machine's notes
+files and output (`… task|direct old|vault`: the vault layout too), `vault.sh [<baton>]` checks the notes vault: both
+layouts at once, task/epic new, the hooks, epic sync and move, `task doctor migrate` (with a baton) and the vault's
+links (no herdr, no Claude), and `e2e.sh` starts a real agent on a vault task, `baton-real.sh <baton>` compares the summary and the memory commands on this machine's notes
 (copies) and the reads (status, list, board, hub, stats, the cached PR lines), and `baton-concurrency.sh <baton>` runs baton and the bash path at once on one task.
 
 gh-dash keys: `N` new issue + task (anywhere), `T` the selected issue's or PR's task, `I` review the PR with Claude,

@@ -10,7 +10,9 @@ every turn. Long sessions mixing topics show up as a high average and many compa
 Also counts the agents' calls of `task` itself, per subcommand ("accept list", "log", "stage"…) and per role, from
 the Bash tool calls in the transcripts: what is still done by hand that code could do.
 
-Usage: task stats [--days N] [--json] [--save]   (env from bin/task: TASK_ROOTS, TASK_CLAUDE_DIRS)
+Usage: task stats [--days N] [--json] [--save]   (env from bin/task: TASK_ROOTS, TASK_VAULTS, TASK_CLAUDE_DIRS)
+TASK_VAULTS is colon-separated and positional to TASK_ROOTS: the notes vault of each root ("" for none), where a
+migrated note lives as <vault>/tasks/<id>/<id>.md (the code stays in <root>/<id>); the vault wins.
 """
 import argparse
 import glob
@@ -38,33 +40,53 @@ def front_matter(path):
             break
         m = re.match(r"^([A-Za-z_]+):\s*(.*)$", line)
         if m:
-            fm[m.group(1)] = m.group(2).strip().strip('"')
+            v = m.group(2).strip().strip('"')
+            if v.startswith("[[") and v.endswith("]]"):  # a vault note's epic: "[[<id>]]"
+                v = v[2:-2].split("|")[0]
+            fm[m.group(1)] = v
     return fm
 
 
-def index_roles(roots):
-    """session uuid -> (kind, id, role); folder -> (kind, id)"""
-    by_session, by_dir = {}, {}
-    for root in roots:
-        for md in glob.glob(os.path.join(root, "*", "TASK.md")):
+def notes(roots, vaults, kind):
+    """-> [(id, note, note folder, code folder)] of every task (kind "task") or epic ("epic") in both layouts:
+    the vault's first, then the old ones not seen (an old name left by task relink --rename is a link: skipped)."""
+    out, seen = [], set()
+    for i, root in enumerate(roots):
+        vault = vaults[i] if i < len(vaults) else ""
+        sub, old, code = ("tasks", "TASK.md", root) if kind == "task" else ("epics", "EPIC.md", os.path.join(root, "_epics"))
+        if vault:
+            for md in sorted(glob.glob(os.path.join(vault, sub, "*", "*.md"))):
+                d = os.path.dirname(md)
+                n = os.path.basename(d)
+                if os.path.basename(md) == n + ".md" and (root, n) not in seen:
+                    seen.add((root, n))
+                    out.append((n, md, d, os.path.join(code, n)))
+        for md in sorted(glob.glob(os.path.join(code, "*", old))):
             d = os.path.dirname(md)
-            if os.path.islink(d):  # an old name left by task relink --rename
+            n = os.path.basename(d)
+            if os.path.islink(d) or (root, n) in seen:
                 continue
-            tid = os.path.basename(d)
-            by_dir[d] = ("task", tid)
-            for k, v in front_matter(md).items():
-                for prefix in ("session_", "previous_"):
-                    if k.startswith(prefix) and v:
-                        for sid in v.split(","):
-                            by_session[sid.strip()] = ("task", tid, k[len(prefix):])
-        for md in glob.glob(os.path.join(root, "_epics", "*", "EPIC.md")):
-            d = os.path.dirname(md)
-            eid = os.path.basename(d)
-            by_dir[d] = ("epic", eid)
-            fm = front_matter(md)
-            for sid in ",".join(filter(None, [fm.get("session_controller"), fm.get("previous_controller")])).split(","):
-                if sid:
-                    by_session[sid.strip()] = ("epic", eid, "controller")
+            seen.add((root, n))
+            out.append((n, md, d, d))
+    return out
+
+
+def index_roles(roots, vaults=()):
+    """session uuid -> (kind, id, role); folder -> (kind, id) (the code folder: where the sessions run)"""
+    by_session, by_dir = {}, {}
+    for tid, md, _, d in notes(roots, vaults, "task"):
+        by_dir[d] = ("task", tid)
+        for k, v in front_matter(md).items():
+            for prefix in ("session_", "previous_"):
+                if k.startswith(prefix) and v:
+                    for sid in v.split(","):
+                        by_session[sid.strip()] = ("task", tid, k[len(prefix):])
+    for eid, md, _, d in notes(roots, vaults, "epic"):
+        by_dir[d] = ("epic", eid)
+        fm = front_matter(md)
+        for sid in ",".join(filter(None, [fm.get("session_controller"), fm.get("previous_controller")])).split(","):
+            if sid:
+                by_session[sid.strip()] = ("epic", eid, "controller")
     return by_session, by_dir
 
 
@@ -152,9 +174,12 @@ def main():
     ap.add_argument("--save", action="store_true", help="write the summary to <first task root>/_stats/<date>.json")
     a = ap.parse_args()
 
-    roots = [r for r in os.environ.get("TASK_ROOTS", "").split(":") if r]
+    pairs = list(zip(os.environ.get("TASK_ROOTS", "").split(":"),
+                     os.environ.get("TASK_VAULTS", "").split(":") + [""] * 8))
+    roots = [r for r, _ in pairs if r]
+    vaults = [v for r, v in pairs if r]
     claude_dirs = os.environ.get("TASK_CLAUDE_DIRS", "~/.claude ~/.claude-wiipo").split()
-    by_session, by_dir = index_roles(roots)
+    by_session, by_dir = index_roles(roots, vaults)
     cutoff = time.time() - a.days * 86400
 
     sessions, sub_ctx, seen = [], 0, set()
@@ -188,15 +213,14 @@ def main():
     in_task = [s for s in sessions if s["where"] in ("task", "epic")]
     ctl = [s for s in sessions if s["role"] == "controller"]
     tasks_md = []
-    for root in roots:
-        for md in glob.glob(os.path.join(root, "*", "TASK.md")):
-            fm = front_matter(md)
-            if fm.get("status") in ("active", "ativa"):
-                txt = open(md, encoding="utf-8").read()
-                m = re.search(r"^## Next step\n(.*?)(?=^## |\Z)", txt, re.S | re.M)
-                # the agent's own lines only: the block between the auto markers is written by task
-                own = re.sub(r"<!-- auto:start.*?<!-- auto:end -->", "", m.group(1), flags=re.S) if m else ""
-                tasks_md.append(bool(own.strip()))
+    for _, md, _, _ in notes(roots, vaults, "task"):
+        fm = front_matter(md)
+        if fm.get("status") in ("active", "ativa"):
+            txt = open(md, encoding="utf-8").read()
+            m = re.search(r"^## Next step\n(.*?)(?=^## |\Z)", txt, re.S | re.M)
+            # the agent's own lines only: the block between the auto markers is written by task
+            own = re.sub(r"<!-- auto:start.*?<!-- auto:end -->", "", m.group(1), flags=re.S) if m else ""
+            tasks_md.append(bool(own.strip()))
     # the task cycle: hours per stage (exits left out; older stage names counted as their new stage) and per task:
     # lead time build → ship, the user's gates and interventions, tokens, findings, rounds, checks skipped
     norm = {"plan": "build", "dev": "build", "docs": "build", "review": "check", "test": "check", "pr": "ship"}
@@ -206,53 +230,49 @@ def main():
         if x["where"] == "task":
             tokens_by_task[x["id"]] = tokens_by_task.get(x["id"], 0) + x["ctx_total"]
     cyc_tasks, per_stage, rounds, per_task = 0, {}, [], []
-    for root in roots:
-        for sf in glob.glob(os.path.join(root, "*", ".task", "state.json")):
-            if os.path.islink(os.path.dirname(os.path.dirname(sf))):
+    for tid, md, tdir, _ in notes(roots, vaults, "task"):
+        sf = os.path.join(tdir, ".task", "state.json")
+        try:
+            st = json.load(open(sf, encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        log = st.get("stage_log") or []
+        if not any(e.get("stage") for e in log):
+            continue
+        cyc_tasks += 1
+        rounds.append(st.get("rounds", 0))
+        first_build = first_ship = None
+        user = skipped = 0
+        for i, e in enumerate(log):
+            stg = norm.get(e.get("stage"), e.get("stage"))
+            frm = norm.get(e.get("from"), e.get("from"))
+            if e.get("by", "user") == "user":
+                user += 1
+            if stg == "build" and first_build is None:
+                first_build = e.get("ts")
+            if stg == "ship":
+                first_ship = first_ship or e.get("ts")
+                skipped += frm != "check"
+            if not stg or stg in exits or not e.get("ts"):
                 continue
-            try:
-                st = json.load(open(sf, encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
-            log = st.get("stage_log") or []
-            if not any(e.get("stage") for e in log):
-                continue
-            tdir = os.path.dirname(os.path.dirname(sf))
-            tid = os.path.basename(tdir)
-            cyc_tasks += 1
-            rounds.append(st.get("rounds", 0))
-            first_build = first_ship = None
-            user = skipped = 0
-            for i, e in enumerate(log):
-                stg = norm.get(e.get("stage"), e.get("stage"))
-                frm = norm.get(e.get("from"), e.get("from"))
-                if e.get("by", "user") == "user":
-                    user += 1
-                if stg == "build" and first_build is None:
-                    first_build = e.get("ts")
-                if stg == "ship":
-                    first_ship = first_ship or e.get("ts")
-                    skipped += frm != "check"
-                if not stg or stg in exits or not e.get("ts"):
-                    continue
-                end = log[i + 1].get("ts") if i + 1 < len(log) else time.time()
-                per_stage[stg] = per_stage.get(stg, 0) + max((end or e["ts"]) - e["ts"], 0)
-            try:
-                approvals = open(os.path.join(tdir, "TASK.md"), encoding="utf-8").read().count("plan approved by the user")
-            except OSError:
-                approvals = 0
-            try:
-                findings = json.load(open(os.path.join(tdir, ".task", "review.json"), encoding="utf-8"))
-            except (OSError, ValueError):
-                findings = []
-            per_task.append({
-                "task": tid, "stage": norm.get(st.get("stage"), st.get("stage")), "rounds": st.get("rounds", 0),
-                "lead_time_h": round((first_ship - first_build) / 3600, 1) if first_build and first_ship else None,
-                "user_gates": approvals + sum(1 for e in log if norm.get(e.get("stage"), e.get("stage")) == "ship" and e.get("by", "user") == "user"),
-                "user_interventions": user + approvals, "tokens": tokens_by_task.get(tid, 0),
-                "findings": len(findings), "findings_blocking": sum(1 for f in findings if f.get("severity") == "blocking"),
-                "checks_skipped": skipped,
-            })
+            end = log[i + 1].get("ts") if i + 1 < len(log) else time.time()
+            per_stage[stg] = per_stage.get(stg, 0) + max((end or e["ts"]) - e["ts"], 0)
+        try:
+            approvals = open(md, encoding="utf-8").read().count("plan approved by the user")
+        except OSError:
+            approvals = 0
+        try:
+            findings = json.load(open(os.path.join(tdir, ".task", "review.json"), encoding="utf-8"))
+        except (OSError, ValueError):
+            findings = []
+        per_task.append({
+            "task": tid, "stage": norm.get(st.get("stage"), st.get("stage")), "rounds": st.get("rounds", 0),
+            "lead_time_h": round((first_ship - first_build) / 3600, 1) if first_build and first_ship else None,
+            "user_gates": approvals + sum(1 for e in log if norm.get(e.get("stage"), e.get("stage")) == "ship" and e.get("by", "user") == "user"),
+            "user_interventions": user + approvals, "tokens": tokens_by_task.get(tid, 0),
+            "findings": len(findings), "findings_blocking": sum(1 for f in findings if f.get("severity") == "blocking"),
+            "checks_skipped": skipped,
+        })
     by_sub, by_role = {}, {}
     for x in sessions:
         for k, n in x["task_calls"].items():

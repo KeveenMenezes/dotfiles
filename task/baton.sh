@@ -40,6 +40,8 @@ baton_run() { # baton args…: baton with the roots of both spaces, its messages
     for v in "${BATON_PASS[@]}" $(compgen -v TASK_MODEL_) $(compgen -v TASK_EFFORT_) $(compgen -v TASK_1M_); do
         [[ -n ${!v+x} ]] && pass+=("$v=${!v}")
     done
+    local notes="${WORK_NOTES-${TASK_NOTES:-}}${TASK_PERSONAL_ROOT:+:${TASK_PERSONAL_NOTES:-}}" # by position, as the roots
+    [[ $notes == *[!:]* ]] && pass+=("BATON_NOTES=$notes")
     env "${pass[@]}" TASK_ROLES_DIR="${TASK_ROLES_DIR:-${ROLES_DIR:-$DOT/task/roles}}" \
         BATON_ROOTS="${WORK_ROOT:-${TASK_ROOT:-}}${TASK_PERSONAL_ROOT:+:$TASK_PERSONAL_ROOT}" BATON_PROG=task \
         "${TASK_BATON_BIN:-baton}" "$@"
