@@ -199,15 +199,24 @@ eq "--apply: the PostToolUse hook" "$(jq -r '.hooks.PostToolUse[0] | .matcher + 
 has "then nothing to update" "$("$TASK" hooks 2>&1)" 'every task and epic folder is current'
 # from another checkout (a worktree) the hooks still point to the home one (TASK_DOTFILES), when it has them
 # (an older one, without note.sh — the hooks that read the vault layout — is passed over: this checkout's instead)
-mkdir -p "$T/home-dotfiles/task/hooks" && touch "$T/home-dotfiles/task/hooks/"{post-tool,session-start,stop-reminder}.sh
+mkdir -p "$T/home-dotfiles/task/hooks" && touch "$T/home-dotfiles/task/hooks/"{post-tool,session-start,stop-reminder,agent-state}.sh
 TASK_DOTFILES="$T/home-dotfiles" "$TASK" hooks --apply >/dev/null 2>&1
 eq "a home checkout without note.sh: this checkout's hooks" "$(jq -r '.hooks.PostToolUse[0].hooks[0].command' "$A/.claude/settings.json")" "bash $DOT/task/hooks/post-tool.sh"
 touch "$T/home-dotfiles/task/hooks/note.sh"
 TASK_DOTFILES="$T/home-dotfiles" "$TASK" hooks --apply >/dev/null 2>&1
-eq "from a worktree: the hooks of the home checkout" "$(jq -r '[.hooks[][] | .hooks[0].command] | sort | join(",")' "$A/.claude/settings.json")" \
-    "$(H=$(cd "$T/home-dotfiles/task/hooks" && pwd); echo "bash $H/post-tool.sh,bash $H/session-start.sh,bash $H/stop-reminder.sh")"
+eq "from a worktree: the hooks of the home checkout" "$(jq -r '[.hooks[][] | .hooks[0].command] | unique | join(",")' "$A/.claude/settings.json")" \
+    "$(H=$(cd "$T/home-dotfiles/task/hooks" && pwd); echo "bash $H/agent-state.sh,bash $H/post-tool.sh,bash $H/session-start.sh,bash $H/stop-reminder.sh")"
 TASK_DOTFILES="$T/no-dotfiles" "$TASK" hooks --apply >/dev/null 2>&1
 eq "no home checkout: this checkout's hooks" "$(jq -r '.hooks.PostToolUse[0].hooks[0].command' "$A/.claude/settings.json")" "bash $DOT/task/hooks/post-tool.sh"
+eq "every agent event goes to the registry hook" "$(jq -r '[.hooks | to_entries[] | select(any(.value[]; .hooks[0].command | test("agent-state.sh"))) | .key] | join(",")' "$A/.claude/settings.json")" \
+    "SessionStart,UserPromptSubmit,PreToolUse,PermissionRequest,PostToolUse,Notification,Stop,SessionEnd"
+# the registry hook: baton keeps the agent's status; without baton it does nothing and never fails
+ev='{"hook_event_name":"UserPromptSubmit","session_id":"s1","cwd":"/x"}'
+eq "agent-state hook: no baton, exit 0" "$(echo "$ev" | TASK_BATON_BIN="$T/no-baton" bash "$DOT/task/hooks/agent-state.sh"; echo "rc $?")" "rc 0"
+if [[ -n $UNIT_BATON ]]; then
+    echo "$ev" | TASK_BATON_BIN="$UNIT_BATON" BATON_STATE_DIR="$T/state" TMUX_PANE=%3 bash "$DOT/task/hooks/agent-state.sh"
+    eq "agent-state hook: the registry has the agent working" "$(jq -r '.status + " " + .pane' "$T/state/agents/s1.json" 2>&1)" "working %3"
+fi
 
 watch_suite() { # bash | <baton binary>: task watch through the bash (TASK_BATON=0) or through that baton (baton watch)
     local how=$1 out P interp prog

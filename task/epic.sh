@@ -18,12 +18,14 @@ ROLES_DIR="$DOT/task/roles"
 # them, else this checkout's. A task made or synced from a worktree of the dotfiles would otherwise point its hooks
 # there, and they break once that worktree is removed (and `task hooks --apply` from it re-pointed every folder).
 HOOK_DIR="${TASK_DOTFILES:-$HOME/dotfiles}/task/hooks"
-[[ -f $HOOK_DIR/post-tool.sh && -f $HOOK_DIR/session-start.sh && -f $HOOK_DIR/stop-reminder.sh && -f $HOOK_DIR/note.sh ]] ||
-    HOOK_DIR="$DOT/task/hooks" # (note.sh: the hooks that read either layout, ADR 0007)
+[[ -f $HOOK_DIR/post-tool.sh && -f $HOOK_DIR/session-start.sh && -f $HOOK_DIR/stop-reminder.sh && -f $HOOK_DIR/note.sh &&
+    -f $HOOK_DIR/agent-state.sh ]] ||
+    HOOK_DIR="$DOT/task/hooks" # (note.sh: the hooks that read either layout, ADR 0007; agent-state.sh: baton ADR 0008)
 HOOK_DIR=$(cd "$HOOK_DIR" && pwd)
 SESSION_HOOK="$HOOK_DIR/session-start.sh"
 STOP_HOOK="$HOOK_DIR/stop-reminder.sh" # task folders only (it does nothing elsewhere)
 POST_HOOK="$HOOK_DIR/post-tool.sh"     # task folders only: automatic Log lines, TASK.md rotation / size check
+STATE_HOOK="$HOOK_DIR/agent-state.sh"  # the agent's status for baton's registry (mux tmux / none)
 
 WORK_ROOT=$TASK_ROOT
 WORK_NOTES=${TASK_NOTES:-}
@@ -195,7 +197,7 @@ write_claude_settings() { # dir: the hooks (SessionStart brings the note in; Sto
 }
 
 render_settings() { # -> the folder's .claude/settings.json
-    render "$TEMPLATES/settings.json" "HOOK=$SESSION_HOOK" "STOP_HOOK=$STOP_HOOK" "POST_HOOK=$POST_HOOK"
+    render "$TEMPLATES/settings.json" "HOOK=$SESSION_HOOK" "STOP_HOOK=$STOP_HOOK" "POST_HOOK=$POST_HOOK" "STATE_HOOK=$STATE_HOOK"
 }
 
 vault_claude() { # note: stdin (a rendered CLAUDE.md) -> stdout; for a vault note the @TASK.md / @EPIC.md import becomes
