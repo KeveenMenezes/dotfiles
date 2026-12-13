@@ -25,7 +25,9 @@ watch_tick() {
     local c s md id st n=0 agents
     c=$(watch_cache)
     if watch_due "$c/sync.stamp" "${TASK_WATCH_SYNC_EVERY:-900}"; then
-        if (TASK_NO_AUTOPARK=1 epic_sync --all >/dev/null 2>&1); then watch_say "epic sync: done"; else watch_say "epic sync: failed (skipped)"; fi
+        local err
+        if err=$( (TASK_NO_AUTOPARK=1 epic_sync --all >/dev/null) 2>&1); then watch_say "epic sync: done"
+        else watch_say "epic sync: failed ($(sed 's/\x1b\[[0-9;]*m//g' <<<"$err" | grep -v '→' | tail -1))"; fi
     fi
     if watch_herdr; then
         if watch_due "$c/autopark.stamp" "${TASK_AUTOPARK_EVERY:-900}"; then
