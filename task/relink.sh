@@ -111,7 +111,6 @@ cmd_relink() {
             [[ -f $nnd/$id.log.md ]] && mv "$nnd/$id.log.md" "$nnd/$new.log.md"
             md="$nnd/$new.md"
             perl -pi -e "s/\\[\\[\\Q$id\\E\\.log\\]\\]/[[$new.log]]/g" "$md" # the Log's pointer to the old entries
-            write_claude_settings "$newdir" "$md"
         else
             md="$newdir/TASK.md"
         fi

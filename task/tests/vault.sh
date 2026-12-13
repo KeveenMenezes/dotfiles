@@ -91,7 +91,7 @@ has "the old epic lists the vault task" "$(cat "$T/tasks/_epics/$E/EPIC.md")" '`
 c=$(cat "$A/CLAUDE.md")
 hasnt "CLAUDE.md does not import the note" "$c" '^@'
 has "CLAUDE.md says where the note is" "$c" "The note is \`$AN\`"
-eq "settings: the note's folder is an additional directory" "$(jq -r '.permissions.additionalDirectories[0]' "$A/.claude/settings.json")" "$V/tasks/100-alpha"
+check "settings: the same file as an old task's (no additionalDirectories: Claude's trust prompt; the agent gets --add-dir)" cmp -s "$A/.claude/settings.json" "$O/.claude/settings.json"
 check "settings: still no task close" jq -e '.permissions.deny | index("Bash(task close:*)")' "$A/.claude/settings.json"
 eq "task path: the code folder" "$("$TASK" path 100-alpha 2>/dev/null)" "$A"
 out=$(jq -n --arg c "$A/repo-a" '{cwd: $c, source: "startup"}' | bash "$DOT/task/hooks/session-start.sh")
@@ -101,7 +101,7 @@ E2=$(ls "$V/epics" 2>/dev/null | head -1)
 EN="$V/epics/$E2/$E2.md" ED="$T/tasks/_epics/$E2"
 check "epic new: its note in the vault" test -n "$E2" -a -f "$EN"
 check "epic new: its code folder has CLAUDE.md and settings, no EPIC.md" bash -c "test -f '$ED/CLAUDE.md' -a -f '$ED/.claude/settings.json' -a ! -e '$ED/EPIC.md'"
-eq "epic new: settings name its note's folder" "$(jq -r '.permissions.additionalDirectories[0]' "$ED/.claude/settings.json")" "$V/epics/$E2"
+check "epic new: settings with the hooks, no additional directory" bash -c "jq -e '.hooks.SessionStart' '$ED/.claude/settings.json' >/dev/null && ! jq -e '.permissions.additionalDirectories' '$ED/.claude/settings.json'"
 hasnt "epic new: CLAUDE.md does not import the note" "$(cat "$ED/CLAUDE.md")" '^@'
 
 cycle() { # code folder, note folder, label: the cycle commands from the code folder, files checked in the note's
@@ -177,7 +177,7 @@ check "relink: the worktree moved" test -e "$B/repo-a/.git"
 check "relink: no note in the code folder" test ! -e "$B/TASK.md"
 eq "relink: the ticket" "$(fm "$BN" ticket)" "120"
 has "relink: the heading" "$(cat "$BN")" '^# 120-beta$'
-eq "relink: settings name the new note folder" "$(jq -r '.permissions.additionalDirectories[0]' "$B/.claude/settings.json")" "$V/tasks/120-beta"
+has "relink: the hook finds the renamed note" "$(jq -n --arg c "$B/repo-a" '{cwd: $c, source: "startup"}' | bash "$DOT/task/hooks/session-start.sh")" "<file path=\"$BN\">"
 has "relink: CLAUDE.md names the new note" "$(cat "$B/CLAUDE.md")" "$BN"
 eq "relink: the epic from Azure" "$(fm "$BN" epic)" "\"[[$E]]\""
 has "relink: CLAUDE.md names that epic" "$(head -1 "$B/CLAUDE.md")" 'RC9 · Test epic'
@@ -206,7 +206,7 @@ check "--apply: .task moved" test -s "$V/tasks/110-old/.task/state.json" -a ! -e
 check "--apply: the worktree stayed" test -e "$O/repo-a/.git"
 eq "--apply: epic as a wikilink" "$(fm "$ON" epic)" "\"[[$E]]\""
 hasnt "--apply: CLAUDE.md no longer imports" "$(cat "$O/CLAUDE.md")" '^@TASK.md$'
-eq "--apply: settings name the note's folder" "$(jq -r '.permissions.additionalDirectories[0]' "$O/.claude/settings.json")" "$V/tasks/110-old"
+check "--apply: settings.json left as it was" cmp -s "$O/.claude/settings.json" "$T/before-old/.claude/settings.json"
 has "--apply: logged" "$(cat "$ON")" 'notes moved to the vault'
 check "--apply: the old epic moved too" test -f "$V/epics/$E/$E.md" -a ! -e "$T/tasks/_epics/$E/EPIC.md"
 check "--apply: the epic's code folder stays" test -f "$T/tasks/_epics/$E/CLAUDE.md"

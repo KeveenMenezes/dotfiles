@@ -186,19 +186,15 @@ section_first_line() { # file heading -> first non-empty line under "## heading"
     done <"$1"
 }
 
-write_claude_settings() { # dir [note]: the hooks (SessionStart brings the note in; Stop; PostToolUse) and, for a vault
-    # note, its folder in permissions.additionalDirectories
+write_claude_settings() { # dir: the hooks (SessionStart brings the note in; Stop; PostToolUse). The same file in both
+    # layouts: a vault note's folder goes to the agent as --add-dir (role_up), not permissions.additionalDirectories,
+    # which would bring back Claude's trust prompt in every new task folder (ADR 0007)
     mkdir -p "$1/.claude"
-    render_settings "${2:-}" >"$1/.claude/settings.json"
+    render_settings >"$1/.claude/settings.json"
 }
 
-render_settings() { # [note] -> the folder's .claude/settings.json; a vault note's folder is added to
-    # permissions.additionalDirectories right after the deny line (as baton doctor migrate writes it), so the agent
-    # edits the note without a prompt
-    local q=""
-    if [[ -n ${1:-} ]] && note_migrated "$1"; then q=$(jq -Rn --arg d "${1%/*}" '$d'); fi
-    render "$TEMPLATES/settings.json" "HOOK=$SESSION_HOOK" "STOP_HOOK=$STOP_HOOK" "POST_HOOK=$POST_HOOK" |
-        perl -pe 'BEGIN { $q = shift } s/("deny": \["Bash\(task close:\*\)"\])$/$1,\n    "additionalDirectories": [$q]/ if length $q' "$q"
+render_settings() { # -> the folder's .claude/settings.json
+    render "$TEMPLATES/settings.json" "HOOK=$SESSION_HOOK" "STOP_HOOK=$STOP_HOOK" "POST_HOOK=$POST_HOOK"
 }
 
 vault_claude() { # note: stdin (a rendered CLAUDE.md) -> stdout; for a vault note the @TASK.md / @EPIC.md import becomes
@@ -285,7 +281,7 @@ epic_create() { # id source ref short title -> creates the folder if missing
         info "epic created: $id ($4 · $5)"
     fi
     render "$TEMPLATES/CLAUDE-epic.md" "LABEL=$4 · $5" | vault_claude "$md" >"$d/CLAUDE.md"
-    write_claude_settings "$d" "$md"
+    write_claude_settings "$d"
 }
 
 loose_epic() { # the epic of tasks with no epic upstream
@@ -593,6 +589,9 @@ role_up() { # kind(task|epic) id role [--focus] -> prints the herdr agent name o
     # SessionStart hook re-injects do the /clear's job. TASK_1M_<role>=1 keeps the 1M window for that role.
     model_var="TASK_1M_$role"
     [[ ${!model_var:-0} == 1 ]] || args+=(--settings "$ROLES_DIR/settings-200k.json")
+    # a vault note's folder (ADR 0007): read and edited without a prompt. On the command line: in the folder's
+    # settings (permissions.additionalDirectories) Claude would ask the trust question in every new task folder
+    note_migrated "$md" && args+=(--add-dir "${md%/*}")
     if session_exists "$uuid"; then
         args+=(--resume "$uuid")
         info "$name: resuming session $uuid" >&2
@@ -803,7 +802,7 @@ write_task_claude_md() { # id
     local d md
     d=$(task_dir "$1") md=$(task_md "$1")
     render_task_claude "$1" >"$d/CLAUDE.md"
-    write_claude_settings "$d" "$md"
+    write_claude_settings "$d"
 }
 
 render_task_claude() { # id -> the task folder's CLAUDE.md (current space)

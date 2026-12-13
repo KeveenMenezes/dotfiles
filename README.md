@@ -371,9 +371,10 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   `$TASK_NOTES/epics/<id>/<id>.md`, and the front matter says `epic: "[[<epic>]]"`, so the vault opens in Obsidian
   as a small epic ↔ task graph with no code in it. The code folders stay (`$TASK_ROOT/<id>/` with the worktrees,
   `CLAUDE.md` and `.claude/`; `$TASK_ROOT/_epics/<id>/` for the controller), so agents keep their working folder and
-  resume their sessions. Their CLAUDE.md names the note instead of importing it, `.claude/settings.json` lists the
-  note's folder in `permissions.additionalDirectories` (read and edit without a prompt; the hooks find the note
-  there), and the SessionStart hook brings the note in on every start. Both layouts work at once; `task new` and
+  resume their sessions. Their CLAUDE.md names the note instead of importing it (the hooks find the note from that
+  line), the role agents start with `--add-dir <the note's folder>` (read and edit without a prompt; in
+  `.claude/settings.json` an added directory makes Claude ask the trust question in every new task folder), and the
+  SessionStart hook brings the note in on every start. Both layouts work at once; `task new` and
   `task epic new` use the vault when it is set. `task doctor migrate [<id>…|--all] [--apply]` (baton) moves the
   older tasks and epics: a dry run first, idempotent, and it leaves a task alone while one of its agents is working.
   Other files in the folder (qa/, inputs, credentials) stay with the code.

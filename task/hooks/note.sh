@@ -1,14 +1,14 @@
 # shellcheck shell=bash disable=SC2034 # HOOK_NOTE and HOOK_CODE are for the hooks that source this
 # Sourced by the hooks (they do not load the task library): finds a task's or epic's note from a folder, in either
-# layout, with no config — the old one (<folder>/TASK.md, EPIC.md) or the vault one, where the code folder's
-# .claude/settings.json names the note's folder in permissions.additionalDirectories (task new / baton doctor migrate
-# write it) and the note is <that folder>/<id>.md. A folder inside the vault note's own folder works too.
+# layout, with no config — the old one (<folder>/TASK.md, EPIC.md) or the vault one, where the code folder's CLAUDE.md
+# names the note ("The note is `<vault>/tasks/<id>/<id>.md` …": task new / baton doctor migrate write it). A folder
+# inside the vault note's own folder works too.
 
 hook_note_at() { # folder -> its note at that level (fails when none)
-    local d=$1 id=${1##*/} nd
-    if [[ -f $d/.claude/settings.json ]]; then # the vault first: it wins when both layouts exist
-        nd=$(jq -r '.permissions.additionalDirectories[0] // empty' "$d/.claude/settings.json" 2>/dev/null) || nd=""
-        [[ -n $nd && ${nd##*/} == "$id" && -f $nd/$id.md ]] && { echo "$nd/$id.md"; return 0; }
+    local d=$1 id=${1##*/} n
+    if [[ -f $d/CLAUDE.md ]]; then # the vault first: it wins when both layouts exist
+        n=$(sed -n 's/^The note is `\(.*\)` (in the notes vault.*/\1/p' "$d/CLAUDE.md" 2>/dev/null | head -1)
+        [[ ${n##*/} == "$id.md" && -f $n ]] && { echo "$n"; return 0; }
     fi
     case ${d%/*} in */tasks | */epics) [[ -f $d/$id.md ]] && { echo "$d/$id.md"; return 0; } ;; esac
     [[ -f $d/TASK.md ]] && { echo "$d/TASK.md"; return 0; }

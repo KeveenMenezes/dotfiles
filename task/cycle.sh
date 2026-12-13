@@ -977,15 +977,15 @@ cmd_hooks() { # [--apply]: brings every task and epic folder to the current temp
         while read -r -u 3 id; do md=$(task_md "$id")
             d=$(task_dir "$id")
             local tmp
-            tmp=$(mktemp); render_settings "$md" >"$tmp"
+            tmp=$(mktemp); render_settings >"$tmp"
             hooks_sync "$d/.claude/settings.json" "$tmp" hooks
             tmp=$(mktemp); render_task_claude "$id" >"$tmp"
             hooks_sync "$d/CLAUDE.md" "$tmp" claude
         done 3< <(task_ids)
         while read -r -u 3 e; do
             md=$(epic_md "$e") d=$(epic_dir "$e")
-            if note_migrated "$md"; then # a vault epic's code folder: its settings name the note's folder
-                tmp=$(mktemp); render_settings "$md" >"$tmp"
+            if note_migrated "$md"; then # a vault epic's code folder (task epic new / doctor migrate wrote its settings)
+                tmp=$(mktemp); render_settings >"$tmp"
                 hooks_sync "$d/.claude/settings.json" "$tmp" hooks
             fi
             tmp=$(mktemp); render "$TEMPLATES/CLAUDE-epic.md" "LABEL=$(epic_label "$e")" | vault_claude "$md" >"$tmp"
