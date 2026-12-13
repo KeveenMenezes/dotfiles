@@ -1049,7 +1049,7 @@ cmd_log() { # [dir|id] text: a Log entry in TASK.md / EPIC.md; older entries mov
     (($# >= 1)) || die "usage: task log [<dir|id>] \"<text>\""
     (($# >= 2)) && { where=$1; shift; }
     f=$(mem_file_of "$where") || die "no TASK.md or EPIC.md for $where"
-    python3 -I "$TASK_MEMORY_PY" log "$f" "$*"
+    mem log "$f" "$*"
 }
 
 mem_files_all() { # every task and epic memory file of both trees (symlinked old task names skipped)
@@ -1075,7 +1075,7 @@ cmd_lint() { # [dir|id…] [--all]: TASK.md over TASK_MD_MAX_KB (12) / EPIC.md o
         esac
     done
     if ((${#files[@]} == 0)); then f=$(mem_file_of .) || die "no TASK.md or EPIC.md here (task lint --all)"; files=("$f"); fi
-    python3 -I "$TASK_MEMORY_PY" lint "${files[@]}"
+    mem lint "${files[@]}"
 }
 
 mem_busy() { # memory file, agent list JSON -> "role status" of its session_* agents that are working or blocked
@@ -1104,7 +1104,7 @@ cmd_compact_memory() { # [--dry-run] [--include-busy] [id…]: one-shot Log rota
     for f in "${files[@]}"; do
         b=$(mem_busy "$f" "$agents" | paste -sd, -)
         if [[ -n $b ]] && ((!busy_ok)); then skipped+=("${f/#$HOME/\~} ($b)"); continue; fi
-        IFS=$'\t' read -r _ x y m < <(python3 -I "$TASK_MEMORY_PY" rotate "$f" "${rargs[@]}")
+        IFS=$'\t' read -r _ x y m < <(mem rotate "$f" "${rargs[@]}")
         ((ta += x, tb += y, n += m)) || true
         printf '%6.1fK  %6.1fK  %5d  %s\n' "$(bc -l <<<"$x/1024")" "$(bc -l <<<"$y/1024")" "$m" "${f/#$HOME/\~}"
     done

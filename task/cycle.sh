@@ -108,7 +108,7 @@ next_refresh() { # id: rewrites the generated block under TASK.md's "## Next ste
     local d md
     d=$(task_dir "$1") md="$d/TASK.md"
     [[ -f $md && -s $d/.task/state.json ]] || return 0
-    bash "$TASK_CYCLE_SUMMARY" --block "$d" 2>/dev/null | python3 -I "$TASK_MEMORY_PY" next "$md" 2>/dev/null || true
+    bash "$TASK_CYCLE_SUMMARY" --block "$d" 2>/dev/null | mem next "$md" 2>/dev/null || true
 }
 
 cycle_step_ok() { # prev next [check] -> 0 for a usual transition: build → check → ship (build → ship with check no),
@@ -150,6 +150,7 @@ cycle_set_check() { # id yes|no why by: the check decision (at the plan gate it 
 
 cmd_stage() { # <id|.> [stage] [--check yes|no[: why]] [--yes] [--json]: show or set the stage (the user's confirmation;
     # clears `ready`); --check overrides the plan's check decision
+    if baton_on; then baton_cmd stage "$@"; return 0; fi
     local id="" s="" json=0 yes=0 chk="" prev
     while (($#)); do
         case $1 in --json) json=1 ;; --yes | -y) yes=1 ;; --check) chk=${2:-}; shift ;; *) if [[ -z $id ]]; then id=$1; else s=$1; fi ;; esac
@@ -302,6 +303,7 @@ cmd_ready() { # <id|.> <next> [--note text] [--check yes|no[: why]] [--json]: th
     # `ready . check` ends the review (open blocking findings → back to build, else the tester), `ready . build` sends
     # the task back to build (a failed test), `ready . ship` proposes ship (gate 2); in ship, `ready . build` starts a
     # new round by itself. Anything else waits for the user (task stage / y in the panel).
+    if baton_on; then baton_cmd ready "$@"; return 0; fi
     local id="" next="" note="" json=0 st s phase approved chk=""
     while (($#)); do
         case $1 in
@@ -373,6 +375,7 @@ cycle_say_implementer() { # id message: a prompt to the implementer, when it run
 
 cmd_approve() { # <id|.> [--check yes|no]: gate 1 — the user approves the plan and its check decision (the plan's, or
     # --check); the implementer codes, tests and documents without asking
+    if baton_on; then baton_cmd approve "$@"; return 0; fi
     local id="" st chk="" c
     while (($#)); do case $1 in --check) chk=${2:-}; shift ;; *) id=$1 ;; esac; shift; done
     cycle_id "$id"
@@ -403,6 +406,7 @@ cycle_findings_text() { # id -> the open blocking findings in one line (empty wh
 }
 
 cmd_review_finding() { # <id|.> add <blocking|minor> <file[:line]> "summary" | set <fid> open|fixed|accepted | list [--json]
+    if baton_on; then baton_cmd review-finding "$@"; return 0; fi
     local id=${1:-} sub=${2:-} f sha wt
     [[ -n $sub ]] || die 'usage: task review-finding <id> add <blocking|minor> <file[:line]> "summary" | set <fid> open|fixed|accepted | list [--json]'
     shift 2
@@ -465,6 +469,7 @@ accept_write() { # file jq-args… filter: read-modify-write; call it under with
 }
 
 cmd_accept() { # <id|.> add "<description>" [--step "…"]… | pass|fail <aid> [--note "…"] | rm <aid> | list [--json]
+    if baton_on; then baton_cmd accept "$@"; return 0; fi
     local id=${1:-} sub=${2:-} f
     [[ -n $sub ]] || die 'usage: task accept <id|.> add "<description>" [--step "…"]… | pass|fail <aid> [--note "…"] | rm <aid> | list [--json]'
     shift 2
@@ -651,6 +656,7 @@ cmd_migrate_stage() { # [epic] [--apply] | --unset-inferred [--apply] | --lang-e
 
 cmd_map() { # <id|.> add-node|add-edge|set|render [--watch]|mermaid|order|show …
     local id=${1:-} sub=${2:-} f
+    [[ -n $sub && $sub != render ]] && baton_on && { baton_cmd map "$@"; return 0; }
     [[ -n $sub ]] || die "usage: task map <id> add-node|add-edge|set|render [--watch]|mermaid|order|show"
     shift 2
     cycle_id "$id"

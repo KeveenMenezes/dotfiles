@@ -86,6 +86,8 @@ slugify() { # "Ação de Teste" -> acao-de-teste (NFD + strips marks; macOS icon
 
 # ── memory files ─────────────────────────────────────────────────────────────
 TASK_MEMORY_PY="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/memory.py"
+# shellcheck source=baton.sh
+source "${TASK_MEMORY_PY%/*}/baton.sh"
 mem_log() { # TASK.md|EPIC.md text: a Log entry (the newest TASK_LOG_KEEP stay, older ones move to LOG.md)
-    python3 -I "$TASK_MEMORY_PY" log "$1" "$2" || warn "could not write the log of $1"
+    mem log "$1" "$2" || warn "could not write the log of $1"
 }

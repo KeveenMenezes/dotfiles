@@ -17,8 +17,13 @@ stage=$(jq -r '.stage // ""' "$state")
 round=$(jq -r '.rounds // 0' "$state")
 case $stage in done | discarded | paused | descartada | pausada) exit 0 ;; esac
 lib="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.."
+mem() { # memory.py's commands through baton when it is in PATH (task/baton.sh); TASK_BATON=0 keeps memory.py
+    if [[ ${TASK_BATON:-} != 0 ]] && command -v "${TASK_BATON_BIN:-baton}" >/dev/null 2>&1; then
+        "${TASK_BATON_BIN:-baton}" "$@"
+    else python3 -I "$lib/memory.py" "$@"; fi
+}
 # the generated part of Next step (stage, pending criteria, findings, PR): on every stop, reminded or not
-bash "$lib/cycle-summary.sh" --block "$dir" 2>/dev/null | python3 -I "$lib/memory.py" next "$dir/TASK.md" 2>/dev/null || true
+bash "$lib/cycle-summary.sh" --block "$dir" 2>/dev/null | mem next "$dir/TASK.md" 2>/dev/null || true
 marker="$dir/.task/reminded-${stage:-none}-r$round"
 [[ -e $marker ]] && exit 0
 : >"$marker"
@@ -30,6 +35,6 @@ else
     reason="Task cycle (stage $stage, round $round): before you stop, rewrite the first line of TASK.md's Next step: one sentence in English on where it stands and what comes next (the block under it is written by task; talk to the user in their own language)$map, and if the $stage work is done call task ready . <next> --note \"<what is done>\". If nothing changed, just stop."
 fi
 # memory over the size limit (task lint): one line, same once-per-stage marker; never moves anything itself
-lint=$(python3 -I "$lib/memory.py" lint --brief "$dir/TASK.md" 2>/dev/null | head -1 || true)
+lint=$(mem lint --brief "$dir/TASK.md" 2>/dev/null | head -1 || true)
 [[ -n $lint ]] && reason+=" Also: $lint. Move long sections (PR reviews, inventories) to analises/*.md with a link; keep Next step short."
 jq -n --arg r "$reason" '{decision: "block", reason: $r}'

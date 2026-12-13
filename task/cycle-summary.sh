@@ -8,6 +8,10 @@
 set -euo pipefail
 mode=${1:?usage: cycle-summary.sh --line|--block|--brief <task dir>}
 dir=${2:?usage: cycle-summary.sh --line|--block|--brief <task dir>}
+# baton (task/baton.sh) gives the same text when it is in PATH; TASK_BATON=0 keeps this one
+if [[ ${TASK_BATON:-} != 0 ]] && command -v "${TASK_BATON_BIN:-baton}" >/dev/null 2>&1; then
+    exec "${TASK_BATON_BIN:-baton}" summary "$mode" "$dir"
+fi
 t="$dir/.task"
 [[ -s $t/state.json ]] || exit 0
 j() { if [[ -s $1 ]] && jq -e . "$1" >/dev/null 2>&1; then cat "$1"; else echo "$2"; fi; }

@@ -1,0 +1,56 @@
+# shellcheck shell=bash
+# baton (task v2, the Go core: github.com/KeveenMenezes/baton) takes over the data and cycle commands of `task` one
+# by one (strangler, Fase 2): log, lint, compact-memory's rotation, the Next step block, the cycle summary, stage,
+# ready, approve, accept, review-finding and map (not render). baton writes the files and the Log; what only this
+# script can do in herdr (the label, the role agents, notifications, the exits) comes back as effects that run here.
+#   TASK_BATON=1  always baton (an error when it is missing)   TASK_BATON=0  the bash path (memory.py, jq, map.py)
+#   unset         baton when it is in PATH (TASK_BATON_BIN names another binary)
+# The hooks and cycle-summary.sh decide the same way on their own (they do not source this file).
+
+baton_on() { # -> 0 when the commands go to baton
+    [[ ${TASK_BATON:-} == 0 ]] && return 1
+    command -v "${TASK_BATON_BIN:-baton}" >/dev/null 2>&1 && return 0
+    [[ ${TASK_BATON:-} == 1 ]] && die "TASK_BATON=1 but ${TASK_BATON_BIN:-baton} is not in PATH (go install github.com/KeveenMenezes/baton/cmd/baton@latest, or TASK_BATON=0)"
+    return 1
+}
+
+baton_run() { # baton args…: baton with the roots of both spaces and its messages saying `task`
+    BATON_ROOTS="${WORK_ROOT:-${TASK_ROOT:-}}${TASK_PERSONAL_ROOT:+:$TASK_PERSONAL_ROOT}" BATON_PROG=task \
+        command "${TASK_BATON_BIN:-baton}" "$@"
+}
+
+baton_cmd() { # command args…: baton, then the effects it wrote, in order; baton's exit code (the bash die: exit 1)
+    local f rc=0
+    f=$(mktemp "${TMPDIR:-/tmp}/task-effects.XXXXXX")
+    BATON_EFFECTS=$f baton_run "$@" || rc=$?
+    baton_effects "$f"
+    rm -f "$f"
+    ((rc == 0)) || exit "$rc"
+}
+
+baton_effects() { # file: each line is ["id", "kind", args…] (baton internal/cycle Effect); the bash function does it
+    local line id kind
+    [[ -s $1 ]] || return 0
+    while IFS= read -r line <&3; do
+        eval "set -- $(jq -r '@sh' <<<"$line")"
+        id=$1 kind=$2
+        shift 2
+        case $kind in
+        relabel) cycle_relabel "$id" ;;
+        roles) cycle_roles "$id" "$@" ;;
+        exit) cycle_exit "$id" "$@" ;;
+        notify-ready) visual_notify_ready "$id" "$@" ;;
+        say-implementer) cycle_say_implementer "$id" "$@" ;;
+        brief) cycle_brief_role "$id" "$@" ;;
+        park-role) cycle_park_role "$id" "$@" ;;
+        start-tester) cycle_start_tester "$id" ;;
+        map-pane) cycle_map_pane_if_needed "$id" 2>/dev/null || true ;;
+        *) warn "baton: unknown effect '$kind' (a newer baton than this task?)" ;;
+        esac
+    done 3<"$1"
+    return 0
+}
+
+mem() { # memory.py's commands (log, lint, rotate, next) through baton or memory.py
+    if baton_on; then baton_run "$@"; else python3 -I "$TASK_MEMORY_PY" "$@"; fi
+}

@@ -15,7 +15,11 @@ set -uo pipefail
 input=$(cat || true)
 [[ ${TASK_POST_HOOK:-on} == off ]] && exit 0
 lib="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.."
-mem() { python3 -I "$lib/memory.py" "$@"; }
+mem() { # memory.py's commands through baton when it is in PATH (task/baton.sh); TASK_BATON=0 keeps memory.py
+    if [[ ${TASK_BATON:-} != 0 ]] && command -v "${TASK_BATON_BIN:-baton}" >/dev/null 2>&1; then
+        "${TASK_BATON_BIN:-baton}" "$@"
+    else python3 -I "$lib/memory.py" "$@"; fi
+}
 q() { jq -r "$1 // empty" <<<"$input" 2>/dev/null; }
 tool=$(q .tool_name)
 cwd=$(q .cwd)
