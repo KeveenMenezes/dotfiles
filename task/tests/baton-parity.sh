@@ -23,7 +23,8 @@ printf '#!/bin/bash\nexit 1\n' >"$T/bin/herdr"
 chmod +x "$T/bin/herdr"
 export XDG_CACHE_HOME="$T/cache" HERDR_BIN_PATH="$T/bin/herdr" TASK_DOTFILES="$DOT" \
     TASK_DIRENV=0 TASK_NOTIFY=0 TASK_CYCLE_ROLES=0 TASK_VISUAL=0 PATH="$T/bin:$PATH" TASK_LOG_KEEP=4 \
-    BATON_ROOTS="$T/b" BATON_PROG=task TASK_PREFLIGHT=off COLUMNS=1000 TASK_CLAUDE_DIRS="$T/claude"
+    BATON_ROOTS="$T/b" BATON_PROG=task TASK_PREFLIGHT=off COLUMNS=1000 TASK_CLAUDE_DIRS="$T/claude" \
+    BATON_CONFIG="$T/no-config.toml" # never this machine's ~/.config/baton/config.toml
 unset TASK_PERSONAL_ROOT HERDR_ENV
 mkdir -p "$T/a/t1"
 sed -e 's/{{TICKET}}/-/' -e 's/{{TITLE}}/Parity task/' -e 's/{{EPIC}}/-/' -e 's/{{DATE}}/2026-12-12/' -e 's/{{LABEL}}/t1/' \
@@ -184,6 +185,32 @@ if [[ $MODE == task ]]; then
     a=$(run_s sa 0) b=$(run_s sb 1)
     if [[ $a == "$b" ]]; then PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m ready <id> of the other space, roles on\n'
     else FAIL=$((FAIL + 1)); printf '  \033[31m✗\033[0m ready <id> of the other space, roles on\n'; diff <(echo "$a") <(echo "$b") | sed 's/^/    /' | head -20; fi
+fi
+
+# config.toml (ADR 0006 in baton): its [[spaces]] in place of BATON_ROOTS give the same reads; with BATON_ROOTS set the
+# environment wins and a file naming other roots changes nothing (the bash task's case).
+if [[ $("$BATON" help 2>/dev/null) == *$'\n  config '* ]]; then # not grep -q: with pipefail its early exit fails the pipe
+    printf '[[spaces]]\nname = "work"\nroot = "%s"\n' "$T/b" >"$T/config.toml"
+    printf '[[spaces]]\nname = "work"\nroot = "%s"\n' "$T/elsewhere" >"$T/config-other.toml" # no t1 there: it would fail if the file won
+    cfg() { # description, command args…: BATON_ROOTS and no file, against the file alone and against env + another file
+        local d=$1 a b c
+        shift
+        a=$(cd "$T/b/t1" && "$BATON" "$@" 2>&1 | mask; echo "rc ${PIPESTATUS[0]}")
+        b=$(cd "$T/b/t1" && env -u BATON_ROOTS BATON_CONFIG="$T/config.toml" "$BATON" "$@" 2>&1 | mask; echo "rc ${PIPESTATUS[0]}")
+        c=$(cd "$T/b/t1" && BATON_CONFIG="$T/config-other.toml" "$BATON" "$@" 2>&1 | mask; echo "rc ${PIPESTATUS[0]}")
+        if [[ $a == "$b" && $a == "$c" ]]; then PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m config.toml: %s\n' "$d"
+        else FAIL=$((FAIL + 1)); printf '  \033[31m✗\033[0m config.toml: %s\n' "$d"
+            diff <(echo "$a") <(echo "$b") | sed 's/^/    file /' | head -10
+            diff <(echo "$a") <(echo "$c") | sed 's/^/    env+file /' | head -10; fi
+    }
+    cfg "list --all --json" list --all --json
+    cfg "status --all --json" status --all --json
+    cfg "stage by id" stage t1 --json
+    cfg "accept list by id" accept t1 list --json
+    printf 'mux = "screen"\n' >"$T/config-bad.toml"
+    e=$(cd "$T/b/t1" && BATON_CONFIG="$T/config-bad.toml" "$BATON" stage t1 2>&1; echo "rc $?")
+    if [[ $e == *"$T/config-bad.toml"*'mux = "screen"'* && $e == *"rc 1" ]]; then PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m config.toml: an invalid file stops a command, naming it\n'
+    else FAIL=$((FAIL + 1)); printf '  \033[31m✗\033[0m config.toml: an invalid file stops a command, naming it — %s\n' "$e"; fi
 fi
 
 # An older baton in PATH (a 2a one: no status, list, stats or tracker): those stay on the bash path instead of failing,

@@ -400,6 +400,12 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   hidden `task __cycle-tick <id> [--sync]`). `TASK_BATON=0` keeps the bash path, `TASK_BATON=1` requires baton, `TASK_BATON_BIN` picks the
   binary. A command the installed baton does not list in `baton help` (an older one) stays on the bash path until
   it is reinstalled. Both write the same files under the same locks while the port goes on.
+  baton has its own config, `~/.config/baton/config.toml` (`baton config init`, `check`, `show`: spaces with root,
+  repos, tracker and accounts, roles, limits, watch), so it also runs without this script; when `task` calls it the
+  environment wins (`BATON_ROOTS` and the values `task/baton.sh` passes), so `config.sh` stays the source for `task`.
+  A value `config.sh` sets but does not pass to baton (it sets them without export, e.g. `TASK_MODEL_<role>`) is
+  taken from `config.toml` when there; `baton config show` says where each value came from. An invalid
+  `config.toml` stops every baton command (`baton config check` names the error).
 - **Spaces:** work (`TASK_ROOT`, Azure, `feature/`) and personal (`TASK_PERSONAL_ROOT` under
   `~/Documents/personal`, GitHub, `feat/`). The folders' `.envrc` pick the gh and Claude accounts, so agents
   only need the right working folder.

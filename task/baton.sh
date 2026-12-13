@@ -34,7 +34,8 @@ BATON_PASS=(TASK_WORK_GH_ORGS TASK_PERSONAL_REPOS_DIR TASK_BATON_EFFECTS TASK_CY
     TASK_PR_CACHE_TTL TASK_WATCH_INTERVAL TASK_WATCH_SYNC_EVERY TASK_AUTOPARK_EVERY TASK_WATCH_LABEL TASK_DOTFILES)
 
 baton_run() { # baton args…: baton with the roots of both spaces, its messages saying `task`, and the config.sh
-    # settings it reads (BATON_PASS; TASK_ROLES_DIR is this checkout's roles folder unless set)
+    # settings it reads (BATON_PASS; TASK_ROLES_DIR is this checkout's roles folder unless set). They win over baton's
+    # own ~/.config/baton/config.toml, whose [[spaces]] BATON_ROOTS leaves out whole (`baton config show` tells the source)
     local v pass=()
     for v in "${BATON_PASS[@]}" $(compgen -v TASK_MODEL_) $(compgen -v TASK_EFFORT_) $(compgen -v TASK_1M_); do
         [[ -n ${!v+x} ]] && pass+=("$v=${!v}")
