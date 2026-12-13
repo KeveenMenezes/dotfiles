@@ -9,6 +9,7 @@
 # Keys: enter opens/runs · ctrl-o browser · ctrl-t task (baton review) · ctrl-r review with Claude · esc quits
 set -uo pipefail
 export PATH="/opt/homebrew/bin:$HOME/.local/bin:$PATH"
+SELF=$(readlink -f "${BASH_SOURCE[0]}") # fzf's preview and binds run this script again
 
 gh_use_account_for() { # owner/repo: if the active gh account cannot see the repo, exports GH_TOKEN from another logged-in one
     local repo=$1 login token
