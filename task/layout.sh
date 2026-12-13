@@ -32,7 +32,10 @@ layout_mode() { # -> workspaces | tabs
     esac
 }
 
-mtime() { stat -f %m "$1" 2>/dev/null || stat -c %Y "$1" 2>/dev/null || echo 0; }
+# stat's mtime flags: GNU (Linux) -c %Y, BSD (macOS) -f %m; on Linux `stat -f` is the file system's status, so the
+# flag is picked once instead of tried in turn
+if stat -c %Y / >/dev/null 2>&1; then STAT_MTIME=(-c %Y); else STAT_MTIME=(-f %m); fi
+mtime() { stat "${STAT_MTIME[@]}" "$1" 2>/dev/null || echo 0; }
 
 dur() { # seconds -> 3d / 5h / 12m
     local s=$1

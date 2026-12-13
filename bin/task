@@ -44,7 +44,8 @@
 #   task accept <id|.> add "<description>" [--step "…"]… | pass|fail <aid> [--note "…"] | rm <aid> | list [--json]
 #                                            acceptance criteria (.task/acceptance.json, Anthropic's feature_list
 #                                            format); the implementer adds them, only the tester flips pass/fail
-#   task preflight <id|.>                    VPN, DB tunnel, GitHub before the tester (blocked: env until fixed)
+#   task preflight <id|.>                    config.toml [[preflight]] checks and GitHub before the tester (blocked:
+#                                            env until fixed)
 #   task migrate-stage [epic] [--apply]      an empty state (stage not set) for active tasks without one; the stage
 #                                            is never derived from Azure/GitHub (dry run by default)
 #   task migrate-stage --unset-inferred [--apply]   unsets stages an older migrate-stage inferred from upstream

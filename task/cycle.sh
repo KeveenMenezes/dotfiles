@@ -216,8 +216,10 @@ cmd_stage() { # <id|.> [stage] [--check yes|no[: why]] [--yes] [--json]: show or
 
 cycle_role_of() { case $1 in check) echo reviewer ;; build | ship) echo implementer ;; esac; } # check: the tester follows the reviewer
 
-cycle_briefing() { # id stage|plan-approved|test -> the message a role gets when its part starts
-    local id=$1 s=$2 r what f
+cycle_briefing() { # id stage|plan-approved|test -> the message a role gets when its part starts. A baton that runs the
+    # preflight writes it (with the role's brief from ~/.config/baton/config.toml); the bash adds TASK_BRIEF_<role>
+    local id=$1 s=$2 r what f extra
+    if baton_on preflight; then baton_run __briefing "$id" "$s"; return; fi
     r=$(state_read "$id" | jq -r '.rounds // 0')
     case $s in
     build)
@@ -234,9 +236,11 @@ cycle_briefing() { # id stage|plan-approved|test -> the message a role gets when
             what="the user approved the plan. Now write the code, the automated tests and the docs, without asking again. When it is done: task ready . check (the check starts by itself: a fresh reviewer, then the tester)."
         fi ;;
     check) what="fresh review, read-only. Skip style; report only correctness, security, data and behaviour problems. Use the skill agent-skills:code-review-and-quality, and agent-skills:security-and-hardening when the change touches money, auth or personal data. Scope: every repository and branch of the task (production ports too, checked against develop). In a new round first verify every open finding (listed below), then review the diff since its recorded sha. Record each finding: task review-finding . add <blocking|minor> <file[:line]> \"<summary>\"; mark fixed ones: task review-finding . set <id> fixed. When done: task ready . check --note \"review done\" (an open blocking finding sends the task back to build by itself; otherwise the tester starts)." ;;
-    test) what="run every acceptance criterion (listed below; an older task without criteria: the ## Acceptance section of TASK.md) for real and record each one: task accept . pass|fail <id> --note \"<evidence>\" (only you flip them). Skills: agent-skills:test-driven-development (a bug = a failing test first), agent-skills:browser-testing-with-devtools (front ends), postman:api-testing (HTTP); in Wiipo also the swap agent, wsql (read-only DB) and the lookup agent. Write no feature code. All pass: task ready . ship --note \"<evidence>\" (the user decides to ship). A failure: task ready . build --note \"repro: <steps>\" (back to build by itself)." ;;
+    test) what="run every acceptance criterion (listed below; an older task without criteria: the ## Acceptance section of TASK.md) for real and record each one: task accept . pass|fail <id> --note \"<evidence>\" (only you flip them). Skills: agent-skills:test-driven-development (a bug = a failing test first), agent-skills:browser-testing-with-devtools (front ends), postman:api-testing (HTTP). Write no feature code. All pass: task ready . ship --note \"<evidence>\" (the user decides to ship). A failure: task ready . build --note \"repro: <steps>\" (back to build by itself)." ;;
     ship) what="prepare the pull request: task pr-body . gives the description (posting needs the user's approval). Colleague comments come to you as input; a change they ask for: task ready . build --note \"PR round: <summary>\" (back to build by itself)." ;;
     esac
+    case $s in test) extra=TASK_BRIEF_tester ;; check) extra=TASK_BRIEF_reviewer ;; *) extra=TASK_BRIEF_implementer ;; esac
+    [[ -z ${!extra:-} ]] || what+=" ${!extra}"
     printf 'Task %s, %s%s. Your part: %s Keep the first line of TASK.md Next step current (one sentence, in English; the block under it is written by task); talk to the user in their own language (usually Brazilian Portuguese).' "$id" "$s" "$( ((r > 0)) && echo " (round $r)" || true)" "$what"
     # where the cycle stands, the criteria and the open findings: the role starts without querying task
     f=$(bash "$TASK_CYCLE_SUMMARY" --brief "$(task_note_dir "$id")" 2>/dev/null || true)
@@ -576,15 +580,13 @@ cycle_start_tester() { # id: the preflight first; anything only the user can fix
     cycle_brief_role "$id" tester test
 }
 
-preflight() { # id -> one line per problem only the user can fix (empty: all good). TASK_PREFLIGHT=off skips (tests);
+preflight() { # id -> one line per problem only the user can fix (empty: all good): baton runs the checks of
+    # ~/.config/baton/config.toml ([[preflight]]) and GitHub; without it only GitHub. TASK_PREFLIGHT=off skips (tests);
     # TASK_PREFLIGHT_FAIL="text" fakes a problem (tests)
     local id=$1 wt
     [[ ${TASK_PREFLIGHT:-on} == off ]] && return 0
     [[ -n ${TASK_PREFLIGHT_FAIL:-} ]] && { echo "$TASK_PREFLIGHT_FAIL"; return 0; }
-    if [[ $TASK_SPACE != personal ]]; then
-        scutil --nc list 2>/dev/null | grep -q '^\* (Connected)' || echo "VPN off (FortiClient)"
-        nc -z -G 2 127.0.0.1 "${TASK_DB_TUNNEL_PORT:-14330}" >/dev/null 2>&1 || echo "DB tunnel 127.0.0.1:${TASK_DB_TUNNEL_PORT:-14330} down"
-    fi
+    if baton_on preflight; then baton_run preflight "$id" --list; return 0; fi
     for wt in "$(task_dir "$id")"/*/; do
         wt=${wt%/}
         [[ -e $wt/.git ]] || continue
@@ -598,6 +600,7 @@ cmd_preflight() { # <id|.>: runs the preflight; when the check waits on it and a
     local id=${1:-} out st
     cycle_id "$id"
     id=$CYCLE_ID
+    if baton_on preflight; then baton_cmd preflight "$id"; return; fi
     out=$(preflight "$id")
     if [[ -n $out ]]; then printf 'blocked: %s\n' "$out"; else echo "preflight: all good"; fi
     st=$(state_read "$id")
@@ -734,7 +737,7 @@ cycle_sig() { # id -> changes when the panel can change (its files; no clock: th
     # stable) and the drafts by glob, instead of a stat per file plus ls | paste
     local md d s
     md=$(task_md "$1"); d=${md%/*}
-    s=$(stat -f %m "$d/.task/state.json" "$md" "$d/.task/acceptance.json" "$d/.task/map.json" \
+    s=$(stat "${STAT_MTIME[@]}" "$d/.task/state.json" "$md" "$d/.task/acceptance.json" "$d/.task/map.json" \
         "$d/.task/pr.json" "$d/.task/pr-seen.json" 2>&1)
     printf '%s ' "${s//$'\n'/ }"
     printf '%s,' "$d/.task/drafts"/*

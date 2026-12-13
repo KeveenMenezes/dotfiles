@@ -28,7 +28,7 @@ baton_has() { # command -> 0 when `baton help` lists it; read once per process (
     [[ $BATON_COMMANDS == *" $1 "* ]]
 }
 
-# the config.sh settings baton reads (config.sh sets them without export), plus each role's TASK_MODEL_/EFFORT_/1M_
+# the config.sh settings baton reads (config.sh sets them without export), plus each role's TASK_MODEL_/EFFORT_/1M_/BRIEF_
 BATON_PASS=(TASK_WORK_GH_ORGS TASK_PERSONAL_REPOS_DIR TASK_BATON_EFFECTS TASK_CYCLE_ROLES TASK_NOTIFY TASK_VISUAL
     TASK_AGENT_KIND TASK_BRIEF_SUFFIX TASK_CLAUDE_DIRS TASK_STAGE_BY TASK_LOG_KEEP TASK_MD_MAX_KB EPIC_MD_MAX_KB
     TASK_PR_CACHE_TTL TASK_WATCH_INTERVAL TASK_WATCH_SYNC_EVERY TASK_AUTOPARK_EVERY TASK_WATCH_LABEL TASK_DOTFILES)
@@ -37,7 +37,7 @@ baton_run() { # baton args…: baton with the roots of both spaces, its messages
     # settings it reads (BATON_PASS; TASK_ROLES_DIR is this checkout's roles folder unless set). They win over baton's
     # own ~/.config/baton/config.toml, whose [[spaces]] BATON_ROOTS leaves out whole (`baton config show` tells the source)
     local v pass=()
-    for v in "${BATON_PASS[@]}" $(compgen -v TASK_MODEL_) $(compgen -v TASK_EFFORT_) $(compgen -v TASK_1M_); do
+    for v in "${BATON_PASS[@]}" $(compgen -v TASK_MODEL_) $(compgen -v TASK_EFFORT_) $(compgen -v TASK_1M_) $(compgen -v TASK_BRIEF_); do
         [[ -n ${!v+x} ]] && pass+=("$v=${!v}")
     done
     local notes="${WORK_NOTES-${TASK_NOTES:-}}${TASK_PERSONAL_ROOT:+:${TASK_PERSONAL_NOTES:-}}" # by position, as the roots

@@ -123,6 +123,7 @@ same "finding set missing" review-finding t1 set f9 fixed
 same "ready check again" ready . check
 same "ready check: review done" ready . check --note "all good" --json
 brief "test" test
+TASK_BRIEF_tester="Also the db tool (read-only)." brief "test, with the tester's own brief (TASK_BRIEF_tester)" test
 same "accept pass" accept t1 pass a1 --note "ran it"
 same "accept fail" accept t1 fail a2 --note "missing"
 same "accept pass missing" accept t1 pass a9
@@ -263,7 +264,9 @@ if [[ $MODE == task ]]; then
             TASK_CONFIG="$T/config-$x.sh" TASK_BATON=0 "$TASK" stage . check) >/dev/null 2>&1
     done
     run_s() { # sa|sb TASK_BATON
-        (cd "$T/$1/w" && TASK_CONFIG="$T/config-$1.sh" TASK_BATON=$2 TASK_BATON_BIN="$BATON" TASK_CYCLE_ROLES=1 \
+        # TASK_BATON_EFFECTS=bash: the bash runs the effects (baton runs start-tester itself since Fase 4c; its
+        # warning when herdr is down skips the bash's task_up, which writes epic: 0-loose)
+        (cd "$T/$1/w" && TASK_CONFIG="$T/config-$1.sh" TASK_BATON=$2 TASK_BATON_BIN="$BATON" TASK_CYCLE_ROLES=1 TASK_BATON_EFFECTS=bash \
             TMPDIR="$T/$1/tmp" "$TASK" ready pt1 check --note reviewed 2>"$T/$1.err" >/dev/null)
         echo "rc $?"
         cat "$T/$1/p/pt1/.task/state.json" "$T/$1/p/pt1/TASK.md" | sed "s#$T/s[ab]#$T/a#g" | mask

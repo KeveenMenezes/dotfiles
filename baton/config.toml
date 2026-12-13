@@ -1,0 +1,25 @@
+# baton's configuration on this machine (linked to ~/.config/baton/config.toml by install.sh). Reference: the commented
+# template `baton config init` writes; `baton config show` prints the values in use and where each came from.
+# The spaces stay out of this file: the bash `task` passes its roots (BATON_ROOTS from ~/.config/task/config.sh).
+
+# Both Claude accounts: the personal one and the work one (CLAUDE_CONFIG_DIR in ~/Documents/wiipo/.envrc).
+claude_dirs = ["~/.claude", "~/.claude-wiipo"]
+
+# What the Wiipo tester has besides the generic skills.
+[roles.tester]
+brief = "In Wiipo also the swap agent, wsql (read-only DB) and the lookup agent."
+
+# Wiipo DEV access before the tester starts (work space only); GitHub is always checked by baton.
+[[preflight]]
+name = "VPN"
+command = "scutil --nc list 2>/dev/null | grep -q '^\\* (Connected)'"
+message = "VPN off (FortiClient)"
+spaces = ["work"]
+timeout = 5
+
+[[preflight]]
+name = "DB tunnel"
+command = "nc -z -G 2 127.0.0.1 ${TASK_DB_TUNNEL_PORT:-14330}"
+message = "DB tunnel 127.0.0.1:14330 down (wiipo-tunnel)"
+spaces = ["work"]
+timeout = 5

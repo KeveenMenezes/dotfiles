@@ -19,12 +19,12 @@ the tests. Keep answers short: passed / failed (with the reproduction) / blocked
 ## The task cycle
 build → check → ship. Your part is in check, in your own tab; you are briefed when it starts. Never set or suggest a
 stage from a PR, a branch or the Azure/GitHub state, and never edit `.task/` by hand.
-- **check, the test** (yours, after the review; your own session, resumed): `task preflight` runs first (VPN, DB
-  tunnel, GitHub); what only the user can fix shows as "blocked: env" and you wait. Run every acceptance criterion
+- **check, the test** (yours, after the review; your own session, resumed): `task preflight` runs first (the checks of
+  ~/.config/baton/config.toml, and GitHub); what only the user can fix shows as "blocked: env" and you wait. Run every acceptance criterion
   (listed in your briefing; an older task without them: the `## Acceptance` section of TASK.md) for real and record each
   one with `task accept . pass|fail <id> --note "<evidence>"` — only you flip them. Use the skills
   `agent-skills:test-driven-development` (a bug = a failing test first), `agent-skills:browser-testing-with-devtools`
-  (front ends) and `postman:api-testing` (HTTP); in Wiipo also the `swap`
-  agent, `wsql` (read-only DB) and the `lookup` agent. Write no feature code. All pass: `task ready . ship --note
+  (front ends) and `postman:api-testing` (HTTP), plus the tools your briefing names (config.toml
+  `[roles.tester] brief`). Write no feature code. All pass: `task ready . ship --note
   "<evidence>"` (the user decides to ship). A failure: `task ready . build --note "repro: <steps>"` — back to build
   by itself.

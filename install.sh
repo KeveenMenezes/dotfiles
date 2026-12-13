@@ -265,6 +265,8 @@ if [ ! -e "$HOME/.config/task/config.sh" ]; then
     cp "$DOTFILES_DIR/task/config.sh.example" "$HOME/.config/task/config.sh"
     echo -e "${YELLOW}📝 Edit ~/.config/task/config.sh (TASK_ROOT, TASK_REPOS_DIR); recipes go in ~/.config/task/layouts/<repo>.sh${NC}"
 fi
+# baton's config (spaces, the work preflight checks, the tester's tools): versioned here, linked
+create_symlink "$DOTFILES_DIR/baton/config.toml" "$HOME/.config/baton/config.toml"
 bash "$DOTFILES_DIR/task/deps.sh" || echo -e "${YELLOW}⚠️  Graph::Easy not installed: task map render shows the work order only${NC}"
 
 # wiipo-pulse (status panel of the Wiipo DEV access: VPN → SSO → tunnel → databases; herdr popup ctrl+a o p)
