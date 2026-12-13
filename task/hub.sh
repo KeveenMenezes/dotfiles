@@ -304,7 +304,8 @@ hub_refresher() { # socket epic: reloads the hub pane every TASK_HUB_REFRESH s; 
     done
 }
 
-hub_pane_up() { # epic: the hub pane next to the controller in the control tab (created when missing)
+hub_pane_up() { # epic: the hub pane in the control tab, right of its left pane (the controller when one runs, else
+    # a shell in the epic folder); created when missing
     local e=$1 ws tab p base
     ws=$(epic_workspace "$e")
     tab=$(tab_find "$ws" control)
@@ -313,7 +314,7 @@ hub_pane_up() { # epic: the hub pane next to the controller in the control tab (
     [[ -n $p ]] && return 0
     base=$(tab_pane_labeled "$tab" controller)
     [[ -n $base ]] || base=$(tab_root_pane "$tab")
-    p=$(pane_split "$base" right "$(epic_dir "$e")" 0.55) # the controller keeps 55%
+    p=$(pane_split "$base" right "$(epic_dir "$e")" 0.55) # the left pane keeps 55%
     [[ -n $p && $p != null ]] || { warn "could not open the hub pane"; return 0; }
     pane_label "$p" hub
     hj pane run "$p" "$(task_cmd hub --pane "$e")" >/dev/null || warn "could not start the hub in $p"

@@ -570,12 +570,14 @@ epic_list() { # [--json]
     fi
 }
 
-epic_open() { # epic [--no-agent] [--no-focus] [--no-board]: the control tab (controller + hub pane); task tabs on demand
-    local e ws name agent=1 focus=1 board=1 a
-    require_epic "${1:?usage: task epic open <epic> [--no-agent] [--no-focus] [--no-board]}"
+epic_open() { # epic [--agent] [--no-focus] [--no-board]: the control tab (a shell in the epic folder + the hub pane);
+    # task tabs on demand. The controller is an agent on demand (planning, splitting, deciding): --agent, C in the
+    # hub or task agent <epic> controller start it in the tab's left pane; the mechanical part is task watch's.
+    local e ws name agent=0 focus=1 board=1 a
+    require_epic "${1:?usage: task epic open <epic> [--agent] [--no-focus] [--no-board]}"
     e=$EPIC
     shift
-    for a in "$@"; do case $a in --no-agent) agent=0 ;; --no-focus) focus=0 ;; --no-board) board=0 ;; esac; done
+    for a in "$@"; do case $a in --agent) agent=1 ;; --no-agent) ;; --no-focus) focus=0 ;; --no-board) board=0 ;; esac; done
     ws=$(epic_workspace "$e")
     if ((focus)); then
         hj workspace focus "$ws" >/dev/null || true

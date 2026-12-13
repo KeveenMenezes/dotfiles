@@ -396,7 +396,7 @@ relayout_plan() { # epic -> TSV: action id detail
     local e=$1 mode md id st idle busy live ws tab
     mode=$(layout_mode)
     ws=$(epic_ws "$e")
-    printf 'control\t-\t%s\n' "${ws:-(no workspace yet: created on epic open)}$([[ $mode == workspaces ]] && echo " · group \"$(epic_group_now "$e")\"") · controller + hub"
+    printf 'control\t-\t%s\n' "${ws:-(no workspace yet: created on epic open)}$([[ $mode == workspaces ]] && echo " · group \"$(epic_group_now "$e")\"") · hub (+ the controller on demand)"
     for md in "$TASK_ROOT"/*/TASK.md; do [[ -L ${md%/TASK.md} ]] && continue;
         [[ -f $md && $(fm_get "$md" epic) == "$e" ]] || continue
         st=$(fm_get "$md" status)

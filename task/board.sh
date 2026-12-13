@@ -3,7 +3,7 @@
 # Columns: planned / in progress / review / test / done, from Azure / GitHub only (STATUS_COLUMN_JQ in task/epic.sh;
 # PR state cached TASK_PR_CACHE_TTL, 5 min, so gh is not called per refresh). Live agents, screen state, parking and
 # the task's cycle stage never move a card: "parked" is a dim tag, the cycle stage a dim tag toggled with c.
-# It runs in the control tab next to the controller (task epic open puts it there) and, every
+# It runs in the control tab, right of the controller's pane (task epic open puts it there) and, every
 # TASK_AUTOPARK_EVERY seconds (15 min), runs the auto-park of its epic: the board is the timer, no daemon.
 #
 # Redraw without flicker: data and the frame are computed off screen, the frame is written in one printf (cursor
