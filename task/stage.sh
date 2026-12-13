@@ -56,13 +56,16 @@ note_state_stage() { # note folder -> the task's stage (front matter, else state
     if [[ -n $n ]]; then note_stage "$n" "$s"; else printf '%s\n' "$s"; fi
 }
 
-fm_stage_write() { # note stage: writes "stage:" in the front matter (an older note's status: line becomes it, in
-    # place; any other status: line goes) under the note's flock, rewritten in place, as fm_write
+fm_stage_write() { # note stage [kept]: writes "stage:" in the front matter (an older note's status: line becomes it,
+    # in place; any other status: line goes) under the note's flock, rewritten in place, as fm_write. "kept": the
+    # caller's transition kept the stage, read without this lock: only an older note (no stage: yet) is written, so a
+    # stage set meanwhile under this lock alone (mark_done_if_finished, task close) is not overwritten (baton's
+    # store.UpdateState does the same). A bare "stage:" or a block value Obsidian wrote is replaced whole.
     local v=${2:-}
     [[ -n $v ]] || v='""'
     perl -e '
         use Fcntl ":flock";
-        my ($f, $v) = @ARGV;
+        my ($f, $v, $kept) = @ARGV;
         open(my $fh, "+<", $f) or exit 1;
         flock($fh, LOCK_EX) or exit 1;
         my @l = <$fh>;
@@ -70,20 +73,24 @@ fm_stage_write() { # note stage: writes "stage:" in the front matter (an older n
         my ($end) = grep { $_ > 0 && $l[$_] =~ /\A---\n?\z/ } 0 .. $#l;
         exit 0 unless defined $end;
         my $has = grep { /\Astage:( |\n|\z)/ } @l[1 .. $end - 1];
-        my (@o, $done);
+        exit 0 if $has && $kept;
+        my (@o, $done, $skip);
         for my $i (0 .. $#l) {
             my $c = $l[$i];
             if ($i > 0 && $i < $end) {
-                if ($c =~ /\Astage:( |\n|\z)/ || (!$has && $c =~ /\Astatus: /)) {
+                next if $skip && $c =~ /\A([ \t]|- |-\n?\z)/; # the old value'"'"'s block lines
+                $skip = 0;
+                if ($c =~ /\Astage:( |\n|\z)/ || (!$has && $c =~ /\Astatus:( |\n|\z)/)) {
                     push @o, "stage: $v\n" unless $done++;
+                    $skip = 1;
                     next;
                 }
-                next if $c =~ /\Astatus: /;
+                if ($c =~ /\Astatus:( |\n|\z)/) { $skip = 1; next }
             }
             push @o, "stage: $v\n" if $i == $end && !$done;
             push @o, $c;
         }
         my $new = join "", @o;
         exit 0 if $new eq join "", @l;
-        seek($fh, 0, 0); print $fh $new; truncate($fh, tell($fh));' -- "$1" "$v"
+        seek($fh, 0, 0); print $fh $new; truncate($fh, tell($fh));' -- "$1" "$v" "${3:-}"
 }

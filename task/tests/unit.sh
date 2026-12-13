@@ -334,10 +334,37 @@ stage_suite() {
     fm_stage_write "$n" ""
     has "write: no stage is written empty" "$(cat "$n")" '^stage: ""$'
     hasnt "write: no status line left" "$(cat "$n")" '^status:'
+    # kept (f3): the transition kept the stage, read without the note's lock; a stage set meanwhile stays
+    fm 'stage: done\n'; fm_stage_write "$n" build kept
+    has "kept: a stage set meanwhile is not overwritten" "$(cat "$n")" '^stage: done$'
+    fm 'status: active\n'; fm_stage_write "$n" check kept
+    eq "kept: an older note still gets its stage:" "$(sed -n 3p "$n")" "stage: check"
+    fm 'stage:\nstatus: active\n'; fm_stage_write "$n" ship
+    eq "a bare stage: (Obsidian) is replaced, status: dropped" "$(sed -n 2,3p "$n" | paste -sd'|' -)" 'title: "x"|stage: ship'
     printf '# no front matter\n' >"$n"; fm_stage_write "$n" build
     eq "write: a note without front matter is left alone" "$(cat "$n")" "# no front matter"
 }
 stage_suite
+# properties Obsidian rewrote (f1): a bare "stage:", block lists; the CLI writes each key once and keeps the items
+(
+    eval "$(sed -n '/^fm_get()/,/^task_dir()/p' "$TASK" | sed '$d')" # bin/task's front matter helpers
+    n="$T/obs.md"
+    printf -- '---\ntitle: x\nstage:\nrepos:\n  - baton\n  - dotfiles\nprs:\n- "https://x/pull/1"\ntags: [task]\n---\n# x\n- not front matter\n' >"$n"
+    eq "obsidian block list: fm_list reads its items" "$(fm_list "$n" repos | paste -sd, -)" "baton,dotfiles"
+    eq "obsidian block list: quoted items too" "$(fm_list "$n" prs)" "https://x/pull/1"
+    fm_stage_write "$n" build
+    fm_list_add "$n" repos 0 api
+    fm_list_add "$n" prs 1 https://x/pull/2
+    eq "obsidian rewrite: each key once, items kept" "$(sed -n 2,6p "$n" | paste -sd'|' -)" \
+        'title: x|stage: build|repos: [baton, dotfiles, api]|prs: ["https://x/pull/1", "https://x/pull/2"]|tags: [task]'
+    has "obsidian rewrite: the body untouched" "$(cat "$n")" '^- not front matter$'
+    printf -- '---\nk: 1\nk: 2\n---\n' >"$n"; fm_write set "$n" k 3
+    eq "a key written twice is left once" "$(cat "$n" | paste -sd'|' -)" '---|k: 3|---'
+    printf -- '---\nrepos:\n  - a\nx: 1\n---\n' >"$n"; fm_del "$n" repos
+    eq "fm_del: a block list goes whole" "$(cat "$n" | paste -sd'|' -)" '---|x: 1|---'
+    printf "PASS=%s FAIL=%s\n" "$PASS" "$FAIL" >"$T/obs.count"
+)
+. "$T/obs.count"
 B="$T/tasks/t2"
 mkdir -p "$B/.task"
 printf -- '---\ntitle: "Old task"\nstatus: active\nepic: e1\ncreated: 2026-12-01\n---\n# t2\n\n## Next step\nold\n\n## Log\n' >"$B/TASK.md"

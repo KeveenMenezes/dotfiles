@@ -155,9 +155,16 @@ fm_get() { # file key -- pure bash: the status/board/hub refreshes call it ~15 t
 fm_set() { # file key value (a vault note's epic is written as a wikilink, the graph's edge)
     if [[ $2 == epic && -n ${3:-} ]] && note_migrated "$1"; then fm_write set "$1" epic "\"[[$3]]\""; else fm_write set "$@"; fi
 }
-fm_list() { # file key -> the items of an inline list ("key: [a, "b"]"), one per line, quotes dropped
+fm_list() { # file key -> the items of an inline list ("key: [a, "b"]") or of a block list Obsidian wrote ("key:" and
+    # "  - item" lines under it), one per line, quotes dropped
     local v
     v=$(fm_get "$1" "$2") || return 0
+    if [[ -z $v ]]; then
+        v=$(awk -v k="$2:" 'NR==1{if($0!="---")exit;next} $0=="---"{exit} b&&/^([ \t]|- |-$)/{sub(/^[ \t]*- ?/,"");print;next} {b=($0==k)}' "$1")
+        [[ -n $v ]] || return 0
+        sed -e 's/^ *//' -e 's/ *$//' -e 's/^"//' -e 's/"$//' <<<"$v" | grep -v '^$' || true
+        return 0
+    fi
     v=${v#[}; v=${v%]}
     tr ',' '\n' <<<"$v" | sed -e 's/^ *//' -e 's/ *$//' -e 's/^"//' -e 's/"$//' | grep -v '^$' || true
 }
@@ -174,23 +181,30 @@ fm_list_add() { # file key quote(0|1) item…: adds the items to the inline list
     if ((q)); then printf -v i '"%s", ' "${out[@]}"; else printf -v i '%s, ' "${out[@]}"; fi
     fm_write set "$f" "$k" "[${i%, }]"
 }
-fm_del() { grep -q "^$2: " "$1" && fm_write del "$@"; return 0; } # file key
+fm_del() { grep -Eq "^$2:( |\$)" "$1" && fm_write del "$@"; return 0; } # file key
 
 fm_write() { # set|del file key [value]: under the file's flock, like memory.py's mem_log, rewritten in place (same
     # inode). The background tracker writes TASK.md while the foreground open (and the agent's `task log`) write it
     # too: unlocked, one read-modify-write could drop the other's change. Unchanged: not written (keeps the mtime).
+    # A key Obsidian rewrote as a bare "key:" or a block list ("  - item" lines under it) is replaced whole, and a
+    # key written twice is left once (as baton's memory.SetFrontMatter).
     perl -e '
         use Fcntl ":flock";
         my ($mode, $f, $k, $v) = @ARGV;
         open(my $fh, "+<", $f) or exit 1;
         flock($fh, LOCK_EX) or exit 1;
         my @l = <$fh>;
-        my (@o, $in, $done);
+        my (@o, $in, $done, $skip);
         for my $i (0 .. $#l) {
             (my $c = $l[$i]) =~ s/\n\z//;
+            next if $skip && $in && $c =~ /\A([ \t]|- |-\z)/; # the old value'"'"'s block list items
+            $skip = 0;
             if ($i == 0 && $c eq "---") { $in = 1 }
             elsif ($in && $c eq "---") { push @o, "$k: $v\n" if $mode eq "set" && !$done; $in = 0 }
-            elsif ($in && index($c, "$k: ") == 0) { next if $mode eq "del"; push @o, "$k: $v\n"; $done = 1; next }
+            elsif ($in && (index($c, "$k: ") == 0 || $c eq "$k:")) {
+                push @o, "$k: $v\n" if $mode eq "set" && !$done;
+                $done = $skip = 1; next;
+            }
             push @o, $l[$i];
         }
         my $new = join "", @o;
@@ -520,10 +534,12 @@ cmd_close() { # <id|.> [--yes]: "." (the task of this folder) is the user's own 
     ((failed == 0)) || die "$failed worktree(s) not removed; the task stays open (fix them and run task close again)"
     local md
     md=$(task_md "$id")
-    note_scan "$md" # the stage says done (discarded stays), closed: the date; an older note without front matter: status
+    note_scan "$md" # the stage says done (discarded stays, written: an older note's status: line becomes it), closed:
+    # the date; an older note without front matter: status
     if ((NOTE_FM)); then
-        [[ $(note_stage "$md" "$(jq -r '.stage // ""' "$(state_file "$id")" 2>/dev/null || true)" scanned) == discarded ]] ||
-            fm_stage_write "$md" done
+        if [[ $(note_stage "$md" "$(jq -r '.stage // ""' "$(state_file "$id")" 2>/dev/null || true)" scanned) == discarded ]]
+        then fm_stage_write "$md" discarded
+        else fm_stage_write "$md" done; fi
     else fm_set "$md" status closed; fi
     fm_set "$md" closed "$(date +%F)"
     mem_log "$md" "task closed"
