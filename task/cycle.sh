@@ -259,6 +259,8 @@ cycle_fresh_reviewer() { # id old-session: the old reviewer's pane makes way for
     # new pane is opened there, then the old one closes); a working or blocked reviewer is left alone (returns 1)
     local id=$1 old=$2 ws rt opane _ st np
     read -r opane _ < <(agent_of_session "$old") || true
+    # after a /clear the old reviewer runs a new session under the same name: it makes way too
+    [[ -n $opane ]] || opane=$(hj agent get "$(agent_name_for task "$id" reviewer)" 2>/dev/null | jq -r '.result.agent.pane_id // empty' 2>/dev/null) || opane=""
     [[ -n $opane ]] || return 0
     st=$(hj pane get "$opane" 2>/dev/null | jq -r '.result.pane.agent_status // ""') || st=""
     if [[ $st == working || $st == blocked ]]; then warn "the reviewer of $id is $st: the fresh review waits"; return 1; fi

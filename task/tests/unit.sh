@@ -272,6 +272,23 @@ check "(the generated block is still there)" grep -q 'auto:start' "$A/TASK.md"
 eq "stats: only the generated block is no Next step" "$(nsj)" "0/1"
 mv "$T/TASK.md.keep" "$A/TASK.md"
 
+echo "config.sh settings reach baton"
+# a fake baton that lists `log` and dumps its environment; config.sh sets the settings without export
+cat >"$T/bin/baton-env" <<'EOF2'
+#!/bin/bash
+[[ $1 == help ]] && { echo "  log  a Log entry"; exit 0; }
+env >"$BATON_ENV_OUT"
+EOF2
+chmod +x "$T/bin/baton-env"
+{ cat "$T/config.sh"; printf '%s\n' 'TASK_BATON_EFFECTS=bash' 'TASK_VISUAL=0' 'TASK_MODEL_reviewer=opus' 'TASK_EFFORT_tester=low' 'TASK_1M_implementer=1'; } >"$T/config-pass.sh"
+TASK_CONFIG="$T/config-pass.sh" TASK_BATON=1 TASK_BATON_BIN="$T/bin/baton-env" BATON_ENV_OUT="$T/baton.env" "$TASK" log "$A" "pass check" >/dev/null 2>&1
+benv=$(cat "$T/baton.env" 2>/dev/null)
+for kv in TASK_BATON_EFFECTS=bash TASK_VISUAL=0 TASK_MODEL_reviewer=opus TASK_EFFORT_tester=low TASK_1M_implementer=1 \
+    "TASK_ROLES_DIR=$DOT/task/roles" "BATON_ROOTS=$T/tasks" BATON_PROG=task TASK_CYCLE_ROLES=0; do
+    has "baton gets $kv" "$benv" "^${kv}\$"
+done
+hasnt "an unset setting is not passed empty" "$benv" '^TASK_BRIEF_SUFFIX='
+
 echo "instructions"
 out=$(cat "$DOT"/task/roles/{implementer,tester,reviewer}.md "$DOT/task/templates/CLAUDE-task.md")
 hasnt "roles: no manual task lint" "$out" 'task lint'

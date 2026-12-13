@@ -28,11 +28,20 @@ baton_has() { # command -> 0 when `baton help` lists it; read once per process (
     [[ $BATON_COMMANDS == *" $1 "* ]]
 }
 
-baton_run() { # baton args…: baton with the roots of both spaces and its messages saying `task`; the config.sh
-    # values it reads go along (config.sh sets them without export)
-    BATON_ROOTS="${WORK_ROOT:-${TASK_ROOT:-}}${TASK_PERSONAL_ROOT:+:$TASK_PERSONAL_ROOT}" BATON_PROG=task \
-        TASK_WORK_GH_ORGS=${TASK_WORK_GH_ORGS:-} TASK_PERSONAL_REPOS_DIR=${TASK_PERSONAL_REPOS_DIR:-} \
-        command "${TASK_BATON_BIN:-baton}" "$@"
+# the config.sh settings baton reads (config.sh sets them without export), plus each role's TASK_MODEL_/EFFORT_/1M_
+BATON_PASS=(TASK_WORK_GH_ORGS TASK_PERSONAL_REPOS_DIR TASK_BATON_EFFECTS TASK_CYCLE_ROLES TASK_NOTIFY TASK_VISUAL
+    TASK_AGENT_KIND TASK_BRIEF_SUFFIX TASK_CLAUDE_DIRS TASK_STAGE_BY TASK_LOG_KEEP TASK_MD_MAX_KB EPIC_MD_MAX_KB
+    TASK_PR_CACHE_TTL TASK_WATCH_INTERVAL TASK_WATCH_SYNC_EVERY TASK_AUTOPARK_EVERY TASK_WATCH_LABEL TASK_DOTFILES)
+
+baton_run() { # baton args…: baton with the roots of both spaces, its messages saying `task`, and the config.sh
+    # settings it reads (BATON_PASS; TASK_ROLES_DIR is this checkout's roles folder unless set)
+    local v pass=()
+    for v in "${BATON_PASS[@]}" $(compgen -v TASK_MODEL_) $(compgen -v TASK_EFFORT_) $(compgen -v TASK_1M_); do
+        [[ -n ${!v+x} ]] && pass+=("$v=${!v}")
+    done
+    env "${pass[@]}" TASK_ROLES_DIR="${TASK_ROLES_DIR:-${ROLES_DIR:-$DOT/task/roles}}" \
+        BATON_ROOTS="${WORK_ROOT:-${TASK_ROOT:-}}${TASK_PERSONAL_ROOT:+:$TASK_PERSONAL_ROOT}" BATON_PROG=task \
+        "${TASK_BATON_BIN:-baton}" "$@"
 }
 
 baton_cmd() { # command args…: baton, then the effects it wrote, in order; baton's exit code (the bash die: exit 1)
