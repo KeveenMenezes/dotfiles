@@ -45,6 +45,11 @@ baton_run() { # baton args…: baton with the roots of both spaces, its messages
     local notes="${WORK_NOTES-${TASK_NOTES:-}}${TASK_PERSONAL_ROOT:+:${TASK_PERSONAL_NOTES:-}}" # by position, as the roots
     [[ $notes == *[!:]* ]] && pass+=("BATON_NOTES=$notes")
     [[ -n ${TASK_ROLES_DIR:-} ]] && pass+=("TASK_ROLES_DIR=$TASK_ROLES_DIR")
+    # each space's clones, branch prefix and Inbox, by position as the roots (the life-cycle commands, Phase 5a)
+    local p=${TASK_PERSONAL_ROOT:+1} pinbox=${TASK_PERSONAL_INBOX:-$HOME/Inbox.md}
+    pass+=("BATON_REPOS=${WORK_REPOS-${TASK_REPOS_DIR:-}}${p:+:${TASK_PERSONAL_REPOS_DIR:-$HOME}}"
+        "BATON_BRANCH_PREFIXES=${WORK_BRANCH_PREFIX-${TASK_BRANCH_PREFIX:-}}${p:+:${TASK_PERSONAL_BRANCH_PREFIX:-feat}}"
+        "BATON_INBOXES=${TASK_INBOX:-$pinbox}${p:+:$pinbox}")
     env "${pass[@]}" \
         BATON_ROOTS="${WORK_ROOT:-${TASK_ROOT:-}}${TASK_PERSONAL_ROOT:+:$TASK_PERSONAL_ROOT}" BATON_PROG=task \
         "${TASK_BATON_BIN:-baton}" "$@"
