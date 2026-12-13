@@ -234,7 +234,9 @@ cycle_roles() { # id prev next: the role of the new stage gets its briefing (bor
                 task_log "$id" "check: the previous reviewer is still busy; the fresh review waits (task stage $id check again when it is idle)"
                 return 0
             fi
+            # the cleared reviewer's own session (after a /clear) goes in too: task stats attributes it
             prevs=$(fm_get "$md" previous_reviewer)
+            [[ -n $CYCLE_FRESH_CLOSED && $CYCLE_FRESH_CLOSED != "$old" ]] && old="$old,$CYCLE_FRESH_CLOSED"
             fm_set "$md" previous_reviewer "$old${prevs:+,$prevs}"
             fm_del "$md" session_reviewer
         fi
@@ -256,14 +258,20 @@ cycle_brief_role() { # id role what: starts (or finds) the role and sends it its
 }
 
 cycle_fresh_reviewer() { # id old-session: the old reviewer's pane makes way for a fresh one in the same review tab (a
-    # new pane is opened there, then the old one closes); a working or blocked reviewer is left alone (returns 1)
+    # new pane is opened there, then the old one closes); a working or blocked reviewer is left alone (returns 1).
+    # CYCLE_FRESH_CLOSED: the session of the agent that made way (after a /clear it is not old-session; "" when none)
     local id=$1 old=$2 ws rt opane _ st np
+    CYCLE_FRESH_CLOSED=""
     read -r opane _ < <(agent_of_session "$old") || true
-    # after a /clear the old reviewer runs a new session under the same name: it makes way too
-    [[ -n $opane ]] || opane=$(hj agent get "$(agent_name_for task "$id" reviewer)" 2>/dev/null | jq -r '.result.agent.pane_id // empty' 2>/dev/null) || opane=""
-    [[ -n $opane ]] || return 0
+    if [[ -n $opane ]]; then
+        CYCLE_FRESH_CLOSED=$old
+    else # after a /clear the old reviewer runs a new session under the same name: it makes way too
+        read -r opane CYCLE_FRESH_CLOSED < <(hj agent get "$(agent_name_for task "$id" reviewer)" 2>/dev/null |
+            jq -r '.result.agent | select(.pane_id != null) | "\(.pane_id) \(.agent_session.value // "")"' 2>/dev/null) || true
+    fi
+    [[ -n $opane ]] || { CYCLE_FRESH_CLOSED=""; return 0; }
     st=$(hj pane get "$opane" 2>/dev/null | jq -r '.result.pane.agent_status // ""') || st=""
-    if [[ $st == working || $st == blocked ]]; then warn "the reviewer of $id is $st: the fresh review waits"; return 1; fi
+    if [[ $st == working || $st == blocked ]]; then warn "the reviewer of $id is $st: the fresh review waits"; CYCLE_FRESH_CLOSED=""; return 1; fi
     read -r ws rt < <(task_role_tab "$id" reviewer) || true
     if [[ $(hj pane get "$opane" | jq -r '.result.pane.tab_id // ""') == "$rt" ]]; then
         np=$(pane_split "$opane" down "$(task_dir "$id")")

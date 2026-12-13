@@ -289,6 +289,43 @@ for kv in TASK_BATON_EFFECTS=bash TASK_VISUAL=0 TASK_MODEL_reviewer=opus TASK_EF
 done
 hasnt "an unset setting is not passed empty" "$benv" '^TASK_BRIEF_SUFFIX='
 
+echo "fresh reviewer (cycle_fresh_reviewer, bash)"
+# bin/task sourced in a subshell (help: no command runs), herdr through stubs: the old reviewer's pane makes way and
+# every session that made way lands in previous_reviewer — after a /clear the cleared reviewer's own one too
+fresh_case() { # notes-session herdr-session status prev -> "rc previous_reviewer session_reviewer calls"
+    cp "$A/TASK.md" "$T/fresh.bak"
+    (
+        cd "$A" || exit 1
+        # shellcheck disable=SC1090
+        source "$TASK" help >/dev/null 2>&1
+        set +e
+        export TASK_CYCLE_ROLES=1 FRESH_NOTES=$1 FRESH_LIVE=$2 FRESH_ST=$3
+        fm_set "$A/TASK.md" session_reviewer "$1"
+        if [[ -n $4 ]]; then fm_set "$A/TASK.md" previous_reviewer "$4"; else fm_del "$A/TASK.md" previous_reviewer; fi
+        CALLS=""
+        agent_of_session() { [[ $1 == "$FRESH_LIVE" ]] && echo "w1:p9 t1-rev"; }
+        task_role_tab() { echo "w1 w1:t2"; }
+        pane_split() { echo w1:p10; } # (in a $(): the label below shows it ran)
+        pane_label() { CALLS+="label $1 $2;"; }
+        cycle_brief_role() { CALLS+="brief $2;"; }
+        task_log() { CALLS+="log;"; }
+        hj() {
+            case "$1 $2" in
+            "agent get") jq -n --arg s "$FRESH_LIVE" '{result: {agent: {pane_id: "w1:p9", agent_session: {value: $s}}}}' ;;
+            "pane get") jq -n --arg st "$FRESH_ST" '{result: {pane: {tab_id: "w1:t2", agent_status: $st}}}' ;;
+            "pane close") CALLS+="close $3;" ;;
+            esac
+        }
+        cycle_roles t1 build check
+        echo "rc=$? prev=$(fm_get "$A/TASK.md" previous_reviewer) cur=$(fm_get "$A/TASK.md" session_reviewer) calls=$CALLS"
+    )
+    cp "$T/fresh.bak" "$A/TASK.md"
+}
+eq "its own session made way" "$(fresh_case rev-1 rev-1 idle rev-0)" "rc=0 prev=rev-1,rev-0 cur= calls=close w1:p9;label w1:p10 reviewer;brief reviewer;"
+eq "after /clear: the cleared session goes in too" "$(fresh_case rev-1 rev-cleared idle "")" "rc=0 prev=rev-1,rev-cleared cur= calls=close w1:p9;label w1:p10 reviewer;brief reviewer;"
+eq "after /clear, with older ones" "$(fresh_case rev-1 rev-cleared idle rev-0)" "rc=0 prev=rev-1,rev-cleared,rev-0 cur= calls=close w1:p9;label w1:p10 reviewer;brief reviewer;"
+eq "busy after /clear: it waits, nothing moves" "$(fresh_case rev-1 rev-cleared working "" 2>/dev/null)" "rc=0 prev= cur=rev-1 calls=log;"
+
 echo "instructions"
 out=$(cat "$DOT"/task/roles/{implementer,tester,reviewer}.md "$DOT/task/templates/CLAUDE-task.md")
 hasnt "roles: no manual task lint" "$out" 'task lint'

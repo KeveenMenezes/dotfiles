@@ -908,7 +908,7 @@ for _ in $(seq 40); do [[ $(tk agent get trol-rev 2>/dev/null | jq -r '.result.a
 cleared=$(sid_of trol-rev)
 TASK_CYCLE_ROLES=1 "$TASK" stage rol build --yes >/dev/null 2>&1
 TASK_CYCLE_ROLES=1 "$TASK" stage rol check >/dev/null 2>&1
-check "after /clear: a fresh reviewer, not the cleared one" bash -c "s=\$(awk -F': ' '/^session_reviewer:/{print \$2}' '$RL'); [[ -n \$s && \$s != '$rev3' && \$s != '$cleared' ]] && grep -q '^previous_reviewer: $rev3' '$RL'"
+check "after /clear: a fresh reviewer, not the cleared one" bash -c "s=\$(awk -F': ' '/^session_reviewer:/{print \$2}' '$RL'); [[ -n \$s && \$s != '$rev3' && \$s != '$cleared' ]] && grep -q '^previous_reviewer: $rev3,$cleared' '$RL'"
 eq "and the review tab holds only the fresh reviewer" "$(tk pane list --workspace "$WS" | jq -r --arg t "$(tabid "rol · review")" '[.result.panes[] | select(.tab_id == $t) | .label] | join(",")')" "reviewer"
 # panel keys (the panel runs with TASK_CYCLE_ROLES=0 from the server): y confirms ship, ? the keys, g picks a stage
 for a in trol-impl trol-rev trol-test; do tk agent wait "$a" --until idle --timeout 60000 >/dev/null 2>&1; done
