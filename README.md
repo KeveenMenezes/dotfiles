@@ -623,11 +623,12 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
 
 Tests: `task/tests/unit.sh` (anywhere, seconds; no herdr, no Claude) covers the cycle summary, the Next step
 block, the hooks, `task hooks`, `task watch` (fake herdr; `unit.sh <baton>` runs those checks against `baton
-watch` too) and `task stats`. `task/tests/e2e.sh` (inside herdr) runs everything against an isolated herdr session with fake `az`/`gh`
+watch` too) and `task stats`. `task/tests/e2e.sh` (inside herdr) runs everything against an isolated herdr session of its own (`tk-<pid>`, or
+`E2E_SESSION`; runs of several tasks go in parallel) with fake `az`/`gh`
 and real Claude agents (one Haiku prompt and one `/compact`), and checks sessions, resume, the hook, the
 layout, park / auto-park / WIP, the board (data and keys), the bg tab with the background-panes skill, memory rotation
 and the relayout plan. `E2E_GROUPS_BIN=<herdr with --group>` adds the workspace-per-task checks on a second
-isolated session (`tkg`); without it they are reported as skipped. baton (`TASK_BATON`): `unit.sh` and `e2e.sh` pass in
+isolated session (`<session>g`); without it they are reported as skipped. baton (`TASK_BATON`): `unit.sh` and `e2e.sh` pass in
 both modes; `task/tests/baton-parity.sh <baton>` runs the delegated commands both ways on twin roots and diffs the
 files and output (`… task|direct old|vault`: the vault layout too), `vault.sh [<baton>]` checks the notes vault: both
 layouts at once, task/epic new, the hooks, epic sync and move, `task doctor migrate` (with a baton) and the vault's

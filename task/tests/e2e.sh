@@ -1,22 +1,32 @@
 #!/opt/homebrew/bin/bash
-# End-to-end test of `task` epics and role agents against an isolated herdr session ("tk").
+# End-to-end test of `task` epics and role agents against an isolated herdr session of its own ("tk-<pid>", or
+# E2E_SESSION), so several runs (one per task) go in parallel.
 #
 #   task/tests/e2e.sh            (from inside a herdr pane)
 #
 # Everything lives in a throwaway folder under ~/Documents/personal (a folder the personal Claude account
 # already trusts, so the real `claude` starts without the trust prompt). Azure (`az`) and GitHub (`gh`) are
 # fakes; git repositories are local. Claude is real: agents start without a prompt, except one "reply OK" on
-# Haiku that proves a role resumes its own session. The tk session, the folder and the Claude transcripts the
-# test created are removed at the end, even on error.
+# Haiku that proves a role resumes its own session. The session, the folder and the Claude transcripts the test
+# created are removed at the end, even on error or Ctrl-C; a session left by a run that was killed (tk-<pid> whose
+# process is gone) is removed by the next run.
 #
 #   E2E_GROUPS_BIN=<herdr binary with `workspace create --group`> adds the workspace-per-task checks, on a
-#   second isolated session ("tkg") run by that binary. Without it they are skipped (reported, not failed).
+#   second isolated session ("<session>g") run by that binary. Without it they are skipped (reported, not failed).
 set -uo pipefail
 DOT=$(cd "$(dirname "$0")/../.." && pwd)
 H=/opt/homebrew/bin/herdr
-SESSION=tk
+SESSION=${E2E_SESSION:-tk-$$}
+GSESSION=${SESSION}g # the workspace-per-task checks (E2E_GROUPS_BIN)
 
 [[ ${HERDR_ENV:-} == 1 ]] || { echo "run it inside a herdr pane"; exit 2; }
+# sessions of earlier runs that were killed before their cleanup: tk-<pid>[g] whose process is gone
+for s in $("$H" session list --json | jq -r '.sessions[].name | select(test("^tk-[0-9]+g?$"))'); do
+    p=${s#tk-} p=${p%g}
+    kill -0 "$p" 2>/dev/null && continue
+    "$H" session stop "$s" --json >/dev/null 2>&1
+    "$H" session delete "$s" --json >/dev/null 2>&1 && echo "removed the session of a killed run: $s"
+done
 if "$H" session list --json | jq -e --arg s "$SESSION" '.sessions[] | select(.name == $s)' >/dev/null; then
     echo "a herdr '$SESSION' session already exists; delete it first (herdr session delete $SESSION)"; exit 2
 fi
@@ -31,8 +41,8 @@ cleanup() {
     "$H" session stop "$SESSION" --json >/dev/null 2>&1
     "$H" session delete "$SESSION" --json >/dev/null 2>&1
     if [[ -n ${E2E_GROUPS_BIN:-} ]]; then
-        "$E2E_GROUPS_BIN" session stop tkg --json >/dev/null 2>&1
-        "$E2E_GROUPS_BIN" session delete tkg --json >/dev/null 2>&1
+        "$E2E_GROUPS_BIN" session stop "$GSESSION" --json >/dev/null 2>&1
+        "$E2E_GROUPS_BIN" session delete "$GSESSION" --json >/dev/null 2>&1
     fi
     rm -rf "$T" "$CLAUDE_PROJ_PREFIX"*
     local left=""
@@ -43,6 +53,8 @@ cleanup() {
     [[ $FAIL -eq 0 && -z $left ]]
 }
 trap 'cleanup; exit $?' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP # through the EXIT trap: the session is removed on Ctrl-C and kill too
 
 ok() { PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m %s\n' "$1"; }
 bad() { FAIL=$((FAIL + 1)); printf '  \033[31m✗\033[0m %s%s\n' "$1" "${2:+ — $2}"; }
@@ -1181,18 +1193,18 @@ echo "workspace per task (herdr with groups: $E2E_GROUPS_BIN)"
 mkdir -p "$T/xdg/herdr" && cp "$DOT/herdr/config.toml" "$T/xdg/herdr/config.toml"
 eq "this binary takes the dotfiles herdr config (sidebar glyphs, header, gap)" "$(XDG_CONFIG_HOME="$T/xdg" "$E2E_GROUPS_BIN" config check 2>&1 | head -1)" "config: ok"
 GB=$E2E_GROUPS_BIN
-tg() { "$GB" --session tkg "$@"; }
-if "$GB" session list --json | jq -e '.sessions[] | select(.name == "tkg")' >/dev/null; then bad "tkg session is free"; exit 1; fi
+tg() { "$GB" --session "$GSESSION" "$@"; }
+if "$GB" session list --json | jq -e --arg s "$GSESSION" '.sessions[] | select(.name == $s)' >/dev/null; then bad "$GSESSION session is free"; exit 1; fi
 # the wrapper logs every metadata report with its exit code (herdr has no CLI to read metadata back)
 cat >"$T/bin/herdr-tkg" <<EOF
 #!/bin/bash
-if [[ \${2:-} == report-metadata ]]; then "$GB" --session tkg "\$@"; rc=\$?; echo "rc=\$rc \$*" >>"$T/meta.log"; exit \$rc; fi
-exec "$GB" --session tkg "\$@"
+if [[ \${2:-} == report-metadata ]]; then "$GB" --session $GSESSION "\$@"; rc=\$?; echo "rc=\$rc \$*" >>"$T/meta.log"; exit \$rc; fi
+exec "$GB" --session $GSESSION "\$@"
 EOF
 chmod +x "$T/bin/herdr-tkg"
 export HERDR_BIN_PATH="$T/bin/herdr-tkg" # before the server: its panes (the board) inherit it
 env -u HERDR_ENV -u HERDR_PANE_ID -u HERDR_TAB_ID -u HERDR_WORKSPACE_ID -u HERDR_SOCKET_PATH -u CLAUDE_CONFIG_DIR \
-    XDG_CACHE_HOME="$T/cache-g" "$GB" --session tkg server >/dev/null 2>&1 &
+    XDG_CACHE_HOME="$T/cache-g" "$GB" --session "$GSESSION" server >/dev/null 2>&1 &
 for _ in $(seq 50); do tg workspace list >/dev/null 2>&1 && break; sleep 0.1; done
 unset HERDR_GROUPS TASK_LAYOUT
 EG="RC9" # the group is the epic's short name; its control workspace is "controller"
