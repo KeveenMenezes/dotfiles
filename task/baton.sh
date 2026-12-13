@@ -20,21 +20,25 @@ baton_run() { # baton args…: baton with the roots of both spaces and its messa
 }
 
 baton_cmd() { # command args…: baton, then the effects it wrote, in order; baton's exit code (the bash die: exit 1)
-    local f rc=0
+    local f rc=0 effects=()
     f=$(mktemp "${TMPDIR:-/tmp}/task-effects.XXXXXX")
     BATON_EFFECTS=$f baton_run "$@" || rc=$?
-    baton_effects "$f"
-    rm -f "$f"
+    mapfile -t effects <"$f"
+    rm -f "$f" # before the effects: one that dies (set -e) leaves nothing behind
+    baton_effects "${effects[@]}"
     ((rc == 0)) || exit "$rc"
 }
 
-baton_effects() { # file: each line is ["id", "kind", args…] (baton internal/cycle Effect); the bash function does it
+baton_effects() { # line…: each is ["id", "kind", args…] (baton internal/cycle Effect); the bash function does it
     local line id kind
-    [[ -s $1 ]] || return 0
-    while IFS= read -r line <&3; do
+    for line in "$@"; do
+        [[ -n $line ]] || continue
         eval "set -- $(jq -r '@sh' <<<"$line")"
         id=$1 kind=$2
         shift 2
+        # the task's space first, as cycle_id does on the bash path: task_dir, the label and the roles read TASK_ROOT
+        # (a task of the other space named by id, e.g. the hub's s key or `task ready <id>` from another folder)
+        require_task "$id"
         case $kind in
         relabel) cycle_relabel "$id" ;;
         roles) cycle_roles "$id" "$@" ;;
@@ -47,7 +51,7 @@ baton_effects() { # file: each line is ["id", "kind", args…] (baton internal/c
         map-pane) cycle_map_pane_if_needed "$id" 2>/dev/null || true ;;
         *) warn "baton: unknown effect '$kind' (a newer baton than this task?)" ;;
         esac
-    done 3<"$1"
+    done
     return 0
 }
 

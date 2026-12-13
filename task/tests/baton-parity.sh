@@ -127,3 +127,32 @@ for m in line block brief; do
     if [[ $a == "$b" ]]; then PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m summary --%s\n' "$m"
     else FAIL=$((FAIL + 1)); printf '  \033[31m✗\033[0m summary --%s\n' "$m"; diff <(echo "$a") <(echo "$b") | sed 's/^/    /' | head -20; fi
 done
+
+# a task of the other space named by id from the work root, with the role effects on (f1 of the check): the effects
+# run in the task's space, as cycle_id does on the bash path, and the effects file is gone even when one fails
+if [[ $MODE == task ]]; then
+    for x in sa sb; do
+        mkdir -p "$T/$x"/{w,p,tmp}
+        printf 'TASK_ROOT="%s"\nTASK_PERSONAL_ROOT="%s"\nTASK_REPOS_DIR="%s"\nTASK_PROJECT_DIRS=()\n' \
+            "$T/$x/w" "$T/$x/p" "$T/projects" >"$T/config-$x.sh"
+        mkdir -p "$T/$x/p/pt1"
+        sed -e 's/{{TICKET}}/-/' -e 's/{{TITLE}}/Personal/' -e 's/{{EPIC}}/-/' -e 's/{{DATE}}/2026-12-12/' \
+            -e 's/{{LABEL}}/pt1/' -e 's/{{NOW}}/2026-12-12 10:00/' \
+            -e 's/^tags:/session_reviewer: 00000000-0000-0000-0000-000000000001\ntags:/' \
+            "$DOT/task/templates/TASK.md" >"$T/$x/p/pt1/TASK.md"
+        (cd "$T/$x/p/pt1" && TASK_CONFIG="$T/config-$x.sh" TASK_BATON=0 "$TASK" stage . build && \
+            TASK_CONFIG="$T/config-$x.sh" TASK_BATON=0 "$TASK" stage . check) >/dev/null 2>&1
+    done
+    run_s() { # sa|sb TASK_BATON
+        (cd "$T/$1/w" && TASK_CONFIG="$T/config-$1.sh" TASK_BATON=$2 TASK_BATON_BIN="$BATON" TASK_CYCLE_ROLES=1 \
+            TMPDIR="$T/$1/tmp" "$TASK" ready pt1 check --note reviewed 2>"$T/$1.err" >/dev/null)
+        echo "rc $?"
+        sed -E -e "s#$T/s[ab]#ROOT#g" -e 's/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}[+-][0-9]{4}/AT/g' \
+            -e 's/[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}/STAMP/g' "$T/$1/p/pt1/.task/state.json" "$T/$1/p/pt1/TASK.md"
+        sort "$T/$1.err"
+        echo "temp files left: $(find "$T/$1/tmp" -type f | wc -l)"
+    }
+    a=$(run_s sa 0) b=$(run_s sb 1)
+    if [[ $a == "$b" ]]; then PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m ready <id> of the other space, roles on\n'
+    else FAIL=$((FAIL + 1)); printf '  \033[31m✗\033[0m ready <id> of the other space, roles on\n'; diff <(echo "$a") <(echo "$b") | sed 's/^/    /' | head -20; fi
+fi
