@@ -582,11 +582,19 @@ cycle_start_tester() { # id: the preflight first; anything only the user can fix
 
 preflight() { # id -> one line per problem only the user can fix (empty: all good): baton runs the checks of
     # ~/.config/baton/config.toml ([[preflight]]) and GitHub; without it only GitHub. TASK_PREFLIGHT=off skips (tests);
-    # TASK_PREFLIGHT_FAIL="text" fakes a problem (tests)
-    local id=$1 wt
+    # TASK_PREFLIGHT_FAIL="text" fakes a problem (tests). A baton that fails (config.toml invalid, task unknown) is a
+    # problem too: the tester waits rather than start on checks that never ran
+    local id=$1 wt out err rc=0
     [[ ${TASK_PREFLIGHT:-on} == off ]] && return 0
     [[ -n ${TASK_PREFLIGHT_FAIL:-} ]] && { echo "$TASK_PREFLIGHT_FAIL"; return 0; }
-    if baton_on preflight; then baton_run preflight "$id" --list; return 0; fi
+    if baton_on preflight; then
+        err=$(mktemp)
+        out=$(baton_run preflight "$id" --list 2>"$err") || rc=$?
+        if [[ -n $out ]]; then printf '%s\n' "$out"; fi
+        ((rc == 0)) || echo "preflight did not run (baton preflight exit $rc): $(grep -m1 . "$err" || echo 'no message')"
+        rm -f "$err"
+        return 0
+    fi
     for wt in "$(task_dir "$id")"/*/; do
         wt=${wt%/}
         [[ -e $wt/.git ]] || continue

@@ -411,6 +411,23 @@ for kv in TASK_BATON_EFFECTS=bash TASK_VISUAL=0 TASK_MODEL_reviewer=opus TASK_EF
 done
 hasnt "an unset setting is not passed empty" "$benv" '^TASK_BRIEF_SUFFIX='
 
+echo "preflight through baton (fails closed)"
+# a baton that lists preflight; BATON_PF says what it does: "fail" (an invalid config.toml), else the failing checks
+cat >"$T/bin/baton-pf" <<'EOF2'
+#!/bin/bash
+[[ $1 == help ]] && { echo "  preflight  the checks"; exit 0; }
+case $BATON_PF in
+fail) echo "config.toml:3: [[preflight]] 1: no command" >&2; exit 1 ;;
+*) [[ -n $BATON_PF ]] && echo "$BATON_PF" ;;
+esac
+exit 0
+EOF2
+chmod +x "$T/bin/baton-pf"
+pf() { (cd "$A" && source "$TASK" help >/dev/null 2>&1; set +e; TASK_BATON=1 TASK_BATON_BIN="$T/bin/baton-pf" BATON_PF=$1 preflight "$A"); }
+eq "all checks pass: no problem" "$(pf "")" ""
+eq "a failing check is listed" "$(pf "VPN off")" "VPN off"
+eq "a baton that fails is a problem (the tester waits)" "$(pf fail)"     "preflight did not run (baton preflight exit 1): config.toml:3: [[preflight]] 1: no command"
+
 echo "fresh reviewer (cycle_fresh_reviewer, bash)"
 # bin/task sourced in a subshell (help: no command runs), herdr through stubs: the old reviewer's pane makes way and
 # every session that made way lands in previous_reviewer — after a /clear the cleared reviewer's own one too
