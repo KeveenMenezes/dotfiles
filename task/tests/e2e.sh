@@ -191,6 +191,7 @@ eq "parent" "$(fm "$A/TASK.md" parent)" "90 User Story · [RC9] S-01: Alpha"
 eq "epic short" "$(fm "$E/EPIC.md" short)" "RC9"
 check "task CLAUDE.md imports TASK.md only (no external import prompt)" bash -c "grep -qx '@TASK.md' '$A/CLAUDE.md' && ! grep -q '@\\.\\.' '$A/CLAUDE.md'"
 check "SessionStart hook settings" jq -e '.hooks.SessionStart[0].hooks[0].command | test("session-start.sh")' "$A/.claude/settings.json"
+check "the task's agents may not run task close (only the user's ! does)" jq -e '.permissions.deny | index("Bash(task close:*)")' "$A/.claude/settings.json"
 check "EPIC.md lists the task" grep -q '`100-alpha` active' "$E/EPIC.md"
 "$TASK" new - beta --repo repo-a --epic 70-test-epic --no-open >/dev/null 2>&1
 eq "explicit --epic" "$(fm "$T/work/tasks/beta/TASK.md" epic)" "70-test-epic"
@@ -344,9 +345,9 @@ check "issue-new --azure: creates the work item assigned to me" grep -q 'POST .*
 tk_list=$("$TASK" tickets 2>/dev/null | tr '\n' ' ')
 check "tickets: an issue task as owner/repo#n (gh-dash marks the row)" grep -q 'me/tool-b#50 ' <<<"$tk_list"
 check "tickets: a work item task as AB#id" grep -q 'AB#120 ' <<<"$tk_list"
-for t in 120-dev-board-item 120-new-knob; do printf '%s\n' "$t" | "$TASK" close "$t" >/dev/null 2>&1; done # (the board
+for t in 120-dev-board-item 120-new-knob; do printf 'y\n' | "$TASK" close "$t" >/dev/null 2>&1; done # (the board
 cd "$T/personal/projects" || exit 1 # checks below count the tasks)
-for t in tool-b-50-fix-the-widget "$(basename "$(ls -d "$T"/personal/tasks/tool-b-*-add-a-knob)")"; do printf '%s\n' "$t" | "$TASK" close "$t" >/dev/null 2>&1; done
+for t in tool-b-50-fix-the-widget "$(basename "$(ls -d "$T"/personal/tasks/tool-b-*-add-a-knob)")"; do printf 'y\n' | "$TASK" close "$t" >/dev/null 2>&1; done
 eq "issue → task: the test tasks closed" "$(cat "$T"/work/tasks/120-*/TASK.md "$I/TASK.md" "$T"/personal/tasks/tool-b-*-add-a-knob/TASK.md | grep -c '^status: closed')" "4"
 cd "$T/work/projects" || exit 1
 
@@ -358,7 +359,9 @@ stats=$("$TASK" stats --days 1 --json 2>/dev/null)
 check "stats places the implementer session in its task" jq -e --arg s "$impl_sid" \
     '.sessions[] | select(.session == $s and .where == "task" and .id == "100-alpha" and .role == "implementer")' <<<"$stats"
 cd "$T/work/projects" || exit 1
-printf 'beta\n' | "$TASK" close beta >/dev/null 2>&1
+printf 'n\n' | "$TASK" close beta >/dev/null 2>&1
+eq "close asks y/N: n cancels" "$(fm "$T/work/tasks/beta/TASK.md" status)" "active"
+printf 'y\n' | "$TASK" close beta >/dev/null 2>&1
 eq "close marks the task" "$(fm "$T/work/tasks/beta/TASK.md" status)" "closed"
 check "close removes its tab" test -z "$(tk tab list --workspace "$WS" | jq -r '.result.tabs[] | select(.label == "beta") | .tab_id')"
 check "EPIC.md shows it closed" grep -q '`beta` closed' "$E/EPIC.md"
@@ -457,7 +460,7 @@ check "refuses while an agent is working" bash -c "! '$TASK' park w1"
 tk pane report-agent "$w1p" --source e2e --agent claude --state blocked >/dev/null 2>&1
 check "refuses while an agent is blocked" bash -c "! '$TASK' park w1"
 check "the refused task keeps its tab" test -n "$(tabid w1)"
-check "close refuses it too" bash -c "! (printf 'w1\n' | '$TASK' close w1)"
+check "close refuses it too" bash -c "! (printf 'y\n' | '$TASK' close w1)"
 tk pane report-agent "$w1p" --source e2e --agent claude --state idle >/dev/null 2>&1
 w2p=$(tabpane w2 implementer)
 tk pane run "$w2p" "/bin/sleep 600" >/dev/null 2>&1 # external: nushell has a builtin sleep

@@ -416,7 +416,9 @@ cmd_add_repo() {
     info "repository added: $(task_dir "$id")/$repo${variant:+-$variant}"
 }
 
-cmd_close() { # <id|.> [--yes]: "." (the task of this folder) is the user's own explicit command, so it asks nothing
+cmd_close() { # <id|.> [--yes]: "." (the task of this folder) is the user's own explicit command, so it asks nothing.
+    # Only the user closes a task (with ! in its agent): the task's .claude/settings.json denies Bash(task close:*)
+    # to the agents (templates/settings.json), so "." skipping the prompt and the caller pane are the user's
     local id="" yes=0 d r path b dirty merged pr blockers=0 unmerged=0 failed=0 answer
     while (($#)); do
         case $1 in
@@ -451,8 +453,8 @@ cmd_close() { # <id|.> [--yes]: "." (the task of this folder) is the user's own 
     [[ -z $busy ]] || die "an agent of this task is working or blocked ($(sed 's/^agent: //' <<<"$busy" | paste -sd';' -)); never closed"
     printf '\nRemoves the worktrees above (the branches stay) and closes "%s" on screen (tab or workspace), ending its role agents (their sessions stay resumable). TASK.md stays in the vault.\n' "$(task_label "$id")"
     if ((!yes)); then
-        read -rp "Type the task id to confirm: " answer || true
-        [[ $answer == "$id" ]] || die "cancelled (no terminal? task close $id --yes, or task close . from the task folder)"
+        read -rp "Close $id? [y/N] " answer || true
+        [[ $answer =~ ^[yYsS] ]] || die "cancelled (no terminal? task close $id --yes, or task close . from the task folder)"
     fi
     # the screen goes last: closing it ends the agents, maybe the one running this, and a half-closed task was left behind
     local places
