@@ -23,7 +23,7 @@ CYCLE_EXITS=(done discarded paused)
 CYCLE_EN_JQ='def en: ({"descartada": "discarded", "pausada": "paused", "plan": "build", "dev": "build", "docs": "build",
         "review": "check", "test": "check", "pr": "ship"}[.] // .);
     def opt_en: if . == null then . else en end;
-    .stage |= opt_en | .stage_log |= ((. // []) | map(.stage |= opt_en | .from |= opt_en)) |
+    (if has("stage") then .stage |= opt_en else . end) | .stage_log |= ((. // []) | map(.stage |= opt_en | .from |= opt_en)) |
     .ready |= (if . == null then . else (.next |= opt_en | .from |= opt_en) end)'
 cycle_norm() {
     case $1 in descartada) echo discarded ;; pausada) echo paused ;; plan | dev | docs) echo build ;; review | test) echo check ;;
@@ -86,16 +86,20 @@ state_read() { # id -> state JSON (a fresh one when the task has none yet); its 
 state_apply() { # id [jq args…] filter: read-modify-write; call it under with_lock. The stage goes to the note's
     # front matter (one writer, as baton's store.UpdateState; an older note's status: line becomes stage:) and
     # leaves state.json; a note without front matter keeps it in state.json
-    local id=$1 f tmp md new
+    local id=$1 f tmp md old new s
     shift
     f=$(state_file "$id")
     mkdir -p "${f%/*}"
     tmp=$(mktemp "${f%/*}/.state.XXXXXX")
-    if ! new=$(state_read "$id" | jq --arg now "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$@"); then rm -f "$tmp"; return 1; fi
+    old=$(state_read "$id")
+    if ! new=$(jq --arg now "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$@" <<<"$old"); then rm -f "$tmp"; return 1; fi
     md=$(task_md "$id")
     note_scan "$md"
     if ((NOTE_FM)); then
-        fm_stage_write "$md" "$(jq -r '.stage // ""' <<<"$new")" || { rm -f "$tmp"; return 1; }
+        # a transition that kept the stage leaves the note's as it is now (it was read without the note's lock)
+        s=$(jq -r '.stage // ""' <<<"$new")
+        fm_stage_write "$md" "$s" "$([[ $s == "$(jq -r '.stage // ""' <<<"$old")" ]] && echo kept)" ||
+            { rm -f "$tmp"; return 1; }
         new=$(jq 'del(.stage)' <<<"$new")
     fi
     printf '%s\n' "$new" >"$tmp" && mv -f "$tmp" "$f" || { rm -f "$tmp"; return 1; }
@@ -608,7 +612,8 @@ lang_en() { # [--apply]: rewrite Portuguese stages/exits (state.json) and map st
         use_space "$s"
         while read -r -u 3 id; do md=$(task_md "$id")
             f=$(state_file "$id")
-            if [[ -s $f ]] && ! cmp -s <(jq -S . "$f") <(jq -S "$CYCLE_EN_JQ" "$f"); then
+            # what CYCLE_EN_JQ fills in when missing is not a change (else every converted task is listed forever)
+            if [[ -s $f ]] && ! cmp -s <(jq -S '{stage_log: [], ready: null} + .' "$f") <(jq -S "$CYCLE_EN_JQ" "$f"); then
                 printf 'state  %s\n' "$id"
                 total=$((total + 1))
                 ((apply)) && with_lock "$f" state_apply "$id" '.'

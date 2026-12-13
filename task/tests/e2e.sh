@@ -509,6 +509,14 @@ eq "an explicit id without a terminal asks and cancels" "$(tst "$W/wy/TASK.md")"
 check "and keeps the worktree" test -e "$W/wy/repo-a/.git"
 "$TASK" close wy --yes </dev/null >/dev/null 2>&1
 eq "--yes closes without asking" "$(tst "$W/wy/TASK.md")" "closed"
+# an older note (status: active, no stage:) whose state.json says discarded: the close writes stage: discarded (f4)
+"$TASK" new - wq --repo repo-a --epic 70-test-epic --no-open >/dev/null 2>&1
+perl -0pi -e 's/^stage: .*\n/status: active\n/m' "$W/wq/TASK.md"
+mkdir -p "$W/wq/.task" && printf '{"stage": "discarded", "stage_log": [], "ready": null, "rounds": 0}\n' >"$W/wq/.task/state.json"
+"$TASK" close wq --yes </dev/null >/dev/null 2>&1
+eq "close of an older discarded note: stage discarded" "$(fm "$W/wq/TASK.md" stage)" "discarded"
+check "close of an older discarded note: no status: left" bash -c "! grep -q '^status:' '$W/wq/TASK.md'"
+eq "close of an older discarded note: closed" "$(tst "$W/wq/TASK.md")" "closed"
 "$TASK" new - wc --repo repo-a --epic 70-test-epic --no-open >/dev/null 2>&1
 "$TASK" open wc --no-agent --no-focus >/dev/null 2>&1
 wcp=$(tabpane wc implementer)
@@ -750,6 +758,8 @@ check "and writes nothing" grep -q '"feito"' "$C/.task/map.json"
 check "lang-en --apply rewrites them in English" bash -c "! grep -qE 'feito|pausada' '$C/.task/map.json' '$C/.task/state.json'"
 eq "lang-en --apply: the stage goes to the front matter" "$(fm "$C/TASK.md" stage)" "paused"
 check "and the status: line goes" bash -c "! grep -q '^status:' '$C/TASK.md'"
+le=$("$TASK" migrate-stage --lang-en 2>&1)
+check "lang-en again: no state left to rewrite (a state.json without stage is not a change)" bash -c "! grep -q '^state ' <<<\"\$1\"" _ "$le"
 check "a Portuguese status is still accepted on input" "$TASK" map cyc set db feito
 "$TASK" stage cyc build --yes >/dev/null 2>&1 # back to build for the panel checks
 # the stage is never derived from upstream: w5 has "Ready for QA" upstream and an open PR, and still no stage
