@@ -1125,6 +1125,9 @@ pr_sync() { # id: refreshes .task/pr.json; when gh fails (no VPN…) the last go
         return 0
     fi
     printf '%s\n' "${out[@]}" | jq -s --argjson stale "$((1 - ok))" '{prs: ., fetched: (now | floor), stale: ($stale == 1)}' >"$tmp" && mv -f "$tmp" "$f"
+    local urls # the front matter lists every PR the task had (written when the set grows; pr.json stays the cache)
+    mapfile -t urls < <(jq -r '.prs[].url // empty' "$f" 2>/dev/null)
+    ((${#urls[@]})) && fm_list_add "$(task_md "$id")" prs 1 "${urls[@]}"
     next_refresh "$id"
 }
 

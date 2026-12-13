@@ -222,6 +222,7 @@ watch_suite() { # bash | <baton binary>: task watch through the bash (TASK_BATON
     has "--once: epic sync ran" "$out" 'epic sync: done'
     has "--once: the ship task's PR synced" "$out" 'ship: 1 task'
     eq "--once: pr.json written by pr_sync" "$(jq -r '.prs[0].url' "$A/.task/pr.json" 2>/dev/null)" "https://github.com/o/r/pull/7"
+    has "--once: the PR in the front matter" "$(cat "$A/TASK.md")" '^prs: \["https://github.com/o/r/pull/7"\]$'
     has "--once: the block shows the PR" "$(sed -n '/auto:start/,/auto:end/p' "$A/TASK.md")" 'PR repo#7 open'
     check "--once: the PR sync lock is gone" test ! -e "$A/.task/pr.sync.lock"
     out=$(W --once 2>&1)

@@ -153,6 +153,25 @@ fm_get() { # file key -- pure bash: the status/board/hub refreshes call it ~15 t
 fm_set() { # file key value (a vault note's epic is written as a wikilink, the graph's edge)
     if [[ $2 == epic && -n ${3:-} ]] && note_migrated "$1"; then fm_write set "$1" epic "\"[[$3]]\""; else fm_write set "$@"; fi
 }
+fm_list() { # file key -> the items of an inline list ("key: [a, "b"]"), one per line, quotes dropped
+    local v
+    v=$(fm_get "$1" "$2") || return 0
+    v=${v#[}; v=${v%]}
+    tr ',' '\n' <<<"$v" | sed -e 's/^ *//' -e 's/ *$//' -e 's/^"//' -e 's/"$//' | grep -v '^$' || true
+}
+fm_list_add() { # file key quote(0|1) item…: adds the items to the inline list (kept in order, no duplicate); written
+    # only by task/baton, so the notes vault's Bases can filter on it; an unchanged list is not written (mtime)
+    local f=$1 k=$2 q=$3 out=() i seen=$'\n'
+    shift 3
+    while IFS= read -r i; do out+=("$i"); seen+="$i"$'\n'; done < <(fm_list "$f" "$k")
+    for i in "$@"; do
+        [[ -n $i && $seen != *$'\n'"$i"$'\n'* ]] || continue
+        out+=("$i"); seen+="$i"$'\n'
+    done
+    ((${#out[@]})) || return 0
+    if ((q)); then printf -v i '"%s", ' "${out[@]}"; else printf -v i '%s, ' "${out[@]}"; fi
+    fm_write set "$f" "$k" "[${i%, }]"
+}
 fm_del() { grep -q "^$2: " "$1" && fm_write del "$@"; return 0; } # file key
 
 fm_write() { # set|del file key [value]: under the file's flock, like memory.py's mem_log, rewritten in place (same
@@ -200,7 +219,7 @@ require_task() { # id -> switches to the task's space (main shell, not $(…))
 }
 
 refresh_repos_block() { # id: rewrites the TASK.md repository list from the folders
-    local id=$1 md list r b
+    local id=$1 md list r b rs=()
     md="$(task_md "$id")"
     list=$(mktemp)
     while read -r r; do
@@ -208,6 +227,8 @@ refresh_repos_block() { # id: rewrites the TASK.md repository list from the fold
         b=$(git -C "$(task_dir "$id")/$r" branch --show-current 2>/dev/null || true)
         printf -- '- `%s` — %s\n' "$r" "${b:-?}" >>"$list"
     done < <(task_repos "$id")
+    mapfile -t rs < <(task_repos "$id")
+    fm_list_add "$md" repos 0 "${rs[@]}" # the front matter keeps every repo the task had (task close removes the folders)
     awk -v lf="$list" '
         /<!-- repos:start -->/ {print; while ((getline l < lf) > 0) print l; skip=1; next}
         /<!-- repos:end -->/ {skip=0}
@@ -483,8 +504,10 @@ cmd_close() { # <id|.> [--yes]: "." (the task of this folder) is the user's own 
         [[ $answer =~ ^[yYsS] ]] || die "cancelled (no terminal? task close $id --yes, or task close . from the task folder)"
     fi
     # the screen goes last: closing it ends the agents, maybe the one running this, and a half-closed task was left behind
-    local places
+    local places rs=()
     places=$(task_places "$id")
+    mapfile -t rs < <(task_repos "$id")
+    fm_list_add "$(task_md "$id")" repos 0 "${rs[@]}" # the front matter keeps them once the folders are gone
     cd "$d" || die "cannot enter $d"
     while read -r r; do
         [[ -n $r ]] || continue

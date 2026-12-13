@@ -78,6 +78,9 @@ check "without a vault: the epic in the old layout too" test -f "$T/tasks/_epics
 has "without a vault: CLAUDE.md imports TASK.md" "$(cat "$O/CLAUDE.md")" '^@TASK.md$'
 check "without a vault: no additional directory" bash -c "! jq -e '.permissions.additionalDirectories' '$O/.claude/settings.json'"
 check "without a vault: nothing in the vault" test ! -e "$V/tasks"
+eq "a new task: repos in the front matter" "$(fm "$O/TASK.md" repos)" "[repo-a]"
+eq "a new task: no stage yet, written empty" "$(grep '^stage:' "$O/TASK.md")" 'stage: ""'
+hasnt "a new task: no status line" "$(cat "$O/TASK.md")" '^status:'
 
 echo "then task new and epic new with a vault (a6)"
 (cd "$T/projects" && "$TASK" new 100 alpha --repo repo-a --no-open) >"$T/new.out" 2>&1
@@ -85,6 +88,7 @@ A="$T/tasks/100-alpha" AN="$V/tasks/100-alpha/100-alpha.md"
 check "the note is in the vault" test -f "$AN"
 check "the code folder has no TASK.md" test ! -e "$A/TASK.md"
 check "the worktree stays in the code folder" test -e "$A/repo-a/.git"
+eq "the vault note: repos in the front matter" "$(fm "$AN" repos)" "[repo-a]"
 eq "the epic: the same one, as a wikilink" "$(fm "$AN" epic)" "\"[[$E]]\""
 check "no second copy of the old epic in the vault" test ! -e "$V/epics/$E"
 has "the old epic lists the vault task" "$(cat "$T/tasks/_epics/$E/EPIC.md")" '`100-alpha`'
