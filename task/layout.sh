@@ -130,20 +130,23 @@ shell_only() { # pane -> 0 when its foreground is a plain shell (or a monitor sc
         all(. as $n | ["nu", "zsh", "bash", "sh", "fish", "login", "dash"] | index($n))' >/dev/null
 }
 
-task_busy() { # id [agents] -> reasons not to close it, one per line: "agent: …" (never closed) or "proc: …"
-    local id=$1 only_agents=${2:-} md r u st p pane agent
+task_busy() { # id [agents] [self pane] -> reasons not to close it, one per line: "agent: …" (never closed) or "proc: …".
+    # self pane: the pane running the command (task close from inside the task) never counts.
+    local id=$1 only_agents=${2:-} self=${3:-} md r u st p pane agent
     md="$(task_dir "$id")/TASK.md"
     local agents
     agents=$(hj agent list || echo '{}')
     for r in "${TASK_ROLES[@]}"; do
         u=$(fm_get "$md" "session_$r")
         [[ -n $u ]] || continue
-        st=$(jq -r --arg s "$u" '[.result.agents[]? | select(.agent_session.value == $s)][0].agent_status // empty' <<<"$agents")
+        st=$(jq -r --arg s "$u" --arg me "$self" '[.result.agents[]? | select(.agent_session.value == $s and
+            ($me == "" or .pane_id != $me))][0].agent_status // empty' <<<"$agents")
         [[ $st == working || $st == blocked ]] && echo "agent: $r is $st"
     done
     while read -r p; do
         [[ -n $p ]] || continue
         pane=$(jq -r .pane_id <<<"$p")
+        [[ -n $self && $pane == "$self" ]] && continue
         agent=$(jq -r '.agent // empty' <<<"$p")
         st=$(jq -r '.agent_status // empty' <<<"$p")
         case $(jq -r '.label // ""' <<<"$p") in cycle | map) continue ;; esac # the task's own panels: safe to close

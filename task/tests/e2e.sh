@@ -476,6 +476,32 @@ check "open brings it back" test -n "$(tabid w3)"
 eq "and unparks it" "$(fm "$W/w3/TASK.md" parked)" ""
 check "logged" grep -q 'brought back up' "$W/w3/TASK.md"
 
+echo "close from inside the task (! task close . in its own agent)"
+"$TASK" new - wy --repo repo-a --epic 70-test-epic --no-open >/dev/null 2>&1
+"$TASK" close wy </dev/null >/dev/null 2>&1
+eq "an explicit id without a terminal asks and cancels" "$(fm "$W/wy/TASK.md" status)" "active"
+check "and keeps the worktree" test -e "$W/wy/repo-a/.git"
+"$TASK" close wy --yes </dev/null >/dev/null 2>&1
+eq "--yes closes without asking" "$(fm "$W/wy/TASK.md" status)" "closed"
+"$TASK" new - wc --repo repo-a --epic 70-test-epic --no-open >/dev/null 2>&1
+"$TASK" open wc --no-agent --no-focus >/dev/null 2>&1
+wcp=$(tabpane wc implementer)
+tk pane report-agent "$wcp" --source e2e --agent claude --state working >/dev/null 2>&1
+wco=$(tk pane split --pane "$wcp" --direction down --no-focus 2>/dev/null | jq -r '.result.pane.pane_id')
+tk pane report-agent "$wco" --source e2e --agent claude --state working >/dev/null 2>&1
+out=$(cd "$W/wc/repo-a" && HERDR_PANE_ID="$wcp" "$TASK" close . </dev/null 2>&1); rc=$?
+check "another working agent of the task still refuses" test "$rc" -ne 0
+check "naming the other pane, not the caller" bash -c "grep -q 'pane $wco' <<<\"\$1\" && ! grep -q 'pane $wcp' <<<\"\$1\"" _ "$out"
+eq "and nothing closed" "$(fm "$W/wc/TASK.md" status)" "active"
+tk pane report-agent "$wco" --source e2e --agent claude --state idle >/dev/null 2>&1
+# run inside the working agent's own pane (its HERDR_PANE_ID): closing the tab ends that pane, the close still finishes
+tk pane run "$wcp" "/usr/bin/env bash -c 'cd $W/wc/repo-a && $TASK close . >$T/close-self.log 2>&1'" >/dev/null 2>&1
+for _ in $(seq 100); do [[ -z $(tabid wc) ]] && break; sleep 0.1; done
+eq "close . from the caller's own pane: TASK.md closed" "$(fm "$W/wc/TASK.md" status)" "closed"
+check "the worktree removed" test ! -e "$W/wc/repo-a"
+check "the run reached its end" grep -q 'task closed: wc' "$T/close-self.log"
+check "and the tab closed last" test -z "$(tabid wc)"
+
 echo "park keeps the sessions"
 tk agent wait t100-impl --until idle --timeout 60000 >/dev/null 2>&1
 impl_sid=$(fm "$A/TASK.md" session_implementer)

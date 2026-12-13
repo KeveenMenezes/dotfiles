@@ -29,7 +29,8 @@
 #   task epic relayout <epic> [--apply]      moves an epic to the current layout (dry run by default)
 #   task new <ticket|-> <slug> [--repo R…] [--epic E] [--personal] [--base B] [--variant V] [--title T] [--no-open]
 #   task add-repo <id> <repo> [--base B] [--variant V] [--branch EXISTING]
-#   task close <id>                          checks (clean + merged), confirms, removes the worktrees and the tab
+#   task close <id|.> [--yes]                checks (clean + merged), confirms (not with . or --yes), removes the
+#                                            worktrees, marks TASK.md closed, then closes the tab (its own one last)
 #   task stage <id|.> [stage] [--check yes|no] [--json]   shows / sets the cycle stage: build check ship, or an exit
 #                                            done discarded paused (state in .task/state.json; the user can jump to any
 #                                            stage); --check overrides the plan's check decision
@@ -415,9 +416,19 @@ cmd_add_repo() {
     info "repository added: $(task_dir "$id")/$repo${variant:+-$variant}"
 }
 
-cmd_close() {
-    local id=${1:?usage: task close <id>} d r path b dirty merged pr blockers=0 unmerged=0 answer
-    require_task "$id"
+cmd_close() { # <id|.> [--yes]: "." (the task of this folder) is the user's own explicit command, so it asks nothing
+    local id="" yes=0 d r path b dirty merged pr blockers=0 unmerged=0 failed=0 answer
+    while (($#)); do
+        case $1 in
+        --yes | -y) yes=1; shift ;;
+        -*) die "unknown option: $1 (task close <id|.> [--yes])" ;;
+        *) [[ -z $id ]] || die "usage: task close <id|.> [--yes]"; id=$1; shift ;;
+        esac
+    done
+    [[ -n $id ]] || die "usage: task close <id|.> [--yes]"
+    [[ $id != . ]] || yes=1
+    cycle_id "$id"
+    id=$CYCLE_ID
     d=$(task_dir "$id")
     printf '%-34s %-48s %-7s %s\n' REPO BRANCH CLEAN MERGED
     while read -r r; do
@@ -434,27 +445,48 @@ cmd_close() {
     done < <(task_repos "$id")
     ((blockers == 0)) || die "some worktrees have pending changes; commit or discard them before closing"
     ((unmerged == 0)) || warn "$unmerged branch(es) without a merged PR; the code stays in the branches, only the worktrees go away"
-    local busy kind ref
-    busy=$(task_busy "$id" agents)
+    # the pane running this (an agent of the task closing its own task, via the user's "!") never blocks; the others do
+    local self=${HERDR_PANE_ID:-} busy
+    busy=$(task_busy "$id" agents "$self")
     [[ -z $busy ]] || die "an agent of this task is working or blocked ($(sed 's/^agent: //' <<<"$busy" | paste -sd';' -)); never closed"
     printf '\nRemoves the worktrees above (the branches stay) and closes "%s" on screen (tab or workspace), ending its role agents (their sessions stay resumable). TASK.md stays in the vault.\n' "$(task_label "$id")"
-    read -rp "Type the task id to confirm: " answer
-    [[ $answer == "$id" ]] || die "cancelled"
-    while read -r kind ref; do
-        case $kind in workspace) hj workspace close "$ref" >/dev/null ;; tab) hj tab close "$ref" >/dev/null ;; esac
-    done < <(task_places "$id")
+    if ((!yes)); then
+        read -rp "Type the task id to confirm: " answer || true
+        [[ $answer == "$id" ]] || die "cancelled (no terminal? task close $id --yes, or task close . from the task folder)"
+    fi
+    # the screen goes last: closing it ends the agents, maybe the one running this, and a half-closed task was left behind
+    local places
+    places=$(task_places "$id")
+    cd "$d" || die "cannot enter $d"
     while read -r r; do
         [[ -n $r ]] || continue
         path="$d/$r"
         if [[ -L $path ]]; then rm "$path"; continue; fi
-        git -C "$(git_main_of "$path")" worktree remove "$path" && info "removed: $r"
+        if git -C "$(git_main_of "$path")" worktree remove "$path"; then info "removed: $r"; else failed=$((failed + 1)); fi
     done < <(task_repos "$id")
+    ((failed == 0)) || die "$failed worktree(s) not removed; the task stays open (fix them and run task close again)"
     fm_set "$d/TASK.md" status closed
     fm_set "$d/TASK.md" closed "$(date +%F)"
     mem_log "$d/TASK.md" "task closed"
     refresh_epic_block "$(fm_get "$d/TASK.md" epic)"
     visual_wip "$(fm_get "$d/TASK.md" epic)"
     info "task closed: $id"
+    close_places "$places" "$self"
+}
+
+close_places() { # "kind ref" lines, self pane -> closes them; the one holding the self pane last, from its own session
+    # (a detached process: the pane's SIGHUP does not reach it)
+    local kind ref me_ws="" me_tab="" own=()
+    if [[ -n $2 ]]; then read -r me_ws me_tab < <(hj pane get "$2" | jq -r '.result.pane | "\(.workspace_id) \(.tab_id)"') || true; fi
+    while read -r kind ref; do
+        [[ -n $kind ]] || continue
+        if [[ ($kind == workspace && $ref == "$me_ws") || ($kind == tab && $ref == "$me_tab") ]]; then own=("$kind" "$ref"); continue; fi
+        case $kind in workspace) hj workspace close "$ref" >/dev/null ;; tab) hj tab close "$ref" >/dev/null ;; esac
+    done <<<"$1"
+    ((${#own[@]})) || return 0
+    python3 -I -c 'import os, sys, time; os.setsid(); time.sleep(0.5); os.execvp(sys.argv[1], sys.argv[1:])' \
+        "$TASK_HERDR" "${own[0]}" close "${own[1]}" </dev/null >/dev/null 2>&1 &
+    disown 2>/dev/null || true
 }
 
 # ── migration of loose worktrees into task folders ───────────────────────────
@@ -1145,7 +1177,7 @@ task — work by epic and task; the everyday commands (task help --all: everythi
   task stage <id> [stage]                  shows / sets the stage: build check ship · done discarded paused
   task approve <id> [--check yes|no]       approves the plan (gate 1) and whether it needs the check; ship is gate 2
   task park <id>                           off screen, sessions kept (task open brings it back)
-  task close <id>                          checks, removes the worktrees, closes it on screen
+  task close <id|.> [--yes]                checks, removes the worktrees, closes it on screen (. = this task, no prompt)
   task status [epic] [--pr]                per epic: tasks, stages, roles, Next step (and PRs)
   task capture "text"                      a note for later (into the task or the inbox)
   task log "text"                          (agents) a Log entry in this folder's TASK.md / EPIC.md
