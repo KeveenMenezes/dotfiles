@@ -726,6 +726,8 @@ check "mermaid for the PR" bash -c "grep -q '^flowchart LR' <<<\"\$1\" && grep -
 check "map set goes to the TASK.md Log" grep -q 'map: swap → failed' "$C/TASK.md"
 # panels are English: Portuguese values written before still read, and --lang-en rewrites them
 jq '.nodes[0].status = "feito"' "$C/.task/map.json" >"$T/m.json" && mv "$T/m.json" "$C/.task/map.json"
+# (an older note: no stage: in its front matter, so the stage is state.json's, as written before ADR 0008)
+perl -0pi -e 's/^stage: .*\n/status: active\n/m' "$C/TASK.md"
 jq '.stage = "pausada"' "$C/.task/state.json" >"$T/s.json" && mv "$T/s.json" "$C/.task/state.json"
 eq "an old map status reads in English" "$("$TASK" map cyc show 2>/dev/null | jq -r '.nodes[0].status')" "done"
 eq "an old exit reads in English" "$("$TASK" stage cyc --json 2>/dev/null | jq -r .stage)" "paused"
@@ -734,6 +736,8 @@ check "lang-en dry run lists both files" bash -c "grep -q 'state  cyc' <<<\"\$1\
 check "and writes nothing" grep -q '"feito"' "$C/.task/map.json"
 "$TASK" migrate-stage --lang-en --apply >/dev/null 2>&1
 check "lang-en --apply rewrites them in English" bash -c "! grep -qE 'feito|pausada' '$C/.task/map.json' '$C/.task/state.json'"
+eq "lang-en --apply: the stage goes to the front matter" "$(fm "$C/TASK.md" stage)" "paused"
+check "and the status: line goes" bash -c "! grep -q '^status:' '$C/TASK.md'"
 check "a Portuguese status is still accepted on input" "$TASK" map cyc set db feito
 "$TASK" stage cyc build --yes >/dev/null 2>&1 # back to build for the panel checks
 # the stage is never derived from upstream: w5 has "Ready for QA" upstream and an open PR, and still no stage
@@ -746,6 +750,7 @@ eq "migrate-stage --apply: an empty state, stage not set" "$(jq -r '.stage' "$W/
 eq "a task without a stage: label says so" "$("$TASK" cycle w5 --json 2>/dev/null | jq -r .label)" "w5 · stage not set"
 check "cycle panel: stage not set + the hint" bash -c "BOARD_COLS=80 '$TASK' cycle w5 2>/dev/null | grep -q 'stage not set.*task stage w5 <stage>'"
 # stages an older migrate-stage inferred from upstream (log only by: migrate) are unset, with a Log line
+perl -0pi -e 's/^stage: .*\n/status: active\n/m' "$W/w5/TASK.md" # an older note: its stage is state.json's
 jq -n '{stage: "test", stage_log: [{stage: "test", from: null, at: "x", ts: 1, by: "migrate"}], ready: null, rounds: 0}' >"$W/w5/.task/state.json" # (an old 6-stage value: reads as check)
 ui=$("$TASK" migrate-stage --unset-inferred 2>&1)
 check "unset-inferred: dry run lists it" grep -Eq 'w5 +check → stage not set' <<<"$ui"
@@ -755,6 +760,7 @@ eq "migrate-stage --to-3 dry run lists the old value" "$("$TASK" migrate-stage -
 "$TASK" migrate-stage --unset-inferred --apply >/dev/null 2>&1
 eq "unset-inferred --apply: stage unset, file kept" "$(jq -r '"\(.stage) \(.stage_log[-1].by)"' "$W/w5/.task/state.json")" "null controller"
 check "with the reason in the TASK.md Log" grep -q 'stage unset by controller: inferred from upstream (was check)' "$W/w5/TASK.md"
+eq "unset-inferred: the note now says stage: (empty)" "$(grep -c '^stage: ""$' "$W/w5/TASK.md")" "1"
 echo "proportional check: the plan says check yes|no"
 "$TASK" new - chk --repo repo-a --epic 70-test-epic --no-open >/dev/null 2>&1
 K="$W/chk"
@@ -1160,10 +1166,10 @@ check "the implementer starts in the code folder" test "$(tk agent get "$vname" 
 tk agent wait "$vname" --until idle --timeout 60000 >/dev/null 2>&1
 tk agent prompt "$vname" "Without using tools: reply with exactly OK-V followed by the vault marker from your task note and the vault epic marker." --wait --timeout 120000 >/dev/null 2>&1
 check "SessionStart brings the vault note and its epic's in" grep -Eq 'OK-V ?OMEGA-9.*SIGMA-5' <<<"$(tk agent read "$vname" --source recent-unwrapped --lines 40)"
-tk agent prompt "$vname" "Use the Read tool on $VN (no other tool) and reply with exactly READ- followed by its status front matter value." --wait --timeout 120000 >/dev/null 2>&1
+tk agent prompt "$vname" "Use the Read tool on $VN (no other tool) and reply with exactly READ- followed by the first entry of its repos front matter list." --wait --timeout 120000 >/dev/null 2>&1
 out=$(tk agent read "$vname" --source recent-unwrapped --lines 40)
-check "the note's folder is a working directory: Read without a permission prompt" grep -q 'READ-active' <<<"$out"
-grep -q 'READ-active' <<<"$out" || grep -v '^[[:space:]]*$' <<<"$out" | tail -12 | sed 's/^/    vlt│ /'
+check "the note's folder is a working directory: Read without a permission prompt" grep -q 'READ-repo-a' <<<"$out"
+grep -q 'READ-repo-a' <<<"$out" || grep -v '^[[:space:]]*$' <<<"$out" | tail -12 | sed 's/^/    vlt│ /'
 tk pane close "$(tk agent get "$vname" | jq -r .result.agent.pane_id)" >/dev/null 2>&1
 
 # ── workspace per task: herdr with workspace groups (E2E_GROUPS_BIN) ──────────
