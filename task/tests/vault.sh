@@ -42,7 +42,7 @@ id=""; while (($#)); do [[ $1 == --id ]] && id=$2; shift; done
 item() { jq -n --arg t "$1" --arg ti "$2" --arg p "$3" '{fields: {"System.WorkItemType": $t, "System.Title": $ti, "System.State": "Active"},
   relations: (if $p == "" then [] else [{rel: "System.LinkTypes.Hierarchy-Reverse", url: ("https://x/_apis/wit/workItems/" + $p)}] end)}'; }
 case $id in
-100) item Task "[DEV] Alpha work" 90 ;; 110) item Task "[DEV] Old work" 90 ;; 90) item "User Story" "[RC9] S-01: Alpha" 80 ;;
+100) item Task "[DEV] Alpha work" 90 ;; 120) item Task "[DEV] Beta work" 90 ;; 110) item Task "[DEV] Old work" 90 ;; 90) item "User Story" "[RC9] S-01: Alpha" 80 ;;
 80) item Feature "[RC9] Feature" 70 ;; 70) item Epic "[RC9] Test epic" "" ;; *) exit 1 ;;
 esac
 EOF
@@ -166,6 +166,21 @@ has "PostToolUse: a green test run lands in the note" "$(cat "$AN")" 'tests gree
 out=$(jq -n --arg c "$A/repo-a" '{cwd: $c}' | bash "$DOT/task/hooks/stop-reminder.sh")
 has "Stop: the reminder" "$out" '"decision": "block"'
 check "Stop: its marker in the note's .task" bash -c "ls '$V/tasks/100-alpha/.task/' | grep -q '^reminded-build'"
+
+echo "task relink --rename on a vault task: the note's folder takes the new id"
+(cd "$T/projects" && "$TASK" new - beta --repo repo-a --no-open) >"$T/beta.out" 2>&1
+check "a task with no ticket in the vault" test -f "$V/tasks/beta/beta.md"
+"$TASK" relink beta 120 --rename --yes >"$T/relink.out" 2>&1
+B="$T/tasks/120-beta" BN="$V/tasks/120-beta/120-beta.md"
+check "relink: the note moved with the new id" test -f "$BN" -a ! -e "$V/tasks/beta"
+check "relink: the worktree moved" test -e "$B/repo-a/.git"
+check "relink: no note in the code folder" test ! -e "$B/TASK.md"
+eq "relink: the ticket" "$(fm "$BN" ticket)" "120"
+has "relink: the heading" "$(cat "$BN")" '^# 120-beta$'
+eq "relink: settings name the new note folder" "$(jq -r '.permissions.additionalDirectories[0]' "$B/.claude/settings.json")" "$V/tasks/120-beta"
+has "relink: CLAUDE.md names the new note" "$(cat "$B/CLAUDE.md")" "$BN"
+eq "relink: the epic from Azure" "$(fm "$BN" epic)" "\"[[$E]]\""
+has "relink: CLAUDE.md names that epic" "$(head -1 "$B/CLAUDE.md")" 'RC9 · Test epic'
 
 echo "task hooks keeps both layouts as they are"
 out=$("$TASK" hooks 2>&1)

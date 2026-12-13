@@ -116,12 +116,12 @@ cmd_relink() {
             md="$newdir/TASK.md"
         fi
         perl -0pi -e "s/^# \\Q$id\\E\$/# $new/m" "$md"
-        write_task_claude_md "$new" 2>/dev/null || true
         mem_log "$md" "relinked to $ticket, renamed from $id"
     else
         mem_log "$md" "linked to $ticket"
     fi
     [[ $kind == azure ]] && { az_link_task "$new" >/dev/null 2>&1 || warn "$new: Azure epic link not refreshed"; }
+    write_task_claude_md "$new" 2>/dev/null || true # its name and its epic (the Azure link may have changed it)
     [[ -n $olde && -f $(epic_md "$olde") ]] && refresh_epic_block "$olde"
     olde=$(fm_get "$md" epic)
     [[ -n $olde && -f $(epic_md "$olde") ]] && refresh_epic_block "$olde"
