@@ -1199,6 +1199,15 @@ pr_nudge_check() { # id: 24 working hours after the last post with no new commen
     task_log "$id" "PR round: no answer for ${TASK_NUDGE_HOURS:-24} working hours; nudge drafted (a copies it)"
 }
 
+cycle_tick_step() { # id [--sync]: the ship tick of `baton watch`, which checked the TTL and took .task/pr.sync.lock
+    # (it removes the lock): the PR sync when asked, then the nudge
+    local id=${1:?usage: task __cycle-tick <id> [--sync]} s
+    s=$(space_of_id "$id")
+    [[ -n $s ]] && use_space "$s"
+    [[ -f $(task_dir "$id")/TASK.md ]] || die "no task $id"
+    [[ ${2:-} == --sync ]] && { pr_sync "$id" >/dev/null 2>&1 || true; }
+    pr_nudge_check "$id" 2>/dev/null || true
+}
 cycle_tick() { # id: what the cycle panel does on its own each second: in pr, refresh the PR every TASK_PR_CACHE_TTL
     # seconds (in the background) and draft a nudge when one is due
     local id=$1 dir f lock

@@ -3,8 +3,9 @@
 # the generated Next step block, task hooks, task watch (--once, install/uninstall into a temp folder), task stats
 # on a fake transcript, and the role prompts. Everything lives in a throwaway folder; herdr, gh and az are fakes.
 #
-#   task/tests/unit.sh        (anywhere; ~10 s)
+#   task/tests/unit.sh [baton binary]   (anywhere; ~10 s); with a baton, task watch runs through it too
 set -uo pipefail
+UNIT_BATON=${1:+$(cd "$(dirname "$1")" && pwd)/$(basename "$1")}
 DOT=$(cd "$(dirname "$0")/../.." && pwd)
 TASK="$DOT/bin/task"
 T=$(mktemp -d "${TMPDIR:-/tmp}/task-unit.XXXXXX")
@@ -171,60 +172,82 @@ eq "--apply: the PostToolUse hook" "$(jq -r '.hooks.PostToolUse[0] | .matcher + 
     "Bash|Edit|Write|MultiEdit bash $DOT/task/hooks/post-tool.sh"
 has "then nothing to update" "$("$TASK" hooks 2>&1)" 'every task and epic folder is current'
 
-echo "task watch"
-rm -f "$HERDR_UP"
-"$TASK" stage t1 ship --yes >/dev/null 2>&1
-out=$("$TASK" watch --once 2>&1)
-eq "--once without herdr: exit 0" "$?" 0
-has "--once without herdr: says so" "$out" 'herdr is not running'
-has "--once: epic sync ran" "$out" 'epic sync: done'
-has "--once: the ship task's PR synced" "$out" 'ship: 1 task'
-eq "--once: pr.json written by pr_sync" "$(jq -r '.prs[0].url' "$A/.task/pr.json" 2>/dev/null)" "https://github.com/o/r/pull/7"
-has "--once: the block shows the PR" "$(sed -n '/auto:start/,/auto:end/p' "$A/TASK.md")" 'PR repo#7 open'
-out=$("$TASK" watch --once 2>&1)
-hasnt "the sync waits for its interval" "$out" 'epic sync'
-: >"$HERDR_UP"
-jq -n --arg d "$A/repo" '{result: {agents: [{pane_id: "w1:p1", name: "t1-impl", agent_status: "blocked", cwd: $d}]}}' >"$HERDR_AGENTS"
-out=$("$TASK" watch --once 2>&1)
-has "--once with herdr: autopark ran" "$out" 'autopark:'
-eq "a blocked agent: one notification" "$(cat "$HERDR_LOG" 2>/dev/null)" "t1-impl blocked"
-"$TASK" watch --once >/dev/null 2>&1
-eq "still blocked: no second one" "$(wc -l <"$HERDR_LOG" | tr -d ' ')" 1
-jq '.result.agents[0].agent_status = "idle"' "$HERDR_AGENTS" >"$T/a" && mv "$T/a" "$HERDR_AGENTS"
-"$TASK" watch --once >/dev/null 2>&1
-jq '.result.agents[0].agent_status = "blocked"' "$HERDR_AGENTS" >"$T/a" && mv "$T/a" "$HERDR_AGENTS"
-"$TASK" watch --once >/dev/null 2>&1
-eq "blocked again later: notified again" "$(wc -l <"$HERDR_LOG" | tr -d ' ')" 2
-jq -n '{result: {agents: [{pane_id: "w9:p1", agent_status: "blocked", cwd: "/elsewhere"}]}}' >"$HERDR_AGENTS"
-"$TASK" watch --once >/dev/null 2>&1
-eq "an agent blocked outside task folders: not ours" "$(wc -l <"$HERDR_LOG" | tr -d ' ')" 2
-jq -n --arg d "$A/repo" '{result: {agents: [{pane_id: "w1:p2", name: "t1-rev", agent_status: "blocked", cwd: $d}]}}' >"$HERDR_AGENTS"
-: >"$HERDR_NOTIFY_FAIL"
-out=$("$TASK" watch --once 2>&1)
-eq "the notice fails (herdr restarting): the pass goes on, exit 0" "$?" 0
-has "and the ship tasks are still checked" "$out" 'ship: 1 task'
-rm -f "$HERDR_NOTIFY_FAIL" "$HERDR_UP"
-rm -f "$XDG_CACHE_HOME/task/sync.stamp"
-out=$(TASK_DOTFILES="$T/other-dotfiles" "$TASK" watch --once 2>&1)
-has "from a checkout other than ~/dotfiles: no epic sync (it would re-point the hooks)" "$out" 'epic sync: skipped'
-check "and no install from there" bash -c "! TASK_DOTFILES='$T/other-dotfiles' '$TASK' watch install >/dev/null 2>&1"
-check "nothing installed" test ! -e "$T/la/dev.task.watch.plist"
-"$TASK" watch install >/dev/null 2>&1
-P="$T/la/dev.task.watch.plist"
-check "install: the plist in LaunchAgents" test -f "$P"
-check "install: it lints" plutil -lint "$P"
-eq "install: runs this checkout's task watch" "$(plutil -extract ProgramArguments.1 raw "$P")" "$TASK"
-interp=$(plutil -extract ProgramArguments.0 raw "$P")
-check "install: the interpreter is bash 4+, never /bin/bash 3.2" "$interp" -c '((BASH_VERSINFO[0] >= 4))'
-rm -f "$A/.task/pr.json" "$XDG_CACHE_HOME/task/sync.stamp"
-out=$(PATH="$(plutil -extract EnvironmentVariables.PATH raw "$P")" "$interp" "$(plutil -extract ProgramArguments.1 raw "$P")" watch --once 2>&1)
-eq "the rendered command (interpreter + task) runs a pass: exit 0" "$?" 0
-has "its epic sync works" "$out" 'epic sync: done'
-eq "and its pr_sync writes pr.json" "$(jq -r '.prs[0].url' "$A/.task/pr.json" 2>/dev/null)" "https://github.com/o/r/pull/7"
-check "the versioned template lints once rendered" bash -c "plutil -lint '$P'"
-"$TASK" watch uninstall >/dev/null 2>&1
-check "uninstall: the plist is gone" test ! -e "$P"
-check "a bad interval is refused" bash -c "! '$TASK' watch --interval 1 >/dev/null 2>&1"
+watch_suite() { # bash | <baton binary>: task watch through the bash (TASK_BATON=0) or through that baton (baton watch)
+    local how=$1 out P interp prog
+    W() { if [[ $how == bash ]]; then TASK_BATON=0 "$TASK" watch "$@"; else TASK_BATON=1 TASK_BATON_BIN="$how" "$TASK" watch "$@"; fi; }
+    echo "task watch ($([[ $how == bash ]] && echo bash || echo baton))"
+    rm -f "$HERDR_UP" "$HERDR_LOG" "$A/.task/pr.json" "$XDG_CACHE_HOME"/task/{sync,autopark}.stamp "$XDG_CACHE_HOME/task/watch-blocked.json"
+    rm -f "$HERDR_AGENTS"
+    "$TASK" stage t1 ship --yes >/dev/null 2>&1
+    out=$(W --once 2>&1)
+    eq "--once without herdr: exit 0" "$?" 0
+    has "--once without herdr: says so" "$out" 'herdr is not running'
+    has "--once: epic sync ran" "$out" 'epic sync: done'
+    has "--once: the ship task's PR synced" "$out" 'ship: 1 task'
+    eq "--once: pr.json written by pr_sync" "$(jq -r '.prs[0].url' "$A/.task/pr.json" 2>/dev/null)" "https://github.com/o/r/pull/7"
+    has "--once: the block shows the PR" "$(sed -n '/auto:start/,/auto:end/p' "$A/TASK.md")" 'PR repo#7 open'
+    check "--once: the PR sync lock is gone" test ! -e "$A/.task/pr.sync.lock"
+    out=$(W --once 2>&1)
+    hasnt "the sync waits for its interval" "$out" 'epic sync'
+    : >"$HERDR_UP"
+    jq -n --arg d "$A/repo" '{result: {agents: [{pane_id: "w1:p1", name: "t1-impl", agent_status: "blocked", cwd: $d}]}}' >"$HERDR_AGENTS"
+    out=$(W --once 2>&1)
+    has "--once with herdr: autopark ran" "$out" 'autopark:'
+    eq "a blocked agent: one notification" "$(cat "$HERDR_LOG" 2>/dev/null)" "t1-impl blocked"
+    has "and a log line" "$out" 'blocked: t1-impl \(.*t1/repo\)'
+    W --once >/dev/null 2>&1
+    eq "still blocked: no second one" "$(wc -l <"$HERDR_LOG" | tr -d ' ')" 1
+    jq '.result.agents[0].agent_status = "idle"' "$HERDR_AGENTS" >"$T/a" && mv "$T/a" "$HERDR_AGENTS"
+    W --once >/dev/null 2>&1
+    jq '.result.agents[0].agent_status = "blocked"' "$HERDR_AGENTS" >"$T/a" && mv "$T/a" "$HERDR_AGENTS"
+    W --once >/dev/null 2>&1
+    eq "blocked again later: notified again" "$(wc -l <"$HERDR_LOG" | tr -d ' ')" 2
+    jq -n '{result: {agents: [{pane_id: "w9:p1", agent_status: "blocked", cwd: "/elsewhere"}]}}' >"$HERDR_AGENTS"
+    W --once >/dev/null 2>&1
+    eq "an agent blocked outside task folders: not ours" "$(wc -l <"$HERDR_LOG" | tr -d ' ')" 2
+    jq -n --arg d "$A/repo" '{result: {agents: [{pane_id: "w1:p2", name: "t1-rev", agent_status: "blocked", cwd: $d}]}}' >"$HERDR_AGENTS"
+    : >"$HERDR_NOTIFY_FAIL"
+    rm -f "$A/.task/pr.json"
+    out=$(W --once 2>&1)
+    eq "the notice fails (herdr restarting): the pass goes on, exit 0" "$?" 0
+    has "and the ship tasks are still checked" "$out" 'ship: 1 task'
+    rm -f "$HERDR_NOTIFY_FAIL" "$HERDR_UP"
+    rm -f "$XDG_CACHE_HOME/task/sync.stamp"
+    out=$(TASK_DOTFILES="$T/other-dotfiles" W --once 2>&1)
+    has "from a checkout other than ~/dotfiles: no epic sync (it would re-point the hooks)" "$out" 'epic sync: skipped'
+    check "and no install from there" bash -c "! TASK_DOTFILES='$T/other-dotfiles' TASK_BATON=$([[ $how == bash ]] && echo 0 || echo 1) TASK_BATON_BIN='$how' '$TASK' watch install >/dev/null 2>&1"
+    check "nothing installed" test ! -e "$T/la/dev.task.watch.plist"
+    W install >/dev/null 2>&1
+    P="$T/la/dev.task.watch.plist"
+    check "install: the plist in LaunchAgents" test -f "$P"
+    check "install: it lints" plutil -lint "$P"
+    rm -f "$A/.task/pr.json" "$XDG_CACHE_HOME/task/sync.stamp"
+    if [[ $how == bash ]]; then
+        eq "install: runs this checkout's task watch" "$(plutil -extract ProgramArguments.1 raw "$P")" "$TASK"
+        interp=$(plutil -extract ProgramArguments.0 raw "$P")
+        check "install: the interpreter is bash 4+, never /bin/bash 3.2" "$interp" -c '((BASH_VERSINFO[0] >= 4))'
+        out=$(PATH="$(plutil -extract EnvironmentVariables.PATH raw "$P")" "$interp" "$(plutil -extract ProgramArguments.1 raw "$P")" watch --once 2>&1)
+    else
+        prog=$(plutil -extract ProgramArguments.0 raw "$P")
+        eq "install: runs this baton's watch" "$prog $(plutil -extract ProgramArguments.1 raw "$P")" "$(cd "$(dirname "$how")" && pwd -P)/$(basename "$how") watch"
+        eq "install: its bash steps run with this checkout's task" "$(plutil -extract EnvironmentVariables.TASK_BIN raw "$P")" "$TASK"
+        eq "install: with the task roots" "$(plutil -extract EnvironmentVariables.BATON_ROOTS raw "$P")" "$T/tasks"
+        out=$(env -i HOME="$HOME" PATH="$(plutil -extract EnvironmentVariables.PATH raw "$P")" \
+            TASK_BIN="$TASK" BATON_ROOTS="$T/tasks" BATON_PROG=task TASK_CONFIG="$TASK_CONFIG" TASK_DOTFILES="$DOT" \
+            XDG_CACHE_HOME="$XDG_CACHE_HOME" HERDR_BIN_PATH="$HERDR_BIN_PATH" TASK_GH="$TASK_GH" TASK_DIRENV=0 TASK_NOTIFY=1 \
+            "$prog" watch --once 2>&1)
+    fi
+    eq "the rendered command runs a pass: exit 0" "$?" 0
+    has "its epic sync works" "$out" 'epic sync: done'
+    eq "and its pr_sync writes pr.json" "$(jq -r '.prs[0].url' "$A/.task/pr.json" 2>/dev/null)" "https://github.com/o/r/pull/7"
+    has "status: installed" "$(W status 2>&1)" 'task watch: installed'
+    W uninstall >/dev/null 2>&1
+    check "uninstall: the plist is gone" test ! -e "$P"
+    has "status: not installed" "$(W status 2>&1)" 'not installed'
+    check "a bad interval is refused" bash -c "! TASK_BATON=$([[ $how == bash ]] && echo 0 || echo 1) TASK_BATON_BIN='$how' '$TASK' watch --interval 1 >/dev/null 2>&1"
+}
+watch_suite bash
+if [[ -n $UNIT_BATON ]]; then watch_suite "$UNIT_BATON"; else echo "task watch (baton): skipped (task/tests/unit.sh <baton binary>)"; fi
 
 echo "task stats: task calls per subcommand"
 now=$(date -u +%Y-%m-%dT%H:%M:%S.000Z)

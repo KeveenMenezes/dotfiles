@@ -392,8 +392,12 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   (`__tracker-start`; Azure Boards wiql, items and create, the token in a header) run
   [baton](https://github.com/KeveenMenezes/baton) when it is in `PATH` (`go install
   github.com/KeveenMenezes/baton/cmd/baton@latest`), with the same output; `task/baton.sh` passes it the roots
-  (`BATON_ROOTS`) and runs the herdr effects it returns (relabel, roles, briefings, notifications, close) from the
-  `BATON_EFFECTS` file. `TASK_BATON=0` keeps the bash path, `TASK_BATON=1` requires baton, `TASK_BATON_BIN` picks the
+  (`BATON_ROOTS`). baton runs on herdr the effects of a cycle move that find the task already open (relabel,
+  notifications, the implementer's messages, roles parked, started and briefed); the ones it hands back (close,
+  park, the tester's preflight, the map pane, a task that is not on screen) come in the `BATON_EFFECTS` file and
+  `task/baton.sh` runs them. `TASK_BATON_EFFECTS=bash` sends every effect back to the bash. `task watch` runs
+  `baton watch` (same stamps, log and launchd label; it calls back `task epic sync --all`, `task autopark` and the
+  hidden `task __cycle-tick <id> [--sync]`). `TASK_BATON=0` keeps the bash path, `TASK_BATON=1` requires baton, `TASK_BATON_BIN` picks the
   binary. A command the installed baton does not list in `baton help` (an older one) stays on the bash path until
   it is reinstalled. Both write the same files under the same locks while the port goes on.
 - **Spaces:** work (`TASK_ROOT`, Azure, `feature/`) and personal (`TASK_PERSONAL_ROOT` under
@@ -424,7 +428,9 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   `task epic sync --all` every 15 minutes (`TASK_WATCH_SYNC_EVERY`), auto-park, the PR sync and nudges of the
   tasks in ship (the cycle tick), and a herdr notification once per blocked agent. Without herdr it skips the
   herdr part. `task watch --once` runs one pass; `task watch install|uninstall|status` manages the launchd agent
-  (`task/launchd/task-watch.plist`, label `dev.task.watch`, log `~/Library/Logs/task-watch.log`).
+  (`task/launchd/task-watch.plist`, label `dev.task.watch`, log `~/Library/Logs/task-watch.log`). With a baton
+  that has `watch`, all of it runs `baton watch`, and `install` writes a plist that runs baton (reinstall after
+  moving a space: the plist keeps the roots).
 - **WIP limit:** opening a 4th task in an epic (`TASK_WIP_LIMIT`, 3) warns and suggests the idlest task to park;
   it never refuses.
 - **The hub (`ctrl+a T t`, `task pick`):** one screen for every task and epic, grouped by epic. Each row: on
@@ -581,7 +587,8 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
 | `task migrate [--apply] [--drop-links]` | One-off: moves loose sibling worktrees into task folders, leaving compatibility links at the old paths |
 
 Tests: `task/tests/unit.sh` (anywhere, seconds; no herdr, no Claude) covers the cycle summary, the Next step
-block, the hooks, `task hooks`, `task watch` (fake herdr) and `task stats`. `task/tests/e2e.sh` (inside herdr) runs everything against an isolated herdr session with fake `az`/`gh`
+block, the hooks, `task hooks`, `task watch` (fake herdr; `unit.sh <baton>` runs those checks against `baton
+watch` too) and `task stats`. `task/tests/e2e.sh` (inside herdr) runs everything against an isolated herdr session with fake `az`/`gh`
 and real Claude agents (one Haiku prompt and one `/compact`), and checks sessions, resume, the hook, the
 layout, park / auto-park / WIP, the board (data and keys), the bg tab with the background-panes skill, memory rotation
 and the relayout plan. `E2E_GROUPS_BIN=<herdr with --group>` adds the workspace-per-task checks on a second

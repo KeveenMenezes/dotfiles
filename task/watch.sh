@@ -10,6 +10,8 @@
 #   task watch install|uninstall|status  the launchd agent (macOS) that runs `task watch` at login; its plist is
 #     task/launchd/task-watch.plist, rendered with this checkout's path and the current PATH.
 # Each step fails alone: a missing VPN, gh or herdr skips that step, never the loop.
+# With a baton that has `watch` (task/baton.sh), all of it is `baton watch`: same stamps, log lines and label; it
+# calls back `task epic sync --all`, `task autopark` and `task __cycle-tick <id> [--sync]` (cycle.sh).
 
 WATCH_LABEL=${TASK_WATCH_LABEL:-dev.task.watch}
 watch_cache() { local d="${XDG_CACHE_HOME:-$HOME/.cache}/task"; mkdir -p "$d"; echo "$d"; }
@@ -86,6 +88,9 @@ watch_plist() { # -> the launchd plist for this checkout
 }
 
 cmd_watch() { # [--once] [--interval S] | install | uninstall | status
+    # baton watch when the baton in use has it (TASK_BATON=0: this one): the same stamps, files and log lines; the
+    # bash steps it still needs (epic sync, autopark, __cycle-tick) run with this checkout's task
+    if baton_on watch; then (export TASK_BIN="$DOT/bin/task"; baton_run watch "$@"); return; fi
     local once=0 interval=${TASK_WATCH_INTERVAL:-60} dir f
     dir=${TASK_LAUNCHAGENTS:-$HOME/Library/LaunchAgents}
     f="$dir/$WATCH_LABEL.plist"

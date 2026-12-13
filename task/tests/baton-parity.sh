@@ -62,9 +62,19 @@ same() { # description, command args… : run both, compare stdout, stderr, exit
     fi
 }
 
+brief() { # description, what: the briefing a role gets (cycle_briefing, run by the bash) and baton's on the same files
+    local d=$1 a b
+    n=$((n + 1))
+    a=$(cd "$T/a/t1" && TASK_CONFIG="$T/config-a.sh" TASK_BATON=0 "$TASK" __briefing t1 "$2" 2>&1 | mask)
+    b=$(cd "$T/a/t1" && BATON_ROOTS="$T/a" "$BATON" __briefing t1 "$2" 2>&1 | mask)
+    if [[ $a == "$b" ]]; then PASS=$((PASS + 1)); printf '  \033[32m✓\033[0m briefing: %s\n' "$d"
+    else FAIL=$((FAIL + 1)); printf '  \033[31m✗\033[0m briefing: %s\n' "$d"; diff <(echo "$a") <(echo "$b") | sed 's/^/    /' | head -20; fi
+}
+
 same "stage shown before any" stage t1
 same "stage --json before any" stage t1 --json
 same "first stage" stage . build
+brief "build, the plan" build
 same "accept add" accept t1 add "the thing works" --step "run it" --step "see it"
 same "accept add 2" accept . add "the docs say how"
 same "accept list" accept t1 list
@@ -74,6 +84,7 @@ same "ready build again (same proposal)" ready . build --note "plan: x" --check 
 same "stage --json with a proposal" stage t1 --json
 same "stage --check at the plan gate" stage t1 --check "yes: risky"
 same "approve" approve .
+brief "plan approved" plan-approved
 same "approve outside build fails later; now --check" stage t1 --check no
 same "map add-node" map t1 add-node api service "The API" --summary "routes" --link "http://x"
 same "map add-node 2" map t1 add-node db data "DB" --status doing
@@ -88,21 +99,25 @@ same "map show" map t1 show
 same "map mermaid" map t1 mermaid
 same "stage --check yes" stage t1 --check yes
 same "ready check (build done)" ready . check --note "built"
+brief "check" check
 same "finding add blocking" review-finding t1 add blocking repo/x.go:12 "nil deref"
 same "finding add minor" review-finding . add minor y.go "naming"
 same "finding list" review-finding t1 list
 same "finding list --json" review-finding t1 list --json
 same "finding bad severity" review-finding t1 add major y.go "x"
 same "ready check: blocking → build" ready . check --note "review done"
+brief "back from check, with findings" build
 same "finding set" review-finding t1 set f1 fixed
 same "finding set missing" review-finding t1 set f9 fixed
 same "ready check again" ready . check
 same "ready check: review done" ready . check --note "all good" --json
+brief "test" test
 same "accept pass" accept t1 pass a1 --note "ran it"
 same "accept fail" accept t1 fail a2 --note "missing"
 same "accept pass missing" accept t1 pass a9
 same "ready ship with a failure" ready . ship --note "evidence"
 same "stage ship" stage t1 ship
+brief "ship" ship
 same "ship → build: a PR round" ready t1 build --note "PR round: rename"
 same "unusual step, no terminal" stage t1 "done"
 same "stage paused" stage t1 paused

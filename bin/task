@@ -1182,6 +1182,8 @@ log) shift; cmd_log "$@" ;;
 lint) shift; cmd_lint "$@" ;;
 compact-memory) shift; cmd_compact_memory "$@" ;;
 __pick-preview) shift; pick_preview "$@" ;;
+__cycle-tick) shift; cycle_tick_step "$@" ;;
+__briefing) shift; cycle_id "${1:-.}"; cycle_briefing "$CYCLE_ID" "${2:?usage: task __briefing <task> <stage|plan-approved|test>}"; echo ;;
 help | -h | --help)
     if [[ ${2:-} == --all ]]; then awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$SELF"
     else
