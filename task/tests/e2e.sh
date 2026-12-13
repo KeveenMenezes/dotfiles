@@ -49,6 +49,8 @@ bad() { FAIL=$((FAIL + 1)); printf '  \033[31m✗\033[0m %s%s\n' "$1" "${2:+ —
 check() { local d=$1; shift; if "$@" >/dev/null 2>&1; then ok "$d"; else bad "$d"; fi; }
 eq() { if [[ $2 == "$3" ]]; then ok "$1"; else bad "$1" "expected '$3', got '$2'"; fi; }
 fm() { awk -v k="$2" 'NR==1&&$0=="---"{f=1;next} f&&$0=="---"{exit} f&&index($0,k": ")==1{sub(k": *","");gsub(/^"|"$/,"");print;exit}' "$1"; }
+# a task's status as the readers see it (active/done/closed): from stage: and closed: (ADR 0008 in baton)
+tst() { bash -c '. "$1"; task_status "$2"' _ "$DOT/task/stage.sh" "$1"; }
 tk() { "$H" --session "$SESSION" "$@"; }
 sid_of() { # agent -> Claude session id herdr sees (reported by Claude's hook a moment after start)
     local v=""
@@ -197,7 +199,8 @@ check "EPIC.md lists the task" grep -q '`100-alpha` active' "$E/EPIC.md"
 "$TASK" new - beta --repo repo-a --epic 70-test-epic --no-open >/dev/null 2>&1
 eq "explicit --epic" "$(fm "$T/work/tasks/beta/TASK.md" epic)" "70-test-epic"
 "$TASK" new 101 delta --repo repo-a --no-open >/dev/null 2>&1
-eq "closed upstream → status done" "$(fm "$T/work/tasks/101-delta/TASK.md" status)" "done"
+eq "closed upstream → stage done" "$(fm "$T/work/tasks/101-delta/TASK.md" stage)" "done"
+check "closed upstream: no status line" bash -c "! grep -q '^status:' '$T/work/tasks/101-delta/TASK.md'"
 out=$(printf '{"cwd":"%s/repo-a","source":"compact"}' "$A" | bash "$DOT/task/hooks/session-start.sh")
 check "hook after compaction: TASK.md and EPIC.md" bash -c "grep -q '$A/TASK.md' <<<\"\$1\" && grep -q '$E/EPIC.md' <<<\"\$1\"" _ "$out"
 out=$(printf '{"cwd":"%s","source":"startup"}' "$A" | bash "$DOT/task/hooks/session-start.sh")
@@ -355,7 +358,7 @@ check "tickets: a work item task as AB#id" grep -q 'AB#120 ' <<<"$tk_list"
 for t in 120-dev-board-item 120-new-knob; do printf 'y\n' | "$TASK" close "$t" >/dev/null 2>&1; done # (the board
 cd "$T/personal/projects" || exit 1 # checks below count the tasks)
 for t in tool-b-50-fix-the-widget "$(basename "$(ls -d "$T"/personal/tasks/tool-b-*-add-a-knob)")"; do printf 'y\n' | "$TASK" close "$t" >/dev/null 2>&1; done
-eq "issue → task: the test tasks closed" "$(cat "$T"/work/tasks/120-*/TASK.md "$I/TASK.md" "$T"/personal/tasks/tool-b-*-add-a-knob/TASK.md | grep -c '^status: closed')" "4"
+eq "issue → task: the test tasks closed" "$(cat "$T"/work/tasks/120-*/TASK.md "$I/TASK.md" "$T"/personal/tasks/tool-b-*-add-a-knob/TASK.md | grep -c '^closed: ')" "4"
 cd "$T/work/projects" || exit 1
 
 echo "list, stats, close"
@@ -367,9 +370,10 @@ check "stats places the implementer session in its task" jq -e --arg s "$impl_si
     '.sessions[] | select(.session == $s and .where == "task" and .id == "100-alpha" and .role == "implementer")' <<<"$stats"
 cd "$T/work/projects" || exit 1
 printf 'n\n' | "$TASK" close beta >/dev/null 2>&1
-eq "close asks y/N: n cancels" "$(fm "$T/work/tasks/beta/TASK.md" status)" "active"
+eq "close asks y/N: n cancels" "$(tst "$T/work/tasks/beta/TASK.md")" "active"
 printf 'y\n' | "$TASK" close beta >/dev/null 2>&1
-eq "close marks the task" "$(fm "$T/work/tasks/beta/TASK.md" status)" "closed"
+eq "close marks the task" "$(tst "$T/work/tasks/beta/TASK.md")" "closed"
+eq "close: stage done in the front matter" "$(fm "$T/work/tasks/beta/TASK.md" stage)" "done"
 check "close removes its tab" test -z "$(tk tab list --workspace "$WS" | jq -r '.result.tabs[] | select(.label == "beta") | .tab_id')"
 check "EPIC.md shows it closed" grep -q '`beta` closed' "$E/EPIC.md"
 
@@ -489,10 +493,10 @@ check "logged" grep -q 'brought back up' "$W/w3/TASK.md"
 echo "close from inside the task (! task close . in its own agent)"
 "$TASK" new - wy --repo repo-a --epic 70-test-epic --no-open >/dev/null 2>&1
 "$TASK" close wy </dev/null >/dev/null 2>&1
-eq "an explicit id without a terminal asks and cancels" "$(fm "$W/wy/TASK.md" status)" "active"
+eq "an explicit id without a terminal asks and cancels" "$(tst "$W/wy/TASK.md")" "active"
 check "and keeps the worktree" test -e "$W/wy/repo-a/.git"
 "$TASK" close wy --yes </dev/null >/dev/null 2>&1
-eq "--yes closes without asking" "$(fm "$W/wy/TASK.md" status)" "closed"
+eq "--yes closes without asking" "$(tst "$W/wy/TASK.md")" "closed"
 "$TASK" new - wc --repo repo-a --epic 70-test-epic --no-open >/dev/null 2>&1
 "$TASK" open wc --no-agent --no-focus >/dev/null 2>&1
 wcp=$(tabpane wc implementer)
@@ -502,12 +506,12 @@ tk pane report-agent "$wco" --source e2e --agent claude --state working >/dev/nu
 out=$(cd "$W/wc/repo-a" && HERDR_PANE_ID="$wcp" "$TASK" close . </dev/null 2>&1); rc=$?
 check "another working agent of the task still refuses" test "$rc" -ne 0
 check "naming the other pane, not the caller" bash -c "grep -q 'pane $wco' <<<\"\$1\" && ! grep -q 'pane $wcp' <<<\"\$1\"" _ "$out"
-eq "and nothing closed" "$(fm "$W/wc/TASK.md" status)" "active"
+eq "and nothing closed" "$(tst "$W/wc/TASK.md")" "active"
 tk pane report-agent "$wco" --source e2e --agent claude --state idle >/dev/null 2>&1
 # run inside the working agent's own pane (its HERDR_PANE_ID): closing the tab ends that pane, the close still finishes
 tk pane run "$wcp" "/usr/bin/env bash -c 'cd $W/wc/repo-a && $TASK close . >$T/close-self.log 2>&1'" >/dev/null 2>&1
 for _ in $(seq 100); do [[ -z $(tabid wc) ]] && break; sleep 0.1; done
-eq "close . from the caller's own pane: TASK.md closed" "$(fm "$W/wc/TASK.md" status)" "closed"
+eq "close . from the caller's own pane: TASK.md closed" "$(tst "$W/wc/TASK.md")" "closed"
 check "the worktree removed" test ! -e "$W/wc/repo-a"
 check "the run reached its end" grep -q 'task closed: wc' "$T/close-self.log"
 check "and the tab closed last" test -z "$(tabid wc)"
@@ -527,7 +531,7 @@ old "$W/w1/TASK.md" 9
 old "$W/w3/TASK.md" 9 # no Next step: kept
 "$TASK" open w4 --no-agent --no-focus >/dev/null 2>&1
 fm_set_e2e() { perl -0pi -e "s/^$2: .*\$/$2: $3/m" "$1"; }
-fm_set_e2e "$W/w4/TASK.md" status done
+fm_set_e2e "$W/w4/TASK.md" stage done
 "$TASK" open w5 --no-agent --no-focus >/dev/null 2>&1
 next_step "$W/w5/TASK.md" "Long run."
 tk pane report-agent "$(tabpane w5 implementer)" --source e2e --agent claude --state working >/dev/null 2>&1
@@ -548,18 +552,18 @@ check "keeps the fresh task" test -n "$(tabid "100 · alpha")"
 
 echo "board"
 fm_set_e2e "$W/w3/TASK.md" upstream_state "Code Review" 2>/dev/null
-grep -q '^upstream_state:' "$W/w3/TASK.md" || perl -0pi -e 's/^(status: .*)$/$1\nupstream_state: Code Review/m' "$W/w3/TASK.md"
+grep -q '^upstream_state:' "$W/w3/TASK.md" || perl -0pi -e 's/^(stage: .*)$/$1\nupstream_state: Code Review/m' "$W/w3/TASK.md"
 b=$("$TASK" board 70-test-epic --json 2>/dev/null)
 eq "columns" "$(jq -r 'keys_unsorted | join(",")' <<<"$b")" "planned,in progress,review,test,done"
 eq "in progress: Azure Active (100-alpha)" "$(jq -r '."in progress" | sort | join(",")' <<<"$b")" "100-alpha"
 eq "review: upstream state (w3) and an open PR awaiting review (w5)" "$(jq -r '.review | sort | join(",")' <<<"$b")" "w3,w5"
 check "status --pr: the PR awaiting review" grep -q 'repo-a #9 open awaiting review' <<<"$("$TASK" status 70-test-epic --pr 2>/dev/null)"
 fm_set_e2e "$W/w5/TASK.md" upstream_state "Ready for QA" 2>/dev/null
-grep -q '^upstream_state:' "$W/w5/TASK.md" || perl -0pi -e 's/^(status: .*)$/$1\nupstream_state: Ready for QA/m' "$W/w5/TASK.md"
+grep -q '^upstream_state:' "$W/w5/TASK.md" || perl -0pi -e 's/^(stage: .*)$/$1\nupstream_state: Ready for QA/m' "$W/w5/TASK.md"
 eq "test wins over review (QA upstream, PR still awaiting)" "$("$TASK" status 70-test-epic --all --json 2>/dev/null | jq -r '.[] | select(.id == "w5") | .column')" "test"
 # role states by color: w5's implementer reports working (with its session) → green bold token
 w5sid=$(uuidgen | tr '[:upper:]' '[:lower:]')
-perl -0pi -e "s/^(status: .*)\$/\$1\nsession_implementer: $w5sid/m" "$W/w5/TASK.md"
+perl -0pi -e "s/^(stage: .*)\$/\$1\nsession_implementer: $w5sid/m" "$W/w5/TASK.md"
 tk pane report-agent "$(tabpane w5 implementer)" --source herdr:claude --agent claude --state working --agent-session-id "$w5sid" >/dev/null 2>&1
 GREEN=$'\033[1;38;2;152;195;121m'
 check "board: a working role renders green bold" grep -qF "${GREEN}impl:working" <<<"$(BOARD_COLS=150 BOARD_LINES=30 "$TASK" board 70-test-epic --once 2>/dev/null)"
@@ -995,7 +999,7 @@ check "move: the new EPIC.md lists it" grep -q '`gat`' "$EP/$le/EPIC.md"
 check "move: the old EPIC.md no longer does" bash -c "! grep -q '\`gat\`' '$EP/70-test-epic/EPIC.md'"
 check "move: logged in TASK.md" grep -q "moved from epic 70-test-epic to $le" "$W/gat/TASK.md"
 check "epic close refuses while a task is open" bash -c "! '$TASK' epic close '$le' 2>/dev/null"
-fm_set_e2e "$W/gat/TASK.md" status closed 2>/dev/null || perl -pi -e 's/^status: .*/status: closed/' "$W/gat/TASK.md"
+fm_set_e2e "$W/gat/TASK.md" stage done
 "$TASK" epic close "$le" >/dev/null 2>&1
 check "epic close: archived" test -f "$EP/_archive/$le/EPIC.md"
 check "and gone from the epic list" bash -c "! '$TASK' epic list --json 2>/dev/null | jq -e '.[] | select(.id == \"$le\")' >/dev/null"
@@ -1034,7 +1038,7 @@ check "wsql refuses a GO line (one batch, f7)" bash -c "! '$DOT/bin/wsql' \$'SEL
 echo n | "$TASK" hub --act p task w2 >/dev/null 2>&1
 check "p asks first: n keeps the task on screen" test -n "$(tabid w2)"
 echo n | "$TASK" hub --act x task w2 >/dev/null 2>&1
-eq "x asks first: n closes nothing" "$(fm "$W/w2/TASK.md" status)" "active"
+eq "x asks first: n closes nothing" "$(tst "$W/w2/TASK.md")" "active"
 # the real hub (fzf) in a pane: the gated task first, y approves it, ctrl-g shows the columns
 hp=$(tk tab create --workspace "$WS" --label hub --cwd "$T" 2>/dev/null | jq -r '.result.root_pane.pane_id // .result.pane.pane_id // empty')
 [[ -n $hp ]] || hp=$(tk pane list --workspace "$WS" | jq -r --arg t "$(tabid hub)" '.result.panes[] | select(.tab_id == $t) | .pane_id' | head -1)
