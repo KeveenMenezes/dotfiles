@@ -147,8 +147,7 @@ if [[ $MODE == task ]]; then
         (cd "$T/$1/w" && TASK_CONFIG="$T/config-$1.sh" TASK_BATON=$2 TASK_BATON_BIN="$BATON" TASK_CYCLE_ROLES=1 \
             TMPDIR="$T/$1/tmp" "$TASK" ready pt1 check --note reviewed 2>"$T/$1.err" >/dev/null)
         echo "rc $?"
-        sed -E -e "s#$T/s[ab]#ROOT#g" -e 's/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}[+-][0-9]{4}/AT/g' \
-            -e 's/[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}/STAMP/g' "$T/$1/p/pt1/.task/state.json" "$T/$1/p/pt1/TASK.md"
+        cat "$T/$1/p/pt1/.task/state.json" "$T/$1/p/pt1/TASK.md" | sed "s#$T/s[ab]#$T/a#g" | mask
         sort "$T/$1.err"
         echo "temp files left: $(find "$T/$1/tmp" -type f | wc -l)"
     }
