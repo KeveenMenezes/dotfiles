@@ -373,7 +373,9 @@ What this repo adds for this machine:
   agents only need the right working folder.
 - **`baton/roles|templates/`** (optional): this machine's overrides of baton's embedded roles and templates
   (`<name>.md` replaces, `<name>.local.md` adds; `install.sh` links them; `baton doctor roles` shows the source).
-- **`install.sh`** installs baton (`go install`, else `brew install KeveenMenezes/tap/baton`), links `task`, runs
+- **`install.sh`** installs baton (`go install` of `BATON_SRC=<a baton checkout>`, else of `BATON_REF` (default
+  `main`) with `GOPROXY=direct`, so a fresh merge is not missed by the module proxy; without go, `brew install
+  KeveenMenezes/tap/baton`), links `task`, and when that baton is recent enough (it has `config spaces`) runs
   `baton watch install` (the launchd agent `dev.task.watch`, log `~/Library/Logs/task-watch.log`) and `baton doctor
   hooks --apply` (every task and epic folder's `.claude/settings.json` to `baton hook …`). `uninstall.sh` stops the
   daemon and removes the links.

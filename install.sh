@@ -293,18 +293,30 @@ else
     echo -e "${YELLOW}⚠️  cargo not found (brew install rustup): wiipo-pulse not installed${NC}"
 fi
 # baton: tasks and epics (github.com/KeveenMenezes/baton). `task` is a link to it: the agents, hooks and
-# integrations that say `task …` run baton (it answers as `task`)
+# integrations that say `task …` run baton (it answers as `task`). BATON_SRC=<a baton checkout> installs that
+# checkout; else BATON_REF (default main) straight from GitHub: GOPROXY=direct, because right after a merge the module
+# proxy may still answer @latest with the previous commit.
 if command -v go >/dev/null 2>&1; then
-    GOBIN="$HOME/.local/bin" go install github.com/KeveenMenezes/baton/cmd/baton@latest ||
-        echo -e "${YELLOW}⚠️  baton did not install: GOBIN=~/.local/bin go install github.com/KeveenMenezes/baton/cmd/baton@latest${NC}"
+    if [ -n "${BATON_SRC:-}" ]; then
+        (cd "$BATON_SRC" && GOBIN="$HOME/.local/bin" go install ./cmd/baton) ||
+            echo -e "${YELLOW}⚠️  baton did not install from $BATON_SRC${NC}"
+    else
+        GOBIN="$HOME/.local/bin" GOPROXY=direct go install "github.com/KeveenMenezes/baton/cmd/baton@${BATON_REF:-main}" ||
+            echo -e "${YELLOW}⚠️  baton did not install: GOBIN=~/.local/bin GOPROXY=direct go install github.com/KeveenMenezes/baton/cmd/baton@${BATON_REF:-main}${NC}"
+    fi
 elif command -v brew >/dev/null 2>&1; then
     brew install KeveenMenezes/tap/baton || echo -e "${YELLOW}⚠️  baton did not install: brew install KeveenMenezes/tap/baton${NC}"
 else
     echo -e "${YELLOW}⚠️  go and brew not found: baton not installed${NC}"
 fi
-BATON_BIN="$(command -v baton 2>/dev/null || echo "$HOME/.local/bin/baton")"
+BATON_BIN="$HOME/.local/bin/baton"
+[ -x "$BATON_BIN" ] || BATON_BIN="$(command -v baton 2>/dev/null || echo "$BATON_BIN")"
 create_symlink "$BATON_BIN" "$HOME/.local/bin/task"
-if [ -x "$BATON_BIN" ]; then
+# a baton older than the bash's retirement (no `config spaces`) would write hooks that fall back to the deleted
+# task/hooks: then nothing is applied
+if [ -x "$BATON_BIN" ] && ! "$BATON_BIN" config spaces --json >/dev/null 2>&1; then
+    echo -e "${YELLOW}⚠️  $BATON_BIN is older than this checkout needs: install it again (BATON_SRC=<checkout> ./install.sh)${NC}"
+elif [ -x "$BATON_BIN" ]; then
     "$BATON_BIN" watch install >/dev/null || echo -e "${YELLOW}⚠️  baton watch install failed: run it by hand${NC}"
     "$BATON_BIN" doctor hooks --apply >/dev/null || echo -e "${YELLOW}⚠️  baton doctor hooks --apply failed${NC}"
 fi
