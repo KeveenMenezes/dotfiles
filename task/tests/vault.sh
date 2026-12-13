@@ -46,6 +46,18 @@ case $id in
 80) item Feature "[RC9] Feature" 70 ;; 70) item Epic "[RC9] Test epic" "" ;; *) exit 1 ;;
 esac
 EOF
+# baton reads Azure over REST (TASK_CURL): the same items as the az fake
+cat >"$T/bin/curl-ado" <<CURL
+#!/bin/bash
+cat >/dev/null # the token, in a curl config on stdin
+m=GET url=""
+while ((\$#)); do case \$1 in -X) m=\$2; shift ;; --data-binary | -H | -w | --config) shift ;; -*) ;; *) url=\$1 ;; esac; shift; done
+case "\$m \$url" in
+"GET "*/wit/workitems/*"expand=relations"*) id=\${url%%\?*}; id=\${id##*/}; r=\$("$T/bin/az" boards work-item show --id "\$id") || { printf '{}\n404'; exit 0; } ;;
+*) r='{}' ;;
+esac
+printf '%s\n200' "\$r"
+CURL
 printf '#!/bin/bash\nexit 1\n' >"$T/bin/gh"
 cat >"$T/bin/herdr" <<'EOF'
 #!/bin/bash
@@ -60,7 +72,7 @@ esac
 EOF
 chmod +x "$T"/bin/*
 export TASK_CONFIG="$T/config.sh" XDG_CACHE_HOME="$T/cache" HERDR_BIN_PATH="$T/bin/herdr" HERDR_UP="$T/herdr.up" \
-    HERDR_AGENTS="$T/agents.json" TASK_DOTFILES="$DOT" TASK_AZ="$T/bin/az" TASK_GH="$T/bin/gh" TASK_DIRENV=0 \
+    HERDR_AGENTS="$T/agents.json" TASK_DOTFILES="$DOT" TASK_AZ="$T/bin/az" TASK_CURL="$T/bin/curl-ado" TASK_ADO_ORG=https://dev.azure.example/org TASK_ADO_PROJECT=Proj TASK_GH="$T/bin/gh" TASK_DIRENV=0 \
     TASK_NOTIFY=0 TASK_CYCLE_ROLES=0 TASK_VISUAL=0 TASK_TRACKER=0 TASK_STOP_HOOK=on TASK_PREFLIGHT=off \
     TASK_CLAUDE_DIRS="$T/claude" BATON_CONFIG="$T/no-config.toml" PATH="$T/bin:$PATH"
 unset TASK_PERSONAL_ROOT TASK_PERSONAL_NOTES HERDR_ENV BATON_ROOTS BATON_NOTES
@@ -97,6 +109,7 @@ hasnt "CLAUDE.md does not import the note" "$c" '^@'
 has "CLAUDE.md says where the note is" "$c" "The note is \`$AN\`"
 check "settings: the same file as an old task's (no additionalDirectories: Claude's trust prompt; the agent gets --add-dir)" cmp -s "$A/.claude/settings.json" "$O/.claude/settings.json"
 check "settings: still no task close" jq -e '.permissions.deny | index("Bash(task close:*)")' "$A/.claude/settings.json"
+check "settings: nor baton close, however named" jq -e '.permissions.deny | (index("Bash(baton close:*)") and index("Bash(*baton close*)") and index("Bash(*task close*)"))' "$A/.claude/settings.json"
 eq "task path: the code folder" "$("$TASK" path 100-alpha 2>/dev/null)" "$A"
 out=$(jq -n --arg c "$A/repo-a" '{cwd: $c, source: "startup"}' | bash "$DOT/task/hooks/session-start.sh")
 has "a vault task, its epic still in the old layout: the epic's Shared decisions" "$out" "<file path=\"$T/tasks/_epics/$E/EPIC.md\" part="

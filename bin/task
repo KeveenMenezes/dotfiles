@@ -479,8 +479,8 @@ cmd_add_repo() {
 
 cmd_close() { # <id|.> [--yes]: "." (the task of this folder) is the user's own explicit command, so it asks nothing.
     if baton_on close; then baton_run close "$@"; return; fi # ported to baton (Phase 5a); TASK_BATON=0 runs the rest
-    # Only the user closes a task (with ! in its agent): the task's .claude/settings.json denies Bash(task close:*)
-    # to the agents (templates/settings.json), so "." skipping the prompt and the caller pane are the user's
+    # Only the user closes a task (with ! in its agent): the task's .claude/settings.json denies task close and
+    # baton close to the agents, however named (templates/settings.json), so "." skipping the prompt and the caller pane are the user's
     # --keep-screen: the tab or workspace stays open and its agents keep running (the user goes on talking to them)
     local id="" yes=0 keep=0 d r path b dirty merged pr blockers=0 unmerged=0 failed=0 answer
     while (($#)); do

@@ -448,8 +448,9 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
   bash is retired (5c), and `TASK_ROLES_DIR` passes to baton only when set. A machine's overrides go in
   `~/.config/baton/{roles,templates}/` (`<name>.md` replaces, `<name>.local.md` adds; `install.sh` links the ones in
   `baton/roles|templates/` of this repo, if any; `baton doctor roles` shows the source of each). The hooks of
-  `.claude/settings.json` run `baton hook session-start|post-tool|stop|agent-state` when baton is in `PATH` and the
-  `.sh` otherwise (an older baton without `hook` too); `baton doctor hooks [--apply]` rewrites the settings of every
+  `.claude/settings.json` run `baton hook session-start|post-tool|stop|agent-state` (`$TASK_BATON_BIN`, default
+  `baton`) when it is in `PATH` and `TASK_BATON` is not `0`, and the `.sh` otherwise (an older baton without `hook`
+  too); `baton doctor hooks [--apply]` rewrites the settings of every
   task and epic (a dry run by default).
 - **Spaces:** work (`TASK_ROOT`, Azure, `feature/`) and personal (`TASK_PERSONAL_ROOT` under
   `~/Documents/personal`, GitHub, `feat/`). The folders' `.envrc` pick the gh and Claude accounts, so agents
@@ -636,7 +637,7 @@ knowledge lives in files instead of a long chat that keeps getting compacted.
 | `task status [epic] [--pr] [--json] [--all]` | Per epic, active tasks (● on screen, parked) with upstream state, live roles, Next step and, with `--pr`, each worktree's PR / checks / review (looked up in parallel, each with its folder's gh account via direnv; the text streams task by task, and an org IP allow list shows as `gh blocked … (VPN off?)`); `--all` adds done tasks and the board column |
 | `task handoff <id> <pane\|agent>` | Asks an existing conversation to write what it knows about the task into TASK.md (moving old sessions over) |
 | `task stats [--days N] [--json] [--save]` | Token use per session: average/peak context per call, compactions, subagents' share, sessions inside task folders, the agents' `task` calls per subcommand; `--save` keeps the numbers in `_stats/` |
-| `task close <id\|.> [--yes] [--keep-screen]` | Refuses with pending changes or a working/blocked agent (the pane running it does not count, so `! task close .` works inside the task's own agent); shows merge state; asks `y/N` (not with `.` — the task of the current folder — nor `--yes`); removes the worktrees (branches stay), marks `TASK.md` `status: closed`, and only then closes the task's tab or workspace (the one holding the calling pane last, from a detached process; `--keep-screen` leaves it open with its agents running). Only the user closes a task: the task folder's `.claude/settings.json` denies `Bash(task close:*)` to its agents, and `!` (bash mode) does not go through permissions |
+| `task close <id\|.> [--yes] [--keep-screen]` | Refuses with pending changes or a working/blocked agent (the pane running it does not count, so `! task close .` works inside the task's own agent); shows merge state; asks `y/N` (not with `.` — the task of the current folder — nor `--yes`); removes the worktrees (branches stay), marks `TASK.md` `status: closed`, and only then closes the task's tab or workspace (the one holding the calling pane last, from a detached process; `--keep-screen` leaves it open with its agents running). Only the user closes a task: the task folder's `.claude/settings.json` denies `task close` and `baton close` to its agents however they name it (`Bash(task close:*)`, `Bash(baton close:*)`, `Bash(*task close*)`, `Bash(*baton close*)`: a path, `env`, `bash -c`), and `!` (bash mode) does not go through permissions |
 | `task migrate [--apply] [--drop-links]` | One-off: moves loose sibling worktrees into task folders, leaving compatibility links at the old paths |
 
 Tests: `task/tests/unit.sh` (anywhere, seconds; no herdr, no Claude) covers the cycle summary, the Next step

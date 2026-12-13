@@ -209,6 +209,7 @@ eq "epic short" "$(fm "$E/EPIC.md" short)" "RC9"
 check "task CLAUDE.md imports TASK.md only (no external import prompt)" bash -c "grep -qx '@TASK.md' '$A/CLAUDE.md' && ! grep -q '@\\.\\.' '$A/CLAUDE.md'"
 check "SessionStart hook settings" jq -e '.hooks.SessionStart[0].hooks[0].command | test("session-start.sh")' "$A/.claude/settings.json"
 check "the task's agents may not run task close (only the user's ! does)" jq -e '.permissions.deny | index("Bash(task close:*)")' "$A/.claude/settings.json"
+check "nor baton close, nor either by path/env/bash -c" jq -e '.permissions.deny | (index("Bash(baton close:*)") and index("Bash(*baton close*)") and index("Bash(*task close*)"))' "$A/.claude/settings.json"
 check "EPIC.md lists the task" grep -q '`100-alpha` active' "$E/EPIC.md"
 "$TASK" new - beta --repo repo-a --epic 70-test-epic --no-open >/dev/null 2>&1
 eq "explicit --epic" "$(fm "$T/work/tasks/beta/TASK.md" epic)" "70-test-epic"

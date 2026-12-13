@@ -194,8 +194,9 @@ out=$("$TASK" hooks 2>&1)
 has "dry run lists the task's settings" "$out" 'hooks  .*tasks/t1/.claude/settings.json'
 "$TASK" hooks --apply >/dev/null 2>&1
 check "--apply writes valid JSON" jq -e . "$A/.claude/settings.json"
-# the hook line runs baton hook when baton is in PATH, else (or an older baton without hook) the .sh (Phase 5a)
-hk() { printf '%s' "sh -c 'command -v baton >/dev/null 2>&1 && baton hook $1 || exec bash \"\$0\"' '$2'"; }
+# the hook line runs $TASK_BATON_BIN (baton) hook when it is in PATH and TASK_BATON is not 0, else (or an older
+# baton without hook) the .sh (Phase 5a)
+hk() { printf '%s' "sh -c 'b=\${TASK_BATON_BIN:-baton}; [ \"\${TASK_BATON:-}\" != 0 ] && command -v \"\$b\" >/dev/null 2>&1 && \"\$b\" hook $1 || exec bash \"\$0\"' '$2'"; }
 eq "--apply: the PostToolUse hook" "$(jq -r '.hooks.PostToolUse[0] | .matcher + " " + .hooks[0].command' "$A/.claude/settings.json")" \
     "Bash|Edit|Write|MultiEdit $(hk post-tool "$DOT/task/hooks/post-tool.sh")"
 has "then nothing to update" "$("$TASK" hooks 2>&1)" 'every task and epic folder is current'
