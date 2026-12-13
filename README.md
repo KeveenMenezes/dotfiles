@@ -228,7 +228,7 @@ below, `prefix` = `ctrl+b`.
 | `ctrl+a g` | **git** |
 | `ctrl+a g g` | lazygit (`^b ^g`) |
 | `ctrl+a g p` | current branch PR (`^b ^r`) |
-| `ctrl+a g d` | gh dash: PRs · Issues · Boards (`^b ^p`) |
+| `ctrl+a g d` | gh dash (PRs · Issues · Boards) (`^b ^p`) |
 | `ctrl+a g w` | **worktrees** |
 | `ctrl+a g w n` | new worktree |
 | `ctrl+a g w o` | open worktree |
