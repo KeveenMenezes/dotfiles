@@ -286,8 +286,13 @@ create_symlink "$DOTFILES_DIR/bin/orphan-check" "$HOME/.local/bin/orphan-check"
 OC_AGENT="$HOME/Library/LaunchAgents/local.orphan-check.plist"
 mkdir -p "$HOME/Library/LaunchAgents"
 sed "s#__HOME__#$HOME#g" "$DOTFILES_DIR/launchd/local.orphan-check.plist" >"$OC_AGENT"
-launchctl bootout "gui/$(id -u)/local.orphan-check" 2>/dev/null || true
-launchctl bootstrap "gui/$(id -u)" "$OC_AGENT" || echo -e "${YELLOW}⚠️  orphan-check agent did not load: launchctl bootstrap gui/$(id -u) $OC_AGENT${NC}"
+# bootout returns before the job is gone, and a bootstrap of the same label meanwhile fails (5: Input/output
+# error): wait until launchd forgets it, and try the bootstrap once more if it still races
+OC_JOB="gui/$(id -u)/local.orphan-check"
+launchctl bootout "$OC_JOB" 2>/dev/null || true
+for _ in $(seq 1 50); do launchctl print "$OC_JOB" >/dev/null 2>&1 || break; sleep 0.1; done
+launchctl bootstrap "gui/$(id -u)" "$OC_AGENT" 2>/dev/null || { sleep 1; launchctl bootstrap "gui/$(id -u)" "$OC_AGENT"; } ||
+    echo -e "${YELLOW}⚠️  orphan-check agent did not load: launchctl bootstrap gui/$(id -u) $OC_AGENT${NC}"
 # rustup comes from the Brewfile (keg-only); the first run needs a toolchain
 export PATH="/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH"
 if command -v rustup >/dev/null 2>&1 && ! cargo --version >/dev/null 2>&1; then
