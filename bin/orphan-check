@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# orphan-check — finds leftover processes of known kinds that nobody will ever stop, and optionally stops them.
+#
+#   orphan-check                 lists them (one line each: PID AGE KIND COMMAND); exit 0 none, 1 some
+#   orphan-check --kill          also stops them with their children: TERM, then KILL after 5 s
+#   orphan-check --notify        a macOS notification when it finds something (the hourly launchd job uses both)
+#
+# Only processes of this user whose parent is launchd (ppid 1), and only these kinds:
+#   tunnel   `wiipo-tunnel __run NAME` that is not the tunnel in NAME's pid file (a keepalive left by an older
+#            wiipo-tunnel when the AWS login expired), older than ORPHAN_CHECK_TUNNEL_AGE seconds (300)
+#   claude   anything run from a Claude Code session's temp dir (/tmp/claude-UID/…) or tool shell
+#            (shell-snapshots/snapshot-…) whose session is gone, older than ORPHAN_CHECK_CLAUDE_AGE seconds (6 h);
+#            a live session's processes are children of its claude process, never of launchd
+# Nothing else is ever touched. Run by launchd every hour (launchd/local.orphan-check.plist, installed by
+# install.sh); log in ~/Library/Logs/orphan-check.log.
+set -uo pipefail
+
+kill=0 notify=0
+for a in "$@"; do
+    case $a in
+    --kill) kill=1 ;;
+    --notify) notify=1 ;;
+    -h | --help) sed -n '2,16p' "$0"; exit 0 ;;
+    *) echo "orphan-check: unknown option $a (see --help)" >&2; exit 2 ;;
+    esac
+done
+
+TUNNEL_AGE=${ORPHAN_CHECK_TUNNEL_AGE:-300}
+CLAUDE_AGE=${ORPHAN_CHECK_CLAUDE_AGE:-21600}
+MATCH=${ORPHAN_CHECK_MATCH:-} # tests: only commands containing this text (keeps a test away from real orphans)
+TUNNEL_STATE="${XDG_CACHE_HOME:-$HOME/.cache}/wiipo-tunnel"
+uid=$(id -u)
+
+# ps etime ([[dd-]hh:]mm:ss) → seconds
+secs() {
+    local t=$1 d=0 h=0 m=0 s=0
+    [[ $t == *-* ]] && { d=${t%%-*}; t=${t#*-}; }
+    IFS=: read -r a b c <<<"$t"
+    if [[ -n $c ]]; then h=$a m=$b s=$c; else m=$a s=$b; fi
+    echo $((10#$d * 86400 + 10#$h * 3600 + 10#$m * 60 + 10#$s))
+}
+
+# kind of an orphan, or nothing: "$age" "$command"
+kind() {
+    local age=$1 cmd=$2 name pid
+    if [[ $cmd =~ (^|[[:space:]/])wiipo-tunnel[[:space:]]+__run[[:space:]]+([A-Za-z0-9_-]+)$ ]]; then
+        name=${BASH_REMATCH[2]}
+        pid=$(cat "$TUNNEL_STATE/$name.pid" 2>/dev/null)
+        [[ $pid != "$3" && $age -ge $TUNNEL_AGE ]] && echo tunnel
+        return
+    fi
+    if [[ $cmd == */tmp/claude-$uid/* || $cmd == */shell-snapshots/snapshot-* ]] && ((age >= CLAUDE_AGE)); then
+        echo claude
+    fi
+}
+
+human() { local s=$1; if ((s >= 86400)); then echo "$((s / 86400))d$((s % 86400 / 3600))h"; elif ((s >= 3600)); then echo "$((s / 3600))h$((s % 3600 / 60))m"; else echo "$((s / 60))m"; fi; }
+
+found=() lines=()
+while read -r pid ppid puid etime cmd; do
+    [[ $ppid == 1 && $puid == "$uid" && $pid != "$$" ]] || continue
+    [[ -z $MATCH || $cmd == *"$MATCH"* ]] || continue
+    age=$(secs "$etime")
+    k=$(kind "$age" "$cmd" "$pid")
+    [[ -n $k ]] || continue
+    found+=("$pid")
+    lines+=("$(printf '%-6s %-6s %-7s %s' "$pid" "$(human "$age")" "$k" "${cmd:0:160}")")
+done < <(ps -axo pid=,ppid=,uid=,etime=,command=)
+
+((${#found[@]})) || exit 0
+
+stamp() { date '+%F %T'; }
+for l in "${lines[@]}"; do echo "[$(stamp)] orphan $l"; done
+
+# a process and all its descendants, parent first
+tree() { local c; echo "$1"; for c in $(pgrep -P "$1"); do tree "$c"; done; }
+# freezes the trees of the given pids (STOP top-down, so no loop spawns a child we miss) and prints their pids
+freeze() { local p q; for p in "$@"; do kill -STOP "$p" 2>/dev/null; for q in $(tree "$p"); do kill -STOP "$q" 2>/dev/null; echo "$q"; done; done; }
+
+summary="${#found[@]} orphan process(es)"
+if ((kill)); then
+    # shellcheck disable=SC2207 # pids, and bash 3.2 (launchd's) has no mapfile
+    all=($(freeze "${found[@]}"))
+    kill -TERM "${all[@]}" 2>/dev/null
+    kill -CONT "${all[@]}" 2>/dev/null
+    for _ in $(seq 1 50); do
+        alive=()
+        for p in "${all[@]}"; do kill -0 "$p" 2>/dev/null && alive+=("$p"); done
+        ((${#alive[@]})) || break
+        sleep 0.1
+    done
+    if ((${#alive[@]})); then
+        # what ignored TERM may have spawned since: freeze again, KILL the whole tree
+        # shellcheck disable=SC2207
+        rest=($(freeze "${alive[@]}"))
+        echo "[$(stamp)] still alive after TERM, sending KILL: ${rest[*]}"
+        kill -KILL "${rest[@]}" 2>/dev/null
+        sleep 0.2
+    fi
+    left=()
+    for p in "${found[@]}"; do kill -0 "$p" 2>/dev/null && left+=("$p"); done
+    if ((${#left[@]})); then
+        echo "[$(stamp)] could not stop: ${left[*]}"
+        summary="$summary, ${#left[@]} could not be stopped"
+    else
+        echo "[$(stamp)] stopped ${#found[@]} orphan(s) (${#all[@]} processes with their children)"
+        summary="stopped $summary"
+    fi
+fi
+
+if ((notify)); then
+    body="$summary — see ~/Library/Logs/orphan-check.log"
+    osascript -e "display notification \"$body\" with title \"orphan-check\"" >/dev/null 2>&1 || true
+fi
+exit 1
