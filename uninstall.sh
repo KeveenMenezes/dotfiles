@@ -83,6 +83,10 @@ fi
 for cmd in lazysql-kc wsql wsql-write resterm-pick; do
     remove_symlink "$HOME/.local/bin/$cmd" "$cmd command"
 done
+# orphan-check: the hourly agent stops and goes
+launchctl bootout "gui/$(id -u)/local.orphan-check" 2>/dev/null || true
+rm -f "$HOME/Library/LaunchAgents/local.orphan-check.plist"
+remove_symlink "$HOME/.local/bin/orphan-check" "orphan-check command"
 # baton: the watch daemon stops; the binary stays (~/.local/bin/baton, or brew uninstall baton)
 command -v baton >/dev/null 2>&1 && { baton watch uninstall >/dev/null 2>&1 || true; }
 remove_symlink "$HOME/.local/bin/task" "task command (link to baton)"

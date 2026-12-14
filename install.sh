@@ -280,6 +280,14 @@ if [ ! -e "$HOME/.config/wiipo-tunnel/config" ]; then
     chmod 600 "$HOME/.config/wiipo-tunnel/config"
     echo -e "${YELLOW}📝 Edit ~/.config/wiipo-tunnel/config (TARGET and the tunnel.NAME lines)${NC}"
 fi
+# orphan-check: every hour (launchd) stops leftover processes of known kinds (a wiipo-tunnel keepalive, a Claude
+# session's loop) and notifies; log in ~/Library/Logs/orphan-check.log. The plist is a template (__HOME__).
+create_symlink "$DOTFILES_DIR/bin/orphan-check" "$HOME/.local/bin/orphan-check"
+OC_AGENT="$HOME/Library/LaunchAgents/local.orphan-check.plist"
+mkdir -p "$HOME/Library/LaunchAgents"
+sed "s#__HOME__#$HOME#g" "$DOTFILES_DIR/launchd/local.orphan-check.plist" >"$OC_AGENT"
+launchctl bootout "gui/$(id -u)/local.orphan-check" 2>/dev/null || true
+launchctl bootstrap "gui/$(id -u)" "$OC_AGENT" || echo -e "${YELLOW}⚠️  orphan-check agent did not load: launchctl bootstrap gui/$(id -u) $OC_AGENT${NC}"
 # rustup comes from the Brewfile (keg-only); the first run needs a toolchain
 export PATH="/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH"
 if command -v rustup >/dev/null 2>&1 && ! cargo --version >/dev/null 2>&1; then

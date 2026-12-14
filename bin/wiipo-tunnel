@@ -8,7 +8,7 @@
 #   wiipo-tunnel log [NAME]          follows the log
 #
 # The SSM session drops after ~20 min idle: each tunnel reconnects on its own and a keepalive touches the
-# local port every 4 minutes. Listens on 127.0.0.1 only. If the AWS login expires the tunnel stops and leaves
+# local port every 4 minutes (it dies with its tunnel). Listens on 127.0.0.1 only. If the AWS login expires the tunnel stops and leaves
 # its pid file behind; wiipo-pulse sees that and reopens it once the login is back.
 #
 # The infra names (instance, hosts) are not versioned: they live in ~/.config/wiipo-tunnel/config, KEY=value
@@ -45,6 +45,7 @@ while IFS= read -r line || [[ -n $line ]]; do
 done <"$CONFIG"
 PROFILE=${AWS_PROFILE:-${CFG_PROFILE:-dev}}
 REGION=${REGION:-us-east-1}
+KEEPALIVE=${WIIPO_TUNNEL_KEEPALIVE:-240} # seconds between keepalive touches (the tests shorten it)
 [[ -n $TARGET && ${#NAMES[@]} -gt 0 ]] || { echo "$CONFIG needs TARGET and at least one tunnel.NAME line" >&2; exit 1; }
 
 # name → remote host, remote port, local port
@@ -67,13 +68,20 @@ ensure_login() {
 run() {
     local name=$1 host rport lport
     read -r host rport lport < <(spec "$name")
-    trap 'for c in $(pgrep -P $$); do killtree "$c"; done; exit 0' INT TERM
-    (while sleep 240; do open_port "$lport" || true; done) &
+    # children go on every way out (ctrl+c, down, the expired-login exit 1, set -e); the keepalive also quits on
+    # its own once its parent is gone, so even a SIGKILL on run leaves nothing behind for long
+    trap 'for c in $(pgrep -P $$); do killtree "$c"; done' EXIT
+    trap 'exit 0' INT TERM
+    local parent=$$
+    (while sleep "$KEEPALIVE"; do kill -0 "$parent" 2>/dev/null || exit 0; open_port "$lport" || true; done) &
     while :; do
         echo "[$(date '+%F %T')] $name: 127.0.0.1:$lport → $host:$rport"
+        # in the background + wait, so a TERM on run acts at once (bash holds traps until a foreground child
+        # ends); <&0 keeps the terminal's stdin, which & alone would swap for /dev/null
         aws ssm start-session --profile "$PROFILE" --region "$REGION" --target "$TARGET" \
             --document-name AWS-StartPortForwardingSessionToRemoteHost \
-            --parameters "host=$host,portNumber=$rport,localPortNumber=$lport" || true
+            --parameters "host=$host,portNumber=$rport,localPortNumber=$lport" <&0 &
+        wait $! || true
         # an expired SSO login makes start-session fail at once: stop instead of looping
         if ! aws sts get-caller-identity --profile "$PROFILE" >/dev/null 2>&1; then
             echo "[$(date '+%F %T')] $name: AWS login expired — run: aws sso login --profile $PROFILE"
