@@ -46,7 +46,8 @@ echo "ok KEYMAP_YAML"
 if KEYMAP_YAML=/nonexistent/crosses.yaml "$tmp/menubar" --dump-keymap 2> "$tmp/err"; then echo "FAIL missing file accepted"; exit 1; fi
 grep -q "/nonexistent/crosses.yaml" "$tmp/err" || { echo "FAIL missing file message: $(cat "$tmp/err")"; exit 1; }
 echo "ok missing file: $(cat "$tmp/err")"
-# herdr's prefix+ctrl+k entry point: posts the toggle and exits at once, without starting an app
-"$tmp/menubar" --toggle-keymap || { echo "FAIL --toggle-keymap"; exit 1; }
+# herdr's prefix+ctrl+k entry point: posts the toggle and exits at once, without starting an app; under a test-only
+# name, so a running Menubar.app does not open or close its window
+MENUBAR_KEYMAP_TOGGLE=local.menubar.keymap.toggle.test "$tmp/menubar" --toggle-keymap || { echo "FAIL --toggle-keymap"; exit 1; }
 echo "ok --toggle-keymap"
 echo "all keymap tests passed"

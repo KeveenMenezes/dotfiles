@@ -322,11 +322,13 @@ final class KeymapWindow: NSObject, NSWindowDelegate {
     }
 
     // `menubar --toggle-keymap` (herdr's prefix+ctrl+k, which the keyboard's "mapa" key sends) reaches the running
-    // app through a distributed notification.
+    // app through a distributed notification. MENUBAR_KEYMAP_TOGGLE renames what is posted (only the sender reads
+    // it), so test-keymap.sh runs the whole path without opening or closing the installed app's window.
     static let toggleNotification = Notification.Name("local.menubar.keymap.toggle")
 
     static func postToggle() {
-        DistributedNotificationCenter.default().postNotificationName(toggleNotification, object: nil, userInfo: nil, deliverImmediately: true)
+        let name = ProcessInfo.processInfo.environment["MENUBAR_KEYMAP_TOGGLE"].map { Notification.Name($0) } ?? toggleNotification
+        DistributedNotificationCenter.default().postNotificationName(name, object: nil, userInfo: nil, deliverImmediately: true)
     }
 
     static func listenForToggle() {
