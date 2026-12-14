@@ -8,13 +8,13 @@ font-codepoint-map = U+25AE=Menlo
 font-codepoint-map = U+25B0-U+25B1=Arial Unicode MS
 window-padding-x = 10
 window-padding-y = 10
-background-blur = 40
+background-blur = 60
 background-opacity = 0.93
 # No titlebar: the glass covers the whole window (no buttons; ⌘W closes, ⌘M minimizes, Option+click on the edge drags)
 macos-titlebar-style = hidden
 theme = prom-wiki
 foreground = #b6b6b6
-background = #111113
+background = #101012
 
 # herdr as Ghostty's "shell": attaches to (or creates) the default persistent session.
 # The panes' shell (nushell) is set in herdr's config.toml (default_shell).
