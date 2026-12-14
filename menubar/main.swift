@@ -70,7 +70,7 @@ func renderAll(to dir: String) {
         let name = m.caption.lowercased()
         for dark in [true, false] { renderImage(m.image(s), dark: dark, scale: 4, to: "\(dir)/item-\(name)-\(dark ? "dark" : "light").png") }
         let model = PopupModel()
-        model.history = m.history(stats)
+        model.history = stats.history(m.procKind)
         if ProcessInfo.processInfo.environment["RENDER_FAKE_HISTORY"] != nil {
             // a made-up 5-minute history ending at the real samples, to judge the chart's look
             var v = model.history.first ?? 30

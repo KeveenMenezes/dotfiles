@@ -8,7 +8,6 @@ protocol Metric {
     var caption: String { get }
     var procKind: ProcSampler.Kind { get }
     func level(_ s: Snapshot) -> Level
-    func history(_ stats: Stats) -> [Double]
     func image(_ s: Snapshot) -> NSImage
     func key(_ s: Snapshot) -> String // what the item shows; it is redrawn only when this changes
     func headers(_ s: Snapshot) -> [String]
@@ -130,11 +129,7 @@ final class MetricItem: NSObject, NSMenuDelegate {
             headerItems.append(i)
             menu.addItem(i)
         }
-        let chart = NSMenuItem()
-        let host = NSHostingView(rootView: PopupView(model: model))
-        host.frame = NSRect(origin: .zero, size: host.fittingSize)
-        chart.view = host
-        menu.addItem(chart)
+        menu.addItem(chartItem) // its SwiftUI view is made on the first open (memory stays low until then)
         menu.addItem(.separator())
         let monitor = NSMenuItem(title: "Abrir Monitor de Atividade", action: #selector(openActivityMonitor), keyEquivalent: "")
         monitor.target = self
@@ -143,6 +138,16 @@ final class MetricItem: NSObject, NSMenuDelegate {
         quit.target = self
         menu.addItem(quit)
         item.menu = menu
+    }
+
+    private let chartItem = NSMenuItem()
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard chartItem.view == nil else { return }
+        refreshPopup()
+        let host = NSHostingView(rootView: PopupView(model: model))
+        host.frame = NSRect(origin: .zero, size: host.fittingSize)
+        chartItem.view = host
     }
 
     private func update() {
@@ -158,14 +163,33 @@ final class MetricItem: NSObject, NSMenuDelegate {
         let key = metric.key(s)
         guard key != shown else { return }
         shown = key
-        item.button?.image = metric.image(s)
-        item.button?.toolTip = metric.headers(s).joined(separator: "\n")
+        let image = metric.image(s)
+        if let b = item.button {
+            // The values are drawn by a subview over a blank image of the same size: redrawing a subview costs
+            // the menu bar less than swapping the button's image, which also re-lays out the item.
+            if b.image?.size != image.size {
+                let blank = NSImage(size: image.size, flipped: false) { _ in true }
+                blank.isTemplate = false
+                b.image = blank
+            }
+            if face.superview == nil {
+                face.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin] // stays centered
+                b.addSubview(face)
+            }
+            let bounds = b.bounds
+            face.frame = NSRect(x: ((bounds.width - image.size.width) / 2).rounded(), y: ((bounds.height - image.size.height) / 2).rounded(),
+                                width: image.size.width, height: image.size.height)
+            face.image = image
+            b.toolTip = metric.headers(s).joined(separator: "\n")
+        }
     }
+
+    private let face = Face()
 
     private func refreshPopup() {
         let s = stats.now
         for (i, line) in metric.headers(s).enumerated() where i < headerItems.count { headerItems[i].title = line }
-        model.history = metric.history(stats)
+        model.history = stats.history(metric.procKind)
         model.level = metric.level(s)
     }
 
@@ -178,6 +202,7 @@ final class MetricItem: NSObject, NSMenuDelegate {
 
     func menuWillOpen(_ menu: NSMenu) {
         open = true
+        stats.watch(true)
         refreshPopup()
         model.rows = nil
         procs.reset()
@@ -194,6 +219,7 @@ final class MetricItem: NSObject, NSMenuDelegate {
 
     func menuDidClose(_ menu: NSMenu) {
         open = false
+        stats.watch(false)
         timers.forEach { $0.invalidate() }
         timers = []
         procs.reset()
@@ -205,4 +231,14 @@ final class MetricItem: NSObject, NSMenuDelegate {
     }
 
     @objc func quit() { NSApp.terminate(nil) }
+}
+
+// Draws the item's current image (see MetricItem.render).
+final class Face: NSView {
+    var image: NSImage? { didSet { needsDisplay = true } }
+
+    override func draw(_ dirtyRect: NSRect) { image?.draw(in: bounds) }
+
+    // clicks go to the status item's button underneath
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }

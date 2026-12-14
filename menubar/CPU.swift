@@ -5,19 +5,18 @@ struct CPUMetric: Metric {
     let caption = "CPU"
     let procKind = ProcSampler.Kind.cpu
 
-    func level(_ s: Snapshot) -> Level { Level(percent: s.cpu) }
-    func history(_ stats: Stats) -> [Double] { stats.cpuHistory }
+    func level(_ s: Snapshot) -> Level { Level(percent: Double(s.shown.cpu)) }
 
     func image(_ s: Snapshot) -> NSImage {
-        var values = [(Bar.value(Int(s.cpu.rounded()), unit: "%", level: level(s)), "%")]
-        if let t = s.cpuTemp { values.append((Bar.value(Int(t.rounded()), unit: "°", level: Level(celsius: t)), "°")) }
+        var values = [(Bar.value(s.shown.cpu, unit: "%", level: level(s)), "%")]
+        if let t = s.shown.cpuTemp { values.append((Bar.value(t, unit: "°", level: Level(celsius: Double(t))), "°")) }
         return Bar.image(caption: caption, values: values)
     }
 
-    func key(_ s: Snapshot) -> String { "\(Int(s.cpu.rounded())) \(s.cpuTemp.map { Int($0.rounded()) } ?? -1)" }
+    func key(_ s: Snapshot) -> String { "\(s.shown.cpu) \(s.shown.cpuTemp ?? -1)" }
 
     func headers(_ s: Snapshot) -> [String] {
-        ["CPU \(pct(s.cpu))" + (s.cpuTemp.map { " · \(Int($0.rounded()))°" } ?? ""),
+        ["CPU \(s.shown.cpu)%" + (s.shown.cpuTemp.map { " · \($0)°" } ?? ""),
          "P-cores \(pct(s.pLoad)) · E-cores \(pct(s.eLoad))"]
     }
 

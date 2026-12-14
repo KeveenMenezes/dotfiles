@@ -85,9 +85,24 @@ enum Bar {
     static func image(caption text: String, rowW: CGFloat, row: @escaping (CGFloat) -> Void) -> NSImage {
         let (caption, capW) = caption(text)
         let width = ceil(max(capW, rowW)) + 2
-        let image = NSImage(size: NSSize(width: width, height: height), flipped: false) { _ in
+        let draw = {
             caption.draw(at: NSPoint(x: (width - capW) / 2, y: captionY))
             row(((width - rowW) / 2).rounded())
+        }
+        // The menu bar re-renders the item now and then: lay the text out once per look (dark / light) and
+        // scale, then reuse the pixels.
+        let cache = Rendered()
+        let image = NSImage(size: NSSize(width: width, height: height), flipped: false) { rect in
+            guard let cg = NSGraphicsContext.current?.cgContext else { draw(); return true }
+            let scale = max(abs(cg.userSpaceToDeviceSpaceTransform.a), 1)
+            let dark = NSAppearance.currentDrawing().bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            if cache.image == nil || cache.scale != scale || cache.dark != dark {
+                cache.image = cache.render(size: rect.size, scale: scale, draw)
+                cache.scale = scale
+                cache.dark = dark
+            }
+            guard let pixels = cache.image else { draw(); return true }
+            cg.draw(pixels, in: rect)
             return true
         }
         // Not a template: a template image is drawn translucent (vibrancy), and the grays should be solid.
@@ -107,4 +122,24 @@ func pct(_ x: Double) -> String { "\(Int(x.rounded()))%" }
 func bytes(_ b: UInt64) -> String {
     let mb = Double(b) / 1_048_576
     return mb >= 1024 ? "\(dec(mb / 1024)) GB" : "\(Int(mb.rounded())) MB"
+}
+
+// The pixels of one status item image for one look and scale.
+final class Rendered {
+    var image: CGImage?
+    var scale: CGFloat = 0
+    var dark = false
+
+    func render(size: NSSize, scale: CGFloat, _ draw: () -> Void) -> CGImage? {
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int((size.width * scale).rounded()),
+                                         pixelsHigh: Int((size.height * scale).rounded()), bitsPerSample: 8, samplesPerPixel: 4,
+                                         hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+        else { return nil }
+        rep.size = size
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        draw()
+        NSGraphicsContext.restoreGraphicsState()
+        return rep.cgImage
+    }
 }

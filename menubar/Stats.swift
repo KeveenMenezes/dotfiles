@@ -1,13 +1,15 @@
-// System metrics sampled every 2 s on a background queue: per-core CPU load, memory used and pressure,
-// GPU utilization, CPU/GPU temperatures, plus 5 minutes of history for the charts.
+// System metrics sampled every 3 s on a background queue: per-core CPU load, memory used and pressure,
+// GPU utilization, CPU/GPU temperatures (every ~9 s), plus 5 minutes of history for the charts.
+// The main thread is woken only when what the items show changes, or while a popup is open.
 import AppKit
 import IOKit
 
 let E_CORES = sysctlInt("hw.perflevel1.logicalcpu") // the first logical CPUs on Apple Silicon
 let P_CORES = sysctlInt("hw.perflevel0.logicalcpu")
 let MEMSIZE = UInt64(sysctlInt("hw.memsize"))
-let HISTORY = 150 // 5 min at one sample every 2 s
-let INTERVAL: TimeInterval = 2
+let INTERVAL: TimeInterval = 3
+let HISTORY = 100 // 5 min at one sample every 3 s
+let TEMP_INTERVAL: TimeInterval = 8.5 // temperatures change slowly; every third tick
 
 func sysctlInt(_ name: String) -> Int {
     var v: Int64 = 0
@@ -15,6 +17,14 @@ func sysctlInt(_ name: String) -> Int {
     guard sysctlbyname(name, &v, &size, nil, 0) == 0 else { return 0 }
     // 4-byte values land in the low bytes
     return size == 4 ? Int(Int32(truncatingIfNeeded: v)) : Int(v)
+}
+
+// What the items show: whole numbers, each held until the reading moves a full point away from it, so a
+// value hovering around 49.5 does not flip 49↔50 (and redraw) on every tick.
+struct Shown: Equatable {
+    var cpu = 0, gpu = 0, ram = 0
+    var cpuTemp: Int?, gpuTemp: Int?
+    var pressure = 1
 }
 
 struct Snapshot {
@@ -25,6 +35,7 @@ struct Snapshot {
     var gpuTemp: Double?
     var ramUsed: UInt64 = 0
     var pressure = 1
+    var shown = Shown()
 
     var pLoad: Double { avg(cores.dropFirst(E_CORES)) }
     var eLoad: Double { avg(cores.prefix(E_CORES)) }
@@ -36,53 +47,94 @@ struct Snapshot {
 final class Stats {
     // Read on the main thread only.
     private(set) var now = Snapshot()
-    private(set) var cpuHistory: [Double] = []
-    private(set) var gpuHistory: [Double] = []
-    private(set) var ramHistory: [Double] = []
     var onUpdate: [() -> Void] = []
 
+    // Owned by `queue`.
     private let queue = DispatchQueue(label: "local.menubar.stats", qos: .utility)
     private var timer: DispatchSourceTimer?
     private let host = mach_host_self()
     private var prevTicks: [UInt32] = []
     private var temps: Temps?
     private var accelerator: io_service_t = 0
-    private var ticks = 0
-    private var cpuTempSmooth: Double?
-    private var gpuTempSmooth: Double?
+    private var lastTemps = Date.distantPast
+    private var cpuTemp: Double?
+    private var gpuAvg: Double?
+    private var gpuTemp: Double?
+    private var shown = Shown()
+    private var posted: Shown?
+    private var watchers = 0 // open popups
+    private var cpuHistory: [Double] = []
+    private var gpuHistory: [Double] = []
+    private var ramHistory: [Double] = []
 
     func start() {
         let t = DispatchSource.makeTimerSource(queue: queue)
-        t.schedule(deadline: .now(), repeating: INTERVAL, leeway: .milliseconds(250))
+        // a generous leeway lets the system batch this wakeup with others
+        t.schedule(deadline: .now(), repeating: INTERVAL, leeway: .milliseconds(900))
         t.setEventHandler { [weak self] in self?.tick() }
         t.resume()
         timer = t
     }
 
+    // A popup opened / closed: while one is open, every sample reaches the main thread.
+    func watch(_ on: Bool) {
+        queue.async { [self] in watchers = max(watchers + (on ? 1 : -1), 0) }
+    }
+
+    // The 5-minute history of a metric, for the charts (called on the main thread).
+    func history(_ kind: ProcSampler.Kind) -> [Double] {
+        queue.sync {
+            switch kind {
+            case .cpu: return cpuHistory
+            case .gpu: return gpuHistory
+            case .ram: return ramHistory
+            }
+        }
+    }
+
     private func tick() {
-        if temps == nil { temps = Temps() }
         var s = Snapshot()
         s.cores = cpuCores()
         s.cpu = s.cores.isEmpty ? 0 : s.cores.reduce(0, +) / Double(s.cores.count)
         (s.ramUsed, s.pressure) = memory()
-        s.gpu = gpuUtilization()
-        // Temperatures change slowly and each SMC read costs kernel time: every other tick.
-        ticks += 1
-        if ticks % 2 == 1 {
+        // The accelerator's figure is close to instantaneous and jumps (0 ↔ 15% at idle as frames are drawn);
+        // averaged with the previous tick it reads like the CPU's interval average and redraws less often.
+        let g = gpuUtilization()
+        gpuAvg = gpuAvg.map { ($0 + g) / 2 } ?? g
+        s.gpu = gpuAvg ?? g
+        let date = Date()
+        if date.timeIntervalSince(lastTemps) >= TEMP_INTERVAL {
+            lastTemps = date
+            if temps == nil { temps = Temps() }
             let t = temps?.sample()
             // light smoothing: a hot spot waking up for a moment should not make the number jump around
-            cpuTempSmooth = smooth(cpuTempSmooth, t?.cpu)
-            gpuTempSmooth = smooth(gpuTempSmooth, t?.gpu)
+            cpuTemp = smooth(cpuTemp, t?.cpu)
+            gpuTemp = smooth(gpuTemp, t?.gpu)
         }
-        s.cpuTemp = cpuTempSmooth
-        s.gpuTemp = gpuTempSmooth
+        s.cpuTemp = cpuTemp
+        s.gpuTemp = gpuTemp
+        push(&cpuHistory, s.cpu)
+        push(&gpuHistory, s.gpu)
+        push(&ramHistory, s.ram)
+
+        shown.cpu = hold(shown.cpu, s.cpu)
+        shown.gpu = hold(shown.gpu, s.gpu)
+        shown.ram = hold(shown.ram, s.ram)
+        shown.cpuTemp = s.cpuTemp.map { hold(shown.cpuTemp, $0) }
+        shown.gpuTemp = s.gpuTemp.map { hold(shown.gpuTemp, $0) }
+        shown.pressure = s.pressure
+        s.shown = shown
+        guard shown != posted || watchers > 0 else { return } // nothing new to show: the main thread sleeps on
+        posted = shown
         DispatchQueue.main.async { [self] in
             now = s
-            push(&cpuHistory, s.cpu)
-            push(&gpuHistory, s.gpu)
-            push(&ramHistory, s.ram)
             onUpdate.forEach { $0() }
         }
+    }
+
+    private func hold(_ old: Int?, _ v: Double) -> Int {
+        guard let old, abs(v - Double(old)) < 1 else { return Int(v.rounded()) }
+        return old
     }
 
     private func smooth(_ old: Double?, _ new: Double?) -> Double? {
@@ -92,8 +144,8 @@ final class Stats {
     }
 
     private func push(_ h: inout [Double], _ v: Double) {
+        if h.count >= HISTORY { h.removeFirst(h.count - HISTORY + 1) }
         h.append(v)
-        if h.count > HISTORY { h.removeFirst(h.count - HISTORY) }
     }
 
     // MARK: CPU — tick deltas per core since the previous sample

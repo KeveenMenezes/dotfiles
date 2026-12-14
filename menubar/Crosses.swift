@@ -45,7 +45,7 @@ final class Crosses: NSObject, NSMenuDelegate, CBCentralManagerDelegate, CBPerip
         render()
         central = CBCentralManager(delegate: self, queue: nil)
         // Re-attach after sleep or reconnection; refresh the values now and then (notifications cover the rest).
-        Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.tick() }
+        Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.tick() }.tolerance = 6
     }
 
     // MARK: values
