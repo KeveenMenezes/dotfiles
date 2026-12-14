@@ -11,9 +11,11 @@
 #   claude   a process of a Claude Code session that is over, older than ORPHAN_CHECK_CLAUDE_AGE seconds (6 h):
 #            its args, cwd or stdin/out/err point into the session temp dir (/tmp/claude-UID/…) or tool shell
 #            (shell-snapshots/), AND its session is known (the UUID in /tmp/claude-UID/<project>/<UUID>/…, or
-#            CLAUDE_CODE_SESSION_ID in its environment) AND no live claude holds that session (the registry
-#            ~/.claude*/sessions/<pid>.json). A job a live session put in the background (& or nohup: ppid 1
-#            too) is never touched; neither is one whose session cannot be told.
+#            CLAUDE_CODE_SESSION_ID in its environment) AND no live claude holds it: none has that session in
+#            the registry (~/.claude*/sessions/<pid>.json), none is its CLAUDE_PID, none of its project started
+#            before it (a /clear or a resume changes a running claude's session id). A job a live session put in
+#            the background (& or nohup: ppid 1 too) is never touched; neither is one whose session cannot be
+#            told. If a running claude is missing from the registry, the claude kind is skipped (fail closed).
 # Nothing else is ever touched. Run by launchd every hour (launchd/local.orphan-check.plist, installed by
 # install.sh); log in ~/Library/Logs/orphan-check.log.
 set -uo pipefail
@@ -23,7 +25,7 @@ for a in "$@"; do
     case $a in
     --kill) kill=1 ;;
     --notify) notify=1 ;;
-    -h | --help) sed -n '2,19p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,21p' "$0"; exit 0 ;;
     *) echo "orphan-check: unknown option $a (see --help)" >&2; exit 2 ;;
     esac
 done
@@ -32,6 +34,7 @@ TUNNEL_AGE=${ORPHAN_CHECK_TUNNEL_AGE:-300}
 CLAUDE_AGE=${ORPHAN_CHECK_CLAUDE_AGE:-21600}
 MATCH=${ORPHAN_CHECK_MATCH:-} # tests: only commands containing this text (keeps a test away from real orphans)
 # Claude Code's session registries (one per config dir); tests point it elsewhere
+CLAUDE_BIN=${ORPHAN_CHECK_CLAUDE_BIN:-claude} # the name of the claude executable (tests use a stand-in)
 SESSIONS=${ORPHAN_CHECK_SESSIONS:-$(printf '%s\n' "$HOME"/.claude*/sessions "${CLAUDE_CONFIG_DIR:-}/sessions" | sort -u)}
 TUNNEL_STATE="${XDG_CACHE_HOME:-$HOME/.cache}/wiipo-tunnel"
 uid=$(id -u)
@@ -48,20 +51,50 @@ secs() {
 
 human() { local s=$1; if ((s >= 86400)); then echo "$((s / 86400))d$((s % 86400 / 3600))h"; elif ((s >= 3600)); then echo "$((s / 3600))h$((s % 3600 / 60))m"; else echo "$((s / 60))m"; fi; }
 
-# sessions held by a live claude: " UUID UUID … " (registry entry whose pid is alive and runs claude)
-live_sessions() {
-    local d f pid sid
-    echo -n " "
+stamp() { date '+%F %T'; }
+json() { grep -oE "\"$1\": *(\"[^\"]*\"|[0-9]+)" "$2" | head -1 | sed -E 's/^[^:]*: *"?//; s/"$//'; }
+
+# the claudes running now and what the registry says of them, read once (sessions_read): running = " PID PID … ",
+# live = "PID SESSION STARTED_S PROJECT_SLUG" lines (the slug is how the temp dir names the claude's cwd). If a
+# running claude has no complete entry, the registry is not what this script knows (an update moved or reshaped
+# it): registry_ok=0, and no claude-kind process is touched (fail closed)
+sessions_read=0 registry_ok=1 running="" live=""
+read_sessions() {
+    local d f pid sid start cwd p miss=""
+    sessions_read=1
+    running=" $(ps -axo pid=,uid=,command= | awk -v u="$uid" -v b="$CLAUDE_BIN" \
+        '$2 == u { n = $3; sub(".*/", "", n); if (n == b) printf "%s ", $1 }')"
     while IFS= read -r d; do
         [[ -n $d && -d $d ]] || continue
         for f in "$d"/*.json; do
             [[ -e $f ]] || continue
-            pid=$(grep -oE '"pid": *[0-9]+' "$f" | head -1 | grep -oE '[0-9]+$')
-            sid=$(grep -oE '"sessionId": *"[^"]+"' "$f" | head -1 | sed -E 's/.*"([^"]+)"$/\1/')
-            [[ -n $pid && -n $sid ]] && kill -0 "$pid" 2>/dev/null || continue
-            [[ $(ps -o command= -p "$pid" 2>/dev/null) == *claude* ]] && echo -n "$sid "
+            pid=$(json pid "$f")
+            [[ -n $pid && $running == *" $pid "* ]] || continue
+            sid=$(json sessionId "$f") cwd=$(json cwd "$f") start=$(json startedAt "$f")
+            [[ $sid =~ ^$UUID_RE$ && -n $cwd ]] || continue
+            live+="$pid $sid $((${start:-0} / 1000)) $(printf %s "$cwd" | sed 's/[^A-Za-z0-9-]/-/g')"$'\n'
         done
     done <<<"$SESSIONS"
+    for p in $running; do awk -v p="$p" '$1 == p { f = 1 } END { exit !f }' <<<"$live" || miss+=" $p"; done
+    if [[ -n $miss ]]; then
+        registry_ok=0
+        echo "[$(stamp)] claude kind skipped: claude$miss not in the session registry (${SESSIONS//$'\n'/ })" >&2
+    fi
+}
+
+# is the process (pid, age, the temp dir paths of its args and open files) a job of a live claude? Yes when one
+# of its sessions is held by a live claude; when CLAUDE_PID in its environment is a live claude; or when a live
+# claude of the same project started before it (a /clear or a resume gives a running claude a new session id)
+held() {
+    local pid=$1 age=$2 refs=$3 envs o s cp born=$(($(date +%s) - $2 + 60))
+    envs=$(ps -E -ww -o command= -p "$pid" 2>/dev/null)
+    for o in $owners; do awk -v o="$o" '$2 == o { f = 1 } END { exit !f }' <<<"$live" && return 0; done
+    cp=$(grep -oE '(^| )CLAUDE_PID=[0-9]+' <<<"$envs" | head -1 | grep -oE '[0-9]+$')
+    [[ -n $cp && $running == *" $cp "* ]] && return 0
+    for s in $(grep -oE "/tmp/claude-$uid/[^/ ]+/$UUID_RE/" <<<"$refs" | sed -E "s#^/tmp/claude-$uid/([^/]+)/.*#\1#" | sort -u); do
+        awk -v s="$s" -v t="$born" '$4 == s && $3 <= t { f = 1 } END { exit !f }' <<<"$live" && return 0
+    done
+    return 1
 }
 
 # the orphans adopted by launchd: pid, age, command
@@ -80,9 +113,6 @@ if ((${#old[@]})); then
     paths=$(lsof -a -p "$(IFS=,; echo "${old[*]}")" -d cwd,0,1,2 -Fpn 2>/dev/null |
         awk -v t="/tmp/claude-$uid/" '/^p/ { p = substr($0, 2) } /^n/ && index($0, t) { print p, substr($0, 2) }')
 fi
-live=""
-live_read=0
-
 found=() lines=()
 for i in "${!pids[@]}"; do
     pid=${pids[i]} age=${ages[i]} cmd=${cmds[i]} k=""
@@ -98,9 +128,8 @@ for i in "${!pids[@]}"; do
                 ps -E -ww -o command= -p "$pid" 2>/dev/null | grep -oE "CLAUDE_CODE_SESSION_ID=$UUID_RE" | grep -oE "$UUID_RE"
             } | sort -u)
             if [[ -n $owners ]]; then
-                ((live_read)) || { live=$(live_sessions); live_read=1; }
-                k=claude
-                for o in $owners; do [[ $live == *" $o "* ]] && k=""; done
+                ((sessions_read)) || read_sessions
+                ((registry_ok)) && ! held "$pid" "$age" "$cmd $mine" && k=claude
             fi
         fi
     fi
@@ -111,7 +140,6 @@ done
 
 ((${#found[@]})) || exit 0
 
-stamp() { date '+%F %T'; }
 for l in "${lines[@]}"; do echo "[$(stamp)] orphan $l"; done
 
 # a process and all its descendants, parent first
