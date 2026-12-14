@@ -60,6 +60,9 @@ final class KeymapView: NSView {
     var error: String? { didSet { needsDisplay = true } }
     var index = 0 { didSet { tabs.selectedSegment = index; needsDisplay = true } }
     var onClose: () -> Void = {}
+    // In the window the background is the system's translucent material (an NSVisualEffectView behind this view);
+    // `--render` has none, so there the view paints a solid one.
+    var solidBackground = false { didSet { needsDisplay = true } }
     private let tabs = NSSegmentedControl()
 
     override init(frame: NSRect) {
@@ -115,8 +118,10 @@ final class KeymapView: NSView {
     // MARK: drawing
 
     override func draw(_ dirtyRect: NSRect) {
-        solidGray(0.12, 0.95).setFill()
-        bounds.fill()
+        if solidBackground {
+            solidGray(0.12, 0.95).setFill()
+            bounds.fill()
+        }
 
         // the caption, in the type of the menu bar items' captions, larger
         let caption = NSAttributedString(string: "CROSSES", attributes: [
@@ -232,7 +237,8 @@ final class KeymapWindow: NSObject, NSWindowDelegate {
     }()
 
     // A floating panel that takes the keys without activating the app (so the app in front stays active and
-    // gets the focus back on closing), on whichever space is current.
+    // gets the focus back on closing), on whichever space is current. Its background is the native translucent
+    // material (blur of what is behind the window), always in the active look: the panel never makes the app active.
     private lazy var panel: KeymapPanel = {
         let p = KeymapPanel(contentRect: NSRect(origin: .zero, size: KeymapView.size),
                             styleMask: [.titled, .closable, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: true)
@@ -248,7 +254,15 @@ final class KeymapWindow: NSObject, NSWindowDelegate {
         p.isMovableByWindowBackground = true
         p.isReleasedWhenClosed = false
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        p.contentView = view
+        p.isOpaque = false
+        p.backgroundColor = .clear
+        let blur = NSVisualEffectView(frame: NSRect(origin: .zero, size: KeymapView.size))
+        blur.material = .hudWindow
+        blur.blendingMode = .behindWindow
+        blur.state = .active
+        view.autoresizingMask = [.width, .height]
+        blur.addSubview(view)
+        p.contentView = blur
         p.delegate = self
         return p
     }()
@@ -342,6 +356,7 @@ final class KeymapWindow: NSObject, NSWindowDelegate {
     // `menubar --render[-keymap] DIR`: keymap-<layer>-dark|light.png, one per layer (or keymap-error-*.png).
     static func render(to dir: String) {
         let v = KeymapView(frame: NSRect(origin: .zero, size: KeymapView.size))
+        v.solidBackground = true
         let w = NSWindow(contentRect: v.frame, styleMask: .borderless, backing: .buffered, defer: false)
         w.contentView = v
         do { v.keymap = try Keymap.load() } catch { v.error = "\(error)" }
