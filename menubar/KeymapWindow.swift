@@ -1,7 +1,8 @@
 // The keymap window — the Crosses layers drawn on the keyboard's physical layout (LEFT_KEYS in Crosses.swift,
-// the right half mirrored): a Liquid Glass panel with a glass tile per key, like Control Center, so it follows
-// the system's glass setting (clear / tinted) and appearance. `--render` (no compositor, so no glass) draws the
-// CROSSES item's look instead: a dark case tracing each half's staggered outline, solid gray rounded keys. Opened by "Mapa de teclas…" in the CROSSES menu, the global ⌃⌥K or
+// the right half mirrored): a Liquid Glass panel (like Control Center, so it follows the system's glass setting,
+// clear or tinted, and the appearance) with the CROSSES item's dark case tracing each half's staggered outline and
+// a glass tile per key on it. `--render` (no compositor, so no glass) draws solid gray keys on the case instead.
+// Opened by "Mapa de teclas…" in the CROSSES menu, the global ⌃⌥K or
 // `menubar --toggle-keymap` (herdr's prefix+ctrl+k, the keyboard's "mapa" key); the last two also close it.
 // ←/→ or h/l switch layer, 1–9 jump to one, esc or q close. The keymap comes from Keymap.swift and is read
 // again on every opening and whenever the file changes while the window is open.
@@ -176,11 +177,9 @@ final class KeymapView: NSView {
 
         let hintY = Self.boardTop + Self.halfH + 30
         if let keymap, let layer = keymap.layers[names[index]] {
-            if solid {
-                let x0 = ((bounds.width - (2 * Self.halfW + Self.mid)) / 2).rounded()
-                half(NSPoint(x: x0, y: Self.boardTop), right: false, layer: layer)
-                half(NSPoint(x: x0 + Self.halfW + Self.mid, y: Self.boardTop), right: true, layer: layer)
-            }
+            let x0 = ((bounds.width - (2 * Self.halfW + Self.mid)) / 2).rounded()
+            half(NSPoint(x: x0, y: Self.boardTop), right: false, layer: layer)
+            half(NSPoint(x: x0 + Self.halfW + Self.mid, y: Self.boardTop), right: true, layer: layer)
             let n = min(names.count, 9)
             hint("←/→ ou h/l troca a camada · 1–\(n) pula direto · esc fecha · laranja = segurar · ▽ = transparente", y: hintY)
         } else {
@@ -207,7 +206,8 @@ final class KeymapView: NSView {
     }
 
     // One half: first the case (every key grown past the gaps, so together they trace the staggered outline,
-    // as in the CROSSES item), then the keys.
+    // as in the CROSSES item), then the keys — drawn here only for `--render`; in the window they are glass tiles
+    // over this case.
     private func half(_ o: NSPoint, right: Bool, layer: [KeymapKey]) {
         let ux = Self.ux, uy = Self.uy, gap = Self.gap, radius: CGFloat = 9, rim: CGFloat = 7
         let keys = halfKeys(right: right).map { i, x, y in
@@ -219,7 +219,7 @@ final class KeymapView: NSView {
         }
         solidGray(0.06, 0.8).setFill()
         body.fill()
-        for (k, r) in keys { key(k, in: r, radius: radius) }
+        if solid { for (k, r) in keys { key(k, in: r, radius: radius) } }
     }
 
     // A key: the tap in the middle, the hold (orange, smaller) at the bottom. A transparent key is dimmed, the
