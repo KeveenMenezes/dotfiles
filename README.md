@@ -41,7 +41,7 @@ This repository contains configuration files and scripts for customizing your de
 
 - **bin/kb-ota** — builds Bluetooth (OTA) firmware packages for the keyboard from the CI `.uf2` (see [Keyboard firmware over Bluetooth](#keyboard-firmware-over-bluetooth-no-cable)).
 
-- **menubar/** — the menu bar app (`menubar/install.sh` builds `~/Applications/Menubar.app` and starts it at login): the CROSSES item (battery of each keyboard half), RAM, GPU and CPU, and the **keymap window** — the Crosses layers drawn on the keyboard's physical layout in the CROSSES item's look (tap in white, hold in orange, `▽` transparent, the key holding the layer lit). `⌃⌥K` anywhere (or "Mapa de teclas…" in the CROSSES menu) opens and closes it; ←/→ or h/l switch layer, 1–9 jump to one, esc closes. It reads the keymap-drawer YAML of the keyboard repo (`img/crosses.yaml`; for another file, `launchctl setenv KEYMAP_YAML <file>` and restart the app) on every opening and while open when the file changes. `menubar/test-keymap.sh` tests the YAML reader against PyYAML; `menubar --render-keymap DIR` draws every layer to PNGs.
+- **menubar/** — the menu bar app (`menubar/install.sh` builds `~/Applications/Menubar.app` and starts it at login): the CROSSES item (battery of each keyboard half), RAM, GPU and CPU, and the **keymap window** — the Crosses layers drawn on the keyboard's physical layout in the CROSSES item's look (tap in white, hold in orange, `▽` transparent, the key holding the layer lit). `⌃⌥K` anywhere, herdr's `prefix ctrl+k` (the Fluxo layer's "mapa" key; it runs `menubar --toggle-keymap`, which tells the running app) or "Mapa de teclas…" in the CROSSES menu open it; the first two also close it; ←/→ or h/l switch layer, 1–9 jump to one, esc closes. It reads the keymap-drawer YAML of the keyboard repo (`img/crosses.yaml`; for another file, `launchctl setenv KEYMAP_YAML <file>` and restart the app) on every opening and while open when the file changes. `menubar/test-keymap.sh` tests the YAML reader against PyYAML; `menubar --render-keymap DIR` draws every layer to PNGs.
 
 - **nvim/** — LazyVim config (linked to `~/.config/nvim`). The dashboard images are third-party art and stay out of the repo (`nvim/.gitignore`).
 
@@ -286,6 +286,7 @@ AeroSpace keeps only `alt-h/j/k/l` (window focus); everything else uses `ctrl+al
 | `prefix ctrl+t` | Task picker: tasks, projects, zoxide folders (`ctrl-n` new task, `ctrl-x` close task) |
 | `prefix ctrl+n` | Quick capture: one line into the current task's log, or the Inbox |
 | `prefix ctrl+e` | yazi file manager popup in the pane's folder (`c c` copies the path) |
+| `prefix ctrl+k` | Keyboard map: toggles the menu bar app's keymap window (same as `⌃⌥K`) |
 | `prefix ctrl+r` | Panel of the PR of the focused pane's branch (`pr-view`) |
 | Ctrl+click on a GitHub PR/issue link | Same popup for that PR/issue |
 | `prefix [` | Copy mode (`v` select, `y` copy) |
@@ -304,7 +305,7 @@ The split keyboard ([zmk-for-crosses](https://github.com/KeveenMenezes/zmk-for-c
 	- **Left hand, herdr:**
 		- top row: PR of current branch · yazi · lazygit · previous tab · next tab · split right
 		- home row: quick capture · show/hide sidebar · sidebar picker · pane ← · pane → · split down
-		- bottom row: keyboard map · goto · gh dash · pane ↓ · pane ↑ · floating shell (the keyboard map key still sends herdr's `prefix ctrl+k`, which is free since the map moved to the menu bar's `⌃⌥K`: the firmware has to send `⌃⌥K`)
+		- bottom row: keyboard map · goto · gh dash · pane ↓ · pane ↑ · floating shell
 		- tabs ◀ ▶ sit above panes ← → (`E`, `A`), panes ↓ ↑ below them (`J`, `K`): the shape of the number layer's arrows; the inner index column makes room (split right, split down, floating shell)
 	- **Right thumbs:** task hub · tab picker · notified agent.
 	- **Right hand, AeroSpace** (sent as `ctrl+alt+⌘`): workspaces on the same keys as the digits of the number layer (code 1 … scratch 9; 4/5/6 = Chrome profiles personal/client/work), the service/windows/resize/move modes and, in the outer two columns, fullscreen · previous workspace · resize · clipboard (Vorssaint) · infra screen · float/tile.

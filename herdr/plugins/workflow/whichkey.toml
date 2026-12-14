@@ -400,6 +400,10 @@ bind = "prefix+ctrl+u"
 desc = "wiipo-pulse (q hides, Q quits)"
 bind = "prefix+ctrl+w"
 
+[o.k]
+desc = "keyboard map"
+bind = "prefix+ctrl+k"
+
 [o.f]
 desc = "floating shell"
 bind = "prefix+f"

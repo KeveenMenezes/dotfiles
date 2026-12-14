@@ -3,6 +3,8 @@
 // Development: `menubar --render DIR` writes the item images, the popups and the keymap window to PNGs (for
 // checking the look without clicking the menu bar) and exits; `--render-keymap DIR` only the keymap window;
 // `--dump-keymap [file]` prints the parsed keymap as JSON; `--selftest` checks the keymap parser and keys.
+// `menubar --toggle-keymap` asks the running app to open or close the keymap window (herdr's prefix+ctrl+k, the
+// keyboard's "mapa" key) and exits.
 import AppKit
 import SwiftUI
 
@@ -24,6 +26,7 @@ final class App: NSObject, NSApplicationDelegate {
         crosses.start()
         stats.start()
         KeymapHotKey.register()
+        KeymapWindow.listenForToggle()
     }
 }
 
@@ -96,9 +99,13 @@ func renderAll(to dir: String) {
     KeymapWindow.render(to: dir)
 }
 
+let args = CommandLine.arguments
+if args.contains("--toggle-keymap") { // no NSApplication: only the notification to the running app
+    KeymapWindow.postToggle()
+    exit(0)
+}
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
-let args = CommandLine.arguments
 if let i = args.firstIndex(of: "--render"), i + 1 < args.count {
     renderAll(to: args[i + 1])
     exit(0)

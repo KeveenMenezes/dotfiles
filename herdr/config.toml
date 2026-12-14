@@ -148,6 +148,14 @@ description = "yazi (files)"
 width = "90%"
 height = "90%"
 
+# keyboard map: the menu bar app's native window (menubar/KeymapWindow.swift, also on ⌃⌥K); the Fluxo layer's
+# "mapa" key sends this. type "shell" runs it detached: it only asks the running app to open or close the window.
+[[keys.command]]
+key = "prefix+ctrl+k"
+type = "shell"
+command = "~/Applications/Menubar.app/Contents/MacOS/menubar --toggle-keymap"
+description = "keyboard map"
+
 # keveen.workflow plugin (herdr/plugins/workflow): PR of the current pane's branch in a popup.
 # Ctrl+click on a GitHub PR/issue link opens the same popup.
 [[keys.command]]

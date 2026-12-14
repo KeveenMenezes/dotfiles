@@ -1,8 +1,9 @@
 // The keymap window — the Crosses layers drawn on the keyboard's physical layout (LEFT_KEYS in Crosses.swift,
 // the right half mirrored), in the look of the CROSSES item: a dark case tracing each half's staggered outline,
-// solid gray rounded keys. Opened by "Mapa de teclas…" in the CROSSES menu or the global ⌃⌥K (which also
-// closes it). ←/→ or h/l switch layer, 1–9 jump to one, esc or q close. The keymap comes from Keymap.swift and
-// is read again on every opening and whenever the file changes while the window is open.
+// solid gray rounded keys. Opened by "Mapa de teclas…" in the CROSSES menu, the global ⌃⌥K or
+// `menubar --toggle-keymap` (herdr's prefix+ctrl+k, the keyboard's "mapa" key); the last two also close it.
+// ←/→ or h/l switch layer, 1–9 jump to one, esc or q close. The keymap comes from Keymap.swift and is read
+// again on every opening and whenever the file changes while the window is open.
 import AppKit
 import Carbon.HIToolbox
 
@@ -318,6 +319,20 @@ final class KeymapWindow: NSObject, NSWindowDelegate {
     private func unwatch() {
         watcher?.cancel()
         watcher = nil
+    }
+
+    // `menubar --toggle-keymap` (herdr's prefix+ctrl+k, which the keyboard's "mapa" key sends) reaches the running
+    // app through a distributed notification.
+    static let toggleNotification = Notification.Name("local.menubar.keymap.toggle")
+
+    static func postToggle() {
+        DistributedNotificationCenter.default().postNotificationName(toggleNotification, object: nil, userInfo: nil, deliverImmediately: true)
+    }
+
+    static func listenForToggle() {
+        DistributedNotificationCenter.default().addObserver(forName: toggleNotification, object: nil, queue: .main) { _ in
+            shared.toggle()
+        }
     }
 
     // MARK: development render
