@@ -89,7 +89,6 @@ remove_symlink "$HOME/.local/bin/task" "task command (link to baton)"
 remove_symlink "$HOME/.config/baton/config.toml" "baton config"
 remove_symlink "$HOME/.local/bin/chrome-open" "chrome-open command"
 remove_symlink "$HOME/.local/bin/pr-view" "pr-view command"
-remove_symlink "$HOME/.local/bin/keymap-view" "keymap-view command"
 remove_symlink "$HOME/.local/bin/kb-ota" "kb-ota command"
 remove_symlink "$HOME/.config/nvim" "Neovim config"
 for t in prom-wiki catppuccin kanagawa gruvbox zenwritten; do

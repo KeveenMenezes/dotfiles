@@ -1,6 +1,8 @@
-// Menubar — four status items, left to right: CROSSES (keyboard battery), RAM, GPU, CPU.
-// Build and install: ./install.sh. `Menubar --render DIR` writes the item images and the popups to PNGs
-// (for checking the look without clicking the menu bar) and exits.
+// Menubar — four status items, left to right: CROSSES (keyboard battery), RAM, GPU, CPU — and the Crosses keymap
+// window (⌃⌥K or the CROSSES menu; KeymapWindow.swift). Build and install: ./install.sh.
+// Development: `menubar --render DIR` writes the item images, the popups and the keymap window to PNGs (for
+// checking the look without clicking the menu bar) and exits; `--render-keymap DIR` only the keymap window;
+// `--dump-keymap [file]` prints the parsed keymap as JSON; `--selftest` checks the keymap parser and keys.
 import AppKit
 import SwiftUI
 
@@ -21,6 +23,7 @@ final class App: NSObject, NSApplicationDelegate {
         for m in [CPUMetric(), GPUMetric(), RAMMetric()] as [Metric] { items.append(MetricItem(m, stats: stats)) }
         crosses.start()
         stats.start()
+        KeymapHotKey.register()
     }
 }
 
@@ -90,6 +93,7 @@ func renderAll(to dir: String) {
         print(m.headers(s).joined(separator: " | "), "→", (rows ?? []).map { "\($0.name) \(m.format($0))" }.joined(separator: ", "))
         for dark in [true, false] { renderView(PopupView(model: model), dark: dark, to: "\(dir)/popup-\(name)-\(dark ? "dark" : "light").png") }
     }
+    KeymapWindow.render(to: dir)
 }
 
 let app = NSApplication.shared
@@ -99,6 +103,20 @@ if let i = args.firstIndex(of: "--render"), i + 1 < args.count {
     renderAll(to: args[i + 1])
     exit(0)
 }
+if let i = args.firstIndex(of: "--render-keymap"), i + 1 < args.count {
+    KeymapWindow.render(to: args[i + 1])
+    exit(0)
+}
+if let i = args.firstIndex(of: "--dump-keymap") {
+    do {
+        print(try Keymap.load(path: i + 1 < args.count ? args[i + 1] : Keymap.path).json())
+        exit(0)
+    } catch {
+        FileHandle.standardError.write("menubar: \(error)\n".data(using: .utf8)!)
+        exit(1)
+    }
+}
+if args.contains("--selftest") { exit(keymapSelftest() ? 0 : 1) }
 let delegate = App()
 app.delegate = delegate
 app.run()

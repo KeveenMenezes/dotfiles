@@ -1,0 +1,95 @@
+# fixture for test-keymap.sh: the YAML forms keymap-drawer writes
+layout: {zmk_keyboard: crosses}
+layers:
+  Zeta:
+  - 'It''s'
+  - {t: Esc, h: NumSetas}
+  - {t: ▽, type: trans}
+  - {type: held}
+  - "q\"x"
+  - ''
+  - Sft+'
+  - '['
+  - 'Sft+,'
+  - {t: BT, h: '3'}
+  - {t: clip clear, type: held}
+  - palavra ◀
+  - Mission Control
+  - '7'
+  - Sft+\
+  - ~
+  - a: b
+  - {t: 'Sft+]', h: "x, y"}
+  - '#'
+  - x # comment
+  - k0
+  - k1
+  - k2
+  - k3
+  - k4
+  - k5
+  - k6
+  - k7
+  - k8
+  - k9
+  - k10
+  - k11
+  - k12
+  - k13
+  - k14
+  - k15
+  - k16
+  - k17
+  - k18
+  - k19
+  - k20
+  - k21
+  Pontuacao: ['', Sft+3, '''', '[', '-', 'Sft+[', Sft+', 'Sft+,', ',', ., ;, '=', ']', Sft+\, KP ENTER, '`', f0, f1, f2, f3, f4,
+    f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17, f18, f19, f20, f21, f22, f23, f24, f25]
+  Base:
+    - {t: K0, h: H0}
+    - {t: K1, h: H1}
+    - {t: K2, h: H2}
+    - {t: K3, h: H3}
+    - {t: K4, h: H4}
+    - {t: K5, h: H5}
+    - {t: K6, h: H6}
+    - {t: K7, h: H7}
+    - {t: K8, h: H8}
+    - {t: K9, h: H9}
+    - {t: K10, h: H10}
+    - {t: K11, h: H11}
+    - {t: K12, h: H12}
+    - {t: K13, h: H13}
+    - {t: K14, h: H14}
+    - {t: K15, h: H15}
+    - {t: K16, h: H16}
+    - {t: K17, h: H17}
+    - {t: K18, h: H18}
+    - {t: K19, h: H19}
+    - {t: K20, h: H20}
+    - {t: K21, h: H21}
+    - {t: K22, h: H22}
+    - {t: K23, h: H23}
+    - {t: K24, h: H24}
+    - {t: K25, h: H25}
+    - {t: K26, h: H26}
+    - {t: K27, h: H27}
+    - {t: K28, h: H28}
+    - {t: K29, h: H29}
+    - {t: K30, h: H30}
+    - {t: K31, h: H31}
+    - {t: K32, h: H32}
+    - {t: K33, h: H33}
+    - {t: K34, h: H34}
+    - {t: K35, h: H35}
+    - {t: K36, h: H36}
+    - {t: K37, h: H37}
+    - {t: K38, h: H38}
+    - {t: K39, h: H39}
+    - {t: K40, h: H40}
+    - {t: K41, h: H41}
+  Fluxo: [{t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {t: ▽, type: trans}, {type: held}]
+combos:
+- {p: [1, 2], k: X}
+draw_config: {key_w: 60}

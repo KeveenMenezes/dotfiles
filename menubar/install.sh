@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds "Menubar.app" (menu bar items, left to right: CROSSES keyboard battery, RAM, GPU, CPU) into
+# Builds "Menubar.app" (menu bar items, left to right: CROSSES keyboard battery, RAM, GPU, CPU; the keymap window) into
 # ~/Applications and starts it at login through launchd. Run again after changing any .swift file.
 # Uninstall: ./install.sh --uninstall
 set -e
@@ -49,4 +49,4 @@ cat > "$agent" <<PLIST
 </plist>
 PLIST
 launchctl bootstrap "$domain" "$agent"
-echo "menubar running (CROSSES, RAM, GPU, CPU). macOS asks for Bluetooth access the first time."
+echo "menubar running (CROSSES, RAM, GPU, CPU; keymap window on ⌃⌥K). macOS asks for Bluetooth access the first time."

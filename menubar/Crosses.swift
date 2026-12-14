@@ -150,6 +150,9 @@ final class Crosses: NSObject, NSMenuDelegate, CBCentralManagerDelegate, CBPerip
             line("Teclado não conectado ao Mac")
         }
         menu.addItem(.separator())
+        let keymap = menu.addItem(withTitle: "Mapa de teclas…", action: #selector(KeymapWindow.show), keyEquivalent: "k")
+        keymap.keyEquivalentModifierMask = [.control, .option] // the global hot key (KeymapWindow.swift)
+        keymap.target = KeymapWindow.shared
         menu.addItem(withTitle: "Atualizar agora", action: #selector(refresh), keyEquivalent: "r").target = self
         menu.addItem(withTitle: "Sair", action: #selector(quit), keyEquivalent: "q").target = self
     }

@@ -127,7 +127,6 @@ description = "capture"
 width = "70%"
 height = 6
 
-# keyboard map (Crosses), one layer at a time; ←/→ switches
 # wiipo-pulse as a modal (keveen.workflow plugin, pulse.sh): runs in the background in a dtach session;
 # q hides it without stopping the SSM tunnel keepalive, Q (shift) quits. Also on ctrl+a o p.
 [[keys.command]]
@@ -148,14 +147,6 @@ command = "EDITOR=/opt/homebrew/bin/nvim /opt/homebrew/bin/yazi"
 description = "yazi (files)"
 width = "90%"
 height = "90%"
-
-[[keys.command]]
-key = "prefix+ctrl+k"
-type = "popup"
-command = "PATH=$HOME/.local/bin:/opt/homebrew/bin:$PATH ~/.local/bin/keymap-view"
-description = "keyboard map"
-width = "95%"
-height = 24
 
 # keveen.workflow plugin (herdr/plugins/workflow): PR of the current pane's branch in a popup.
 # Ctrl+click on a GitHub PR/issue link opens the same popup.
