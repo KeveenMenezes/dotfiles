@@ -1,6 +1,6 @@
 #:schema https://yazi-rs.github.io/schemas/yazi.json
 # yazi — terminal file manager (replaces Finder). Only what differs from the defaults.
-# Open with `y` in nushell (quitting with q leaves the shell in that folder) or as a popup: ctrl+a o y / ctrl+b ctrl+e.
+# Open with `y` in nushell (quitting with q leaves the shell in that folder) or full-tab in herdr: ctrl+a o y / ctrl+b ctrl+e.
 
 [mgr]
 ratio          = [ 1, 3, 4 ]   # parent folder | current folder | preview (preview larger than the default)

@@ -140,13 +140,13 @@ height = 28
 
 # yazi (files) in the pane's folder: c c copies the path, g space goes to a path, ~ shows everything.
 # Also on ctrl+a o y. Outside herdr, `y` in nushell (on exit, the shell stays in that folder).
+# type "pane": a temporary zoomed pane that fills the whole tab (no modal border); q closes it and
+# brings back the layout and focus as they were.
 [[keys.command]]
 key = "prefix+ctrl+e"
-type = "popup"
+type = "pane"
 command = "EDITOR=/opt/homebrew/bin/nvim /opt/homebrew/bin/yazi"
 description = "yazi (files)"
-width = "90%"
-height = "90%"
 
 # keyboard map: the menu bar app's native window (menubar/KeymapWindow.swift, also on ⌃⌥K); the Fluxo layer's
 # "mapa" key sends this. type "shell" runs it detached: it only asks the running app to open or close the window.
