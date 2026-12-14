@@ -1,6 +1,7 @@
 // The keymap window — the Crosses layers drawn on the keyboard's physical layout (LEFT_KEYS in Crosses.swift,
-// the right half mirrored), in the look of the CROSSES item: a dark case tracing each half's staggered outline,
-// solid gray rounded keys. Opened by "Mapa de teclas…" in the CROSSES menu, the global ⌃⌥K or
+// the right half mirrored): a Liquid Glass panel with a glass tile per key, like Control Center, so it follows
+// the system's glass setting (clear / tinted) and appearance. `--render` (no compositor, so no glass) draws the
+// CROSSES item's look instead: a dark case tracing each half's staggered outline, solid gray rounded keys. Opened by "Mapa de teclas…" in the CROSSES menu, the global ⌃⌥K or
 // `menubar --toggle-keymap` (herdr's prefix+ctrl+k, the keyboard's "mapa" key); the last two also close it.
 // ←/→ or h/l switch layer, 1–9 jump to one, esc or q close. The keymap comes from Keymap.swift and is read
 // again on every opening and whenever the file changes while the window is open.
@@ -52,21 +53,37 @@ final class KeymapView: NSView {
     static let mid: CGFloat = 64 // between the halves
     static let margin: CGFloat = 36
     static let boardTop: CGFloat = 92
+    static let gap: CGFloat = 8
     static var halfW: CGFloat { HALF_W * ux }
     static var halfH: CGFloat { HALF_H * uy }
     static var size: NSSize { NSSize(width: 2 * halfW + mid + 2 * margin, height: boardTop + halfH + 64) }
 
     var keymap: Keymap? { didSet { rebuildTabs() } }
     var error: String? { didSet { needsDisplay = true } }
-    var index = 0 { didSet { tabs.selectedSegment = index; needsDisplay = true } }
+    var index = 0 { didSet { tabs.selectedSegment = index; updateKeys(); needsDisplay = true } }
     var onClose: () -> Void = {}
-    // In the window the background is the system's translucent material (an NSVisualEffectView behind this view);
-    // `--render` has none, so there the view paints a solid one.
-    var solidBackground = false { didSet { needsDisplay = true } }
+    // In the window the keys are glass tiles on the panel's glass; `--render` cannot capture glass (the compositor
+    // draws it), so there `solid` paints the background, the case and the keys.
+    var solid = false { didSet { updateKeys(); needsDisplay = true } }
     private let tabs = NSSegmentedControl()
+    private let glassKeys = NSGlassEffectContainerView()
+    private var caps: [Int: (glass: NSGlassEffectView, cap: KeyCapView)] = [:]
 
     override init(frame: NSRect) {
         super.init(frame: frame)
+        let holder = FlippedView(frame: NSRect(origin: .zero, size: frame.size))
+        glassKeys.contentView = holder
+        glassKeys.spacing = 0 // each key its own tile, never melted into its neighbours
+        addSubview(glassKeys)
+        for right in [false, true] {
+            for (i, _, _) in halfKeys(right: right) {
+                let g = NSGlassEffectView(), c = KeyCapView()
+                g.cornerRadius = 14
+                g.contentView = c
+                holder.addSubview(g)
+                caps[i] = (g, c)
+            }
+        }
         tabs.trackingMode = .selectOne
         tabs.segmentStyle = .automatic
         tabs.target = self
@@ -93,6 +110,7 @@ final class KeymapView: NSView {
         tabs.selectedSegment = names.isEmpty ? -1 : index
         tabs.isHidden = names.isEmpty
         tabs.sizeToFit()
+        updateKeys()
         needsLayout = true
         needsDisplay = true
     }
@@ -100,6 +118,33 @@ final class KeymapView: NSView {
     override func layout() {
         super.layout()
         tabs.frame.origin = NSPoint(x: ((bounds.width - tabs.frame.width) / 2).rounded(), y: 44)
+        glassKeys.frame = bounds
+        glassKeys.contentView?.frame = bounds
+        for (i, r) in keyRects() { caps[i]?.glass.frame = r }
+    }
+
+    // Every key's rect in the view, by its index in the keymap's 42 entries.
+    private func keyRects() -> [(Int, NSRect)] {
+        let x0 = ((bounds.width - (2 * Self.halfW + Self.mid)) / 2).rounded()
+        return [false, true].flatMap { right in
+            let ox = right ? x0 + Self.halfW + Self.mid : x0
+            return halfKeys(right: right).map { i, x, y in
+                (i, NSRect(x: ox + x * Self.ux, y: Self.boardTop + y * Self.uy, width: Self.ux, height: Self.uy).insetBy(dx: Self.gap / 2, dy: Self.gap / 2))
+            }
+        }
+    }
+
+    // The glass tiles show the layer on screen: the key holding it lit, a transparent key faded.
+    private func updateKeys() {
+        let layer = keymap.flatMap { names.indices.contains(index) ? $0.layers[names[index]] : nil }
+        glassKeys.isHidden = solid || layer == nil
+        guard let layer, !solid else { return }
+        for (i, (g, c)) in caps {
+            let k = layer[i]
+            c.key = k
+            g.tintColor = k.isHeld ? solidGray(0.92, 0.16) : nil
+            g.alphaValue = k.isTrans ? 0.45 : 1
+        }
     }
 
     @objc private func tabChanged() { index = tabs.selectedSegment }
@@ -118,7 +163,7 @@ final class KeymapView: NSView {
     // MARK: drawing
 
     override func draw(_ dirtyRect: NSRect) {
-        if solidBackground {
+        if solid {
             solidGray(0.12, 0.95).setFill()
             bounds.fill()
         }
@@ -131,9 +176,11 @@ final class KeymapView: NSView {
 
         let hintY = Self.boardTop + Self.halfH + 30
         if let keymap, let layer = keymap.layers[names[index]] {
-            let x0 = ((bounds.width - (2 * Self.halfW + Self.mid)) / 2).rounded()
-            half(NSPoint(x: x0, y: Self.boardTop), right: false, layer: layer)
-            half(NSPoint(x: x0 + Self.halfW + Self.mid, y: Self.boardTop), right: true, layer: layer)
+            if solid {
+                let x0 = ((bounds.width - (2 * Self.halfW + Self.mid)) / 2).rounded()
+                half(NSPoint(x: x0, y: Self.boardTop), right: false, layer: layer)
+                half(NSPoint(x: x0 + Self.halfW + Self.mid, y: Self.boardTop), right: true, layer: layer)
+            }
             let n = min(names.count, 9)
             hint("←/→ ou h/l troca a camada · 1–\(n) pula direto · esc fecha · laranja = segurar · ▽ = transparente", y: hintY)
         } else {
@@ -162,7 +209,7 @@ final class KeymapView: NSView {
     // One half: first the case (every key grown past the gaps, so together they trace the staggered outline,
     // as in the CROSSES item), then the keys.
     private func half(_ o: NSPoint, right: Bool, layer: [KeymapKey]) {
-        let ux = Self.ux, uy = Self.uy, gap: CGFloat = 8, radius: CGFloat = 9, rim: CGFloat = 7
+        let ux = Self.ux, uy = Self.uy, gap = Self.gap, radius: CGFloat = 9, rim: CGFloat = 7
         let keys = halfKeys(right: right).map { i, x, y in
             (layer[i], NSRect(x: o.x + x * ux, y: o.y + y * uy, width: ux, height: uy).insetBy(dx: gap / 2, dy: gap / 2))
         }
@@ -181,20 +228,24 @@ final class KeymapView: NSView {
         let fill = k.isHeld ? solidGray(0.92, 0.16) : k.isTrans ? solidGray(0.16, 0.89) : solidGray(0.27, 0.99)
         fill.setFill()
         NSBezierPath(roundedRect: r, xRadius: radius, yRadius: radius).fill()
+        Self.label(k, in: r, trans: solidGray(0.36, 0.68))
+    }
 
-        let text = k.isHeld ? solidGray(0.08, 0.97) : k.isTrans ? solidGray(0.36, 0.68) : NSColor.labelColor
+    // The key's text: the tap in the middle, the hold (orange, smaller) at the bottom.
+    static func label(_ k: KeymapKey, in r: NSRect, trans: NSColor) {
+        let text = k.isHeld ? solidGray(0.08, 0.97) : k.isTrans ? trans : NSColor.labelColor
         let inner = r.insetBy(dx: 4, dy: 4)
         var tapBox = inner
         if !k.hold.isEmpty && !k.isTrans {
             let holdH: CGFloat = 13
             tapBox.size.height -= holdH
             let holdBox = NSRect(x: inner.minX, y: inner.maxY - holdH, width: inner.width, height: holdH)
-            Self.fit(k.hold, in: holdBox, sizes: stride(from: 10, through: 7.5, by: -0.5), weight: .semibold,
+            fit(k.hold, in: holdBox, sizes: stride(from: 10, through: 7.5, by: -0.5), weight: .semibold,
                      color: k.isHeld ? text : .systemOrange, lines: 1)
         }
         let tap = k.tap.isEmpty && k.isHeld ? "●" : k.tap
         guard !tap.isEmpty else { return }
-        Self.fit(tap, in: tapBox, sizes: stride(from: 14, through: 8, by: -0.5), weight: k.isTrans ? .regular : .semibold,
+        fit(tap, in: tapBox, sizes: stride(from: 14, through: 8, by: -0.5), weight: k.isTrans ? .regular : .semibold,
                  color: text, lines: 3)
     }
 
@@ -223,6 +274,21 @@ final class KeymapView: NSView {
     }
 }
 
+final class FlippedView: NSView {
+    override var isFlipped: Bool { true }
+}
+
+// The text on a key's glass tile (the tile is the NSGlassEffectView this view is the content of).
+final class KeyCapView: NSView {
+    var key: KeymapKey? { didSet { if key != oldValue { needsDisplay = true } } }
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil } // clicks and drags go to the window
+
+    override func draw(_ dirtyRect: NSRect) {
+        if let key { KeymapView.label(key, in: bounds, trans: .tertiaryLabelColor) }
+    }
+}
+
 final class KeymapPanel: NSPanel {
     override var canBecomeKey: Bool { true }
 }
@@ -237,16 +303,12 @@ final class KeymapWindow: NSObject, NSWindowDelegate {
     }()
 
     // A floating panel that takes the keys without activating the app (so the app in front stays active and
-    // gets the focus back on closing), on whichever space is current. Its background is the native translucent
-    // material (blur of what is behind the window), always in the active look: the panel never makes the app active.
+    // gets the focus back on closing), on whichever space is current. No title bar: the whole panel is one Liquid
+    // Glass pane, like Control Center (esc, q or the shortcut close it).
     private lazy var panel: KeymapPanel = {
         let p = KeymapPanel(contentRect: NSRect(origin: .zero, size: KeymapView.size),
-                            styleMask: [.titled, .closable, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: true)
-        p.titlebarAppearsTransparent = true
-        p.titleVisibility = .hidden
+                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         p.title = "Mapa de teclas"
-        p.standardWindowButton(.miniaturizeButton)?.isHidden = true
-        p.standardWindowButton(.zoomButton)?.isHidden = true
         p.isFloatingPanel = true
         p.level = .floating
         p.hidesOnDeactivate = false
@@ -256,13 +318,11 @@ final class KeymapWindow: NSObject, NSWindowDelegate {
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         p.isOpaque = false
         p.backgroundColor = .clear
-        let blur = NSVisualEffectView(frame: NSRect(origin: .zero, size: KeymapView.size))
-        blur.material = .hudWindow
-        blur.blendingMode = .behindWindow
-        blur.state = .active
-        view.autoresizingMask = [.width, .height]
-        blur.addSubview(view)
-        p.contentView = blur
+        p.hasShadow = true
+        let glass = NSGlassEffectView(frame: NSRect(origin: .zero, size: KeymapView.size))
+        glass.cornerRadius = 26
+        glass.contentView = view
+        p.contentView = glass
         p.delegate = self
         return p
     }()
@@ -356,7 +416,7 @@ final class KeymapWindow: NSObject, NSWindowDelegate {
     // `menubar --render[-keymap] DIR`: keymap-<layer>-dark|light.png, one per layer (or keymap-error-*.png).
     static func render(to dir: String) {
         let v = KeymapView(frame: NSRect(origin: .zero, size: KeymapView.size))
-        v.solidBackground = true
+        v.solid = true
         let w = NSWindow(contentRect: v.frame, styleMask: .borderless, backing: .buffered, defer: false)
         w.contentView = v
         do { v.keymap = try Keymap.load() } catch { v.error = "\(error)" }
