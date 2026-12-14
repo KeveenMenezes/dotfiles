@@ -41,7 +41,9 @@ real=${KEYMAP_YAML:-$HOME/Documents/personal/projects/zmk-for-crosses/img/crosse
 if [ -f "$real" ]; then compare "$real"; else echo "skip: $real not found"; fi
 
 # KEYMAP_YAML is the file the app reads; a missing file is a clean error, not a crash
-KEYMAP_YAML="$here/testdata/keymap-edge.yaml" "$tmp/menubar" --dump-keymap | grep -q '"Zeta"' && echo "ok KEYMAP_YAML"
+KEYMAP_YAML="$here/testdata/keymap-edge.yaml" "$tmp/menubar" --dump-keymap | grep -q '"Zeta"' || { echo "FAIL KEYMAP_YAML not read"; exit 1; }
+echo "ok KEYMAP_YAML"
 if KEYMAP_YAML=/nonexistent/crosses.yaml "$tmp/menubar" --dump-keymap 2> "$tmp/err"; then echo "FAIL missing file accepted"; exit 1; fi
-grep -q "/nonexistent/crosses.yaml" "$tmp/err" && echo "ok missing file: $(cat "$tmp/err")"
+grep -q "/nonexistent/crosses.yaml" "$tmp/err" || { echo "FAIL missing file message: $(cat "$tmp/err")"; exit 1; }
+echo "ok missing file: $(cat "$tmp/err")"
 echo "all keymap tests passed"
