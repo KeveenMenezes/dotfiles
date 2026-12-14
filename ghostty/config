@@ -14,7 +14,7 @@ background-opacity = 0.93
 macos-titlebar-style = hidden
 theme = prom-wiki
 foreground = #b6b6b6
-background = #0e0e10
+background = #111113
 
 # herdr as Ghostty's "shell": attaches to (or creates) the default persistent session.
 # The panes' shell (nushell) is set in herdr's config.toml (default_shell).
