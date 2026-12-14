@@ -131,7 +131,8 @@ is a pill with filled half-circle ends, Nerd Font Powerline glyphs), and in the 
 `{ token = … }` entry (draws a fixed glyph such as `▮ ` in the rule's color instead of the value; an empty value
 drops out), the `fill` row item (takes the width left on the line, pushing the rest right; `char` for a rule) and
 the `toggle_sidebar_focus` action (`prefix shift+f`, `ctrl+a w f`: the Spaces list keeps only what needs you, plus
-the focused space), and workspace groups (`workspace create --group`, `workspace set-group`, `group
+the focused space), `ui.sidebar_reveal_on_picker` (the sidebar picker opens a collapsed sidebar while it runs, with
+the full list instead of the rail, and collapses it again when the picker closes), and workspace groups (`workspace create --group`, `workspace set-group`, `group
 report-metadata`; `[ui.sidebar.groups]` draws a header per group with `gap` and `auto_collapse_after`), `dim_idle_after`
 on space rows and `{group}`/`{$name}` in `window_title`. It replaces the Homebrew binary, so `brew upgrade herdr` or
 `brew reinstall herdr` brings back the official build, where those options and leaves stop working until the
@@ -163,7 +164,7 @@ below, `prefix` = `ctrl+b`.
 | `ctrl+a w j` | next workspace (menu stays open) |
 | `ctrl+a w k` | previous workspace (menu stays open) |
 | `ctrl+a w g` | herdr navigator |
-| `ctrl+a w p` | sidebar picker |
+| `ctrl+a w p` | sidebar picker (a collapsed sidebar opens while it runs and collapses again after) |
 | `ctrl+a w f` | sidebar focus mode (only what needs you) |
 | `ctrl+a t` | **tabs** |
 | `ctrl+a t t` | switch tab (`^b ^a`) |
@@ -305,7 +306,7 @@ The split keyboard ([zmk-for-crosses](https://github.com/KeveenMenezes/zmk-for-c
 - **Fluxo layer:** hold the left outer thumb (tapping it still gives sticky punctuation).
 	- **Left hand, herdr:**
 		- top row: PR of current branch · yazi · lazygit · previous tab · next tab · split right
-		- home row: quick capture · show/hide sidebar · sidebar picker · pane ← · pane → · split down
+		- home row: quick capture · show/hide sidebar · sidebar picker (opens a collapsed sidebar until you leave it) · pane ← · pane → · split down
 		- bottom row: keyboard map · goto · gh dash · pane ↓ · pane ↑ · floating shell
 		- tabs ◀ ▶ sit above panes ← → (`E`, `A`), panes ↓ ↑ below them (`J`, `K`): the shape of the number layer's arrows; the inner index column makes room (split right, split down, floating shell)
 	- **Right thumbs:** task hub · tab picker · notified agent.

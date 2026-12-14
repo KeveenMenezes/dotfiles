@@ -212,6 +212,10 @@ status_indicators = "symbols"
 status_icons = { working = "●", blocked = "✕", done = "✓", idle = "○", unknown = "◌" }
 # collapsed sidebar: a rail with each workspace's state and its stage bar
 sidebar_collapsed_mode = "compact"
+# the sidebar picker (workspace_picker: Fluxo layer, ctrl+a w p) opens the whole sidebar while it runs, so it walks
+# the full list (groups, focus mode) instead of the rail, and collapses it again on the way out; a sidebar already
+# open is left alone, and show/hide sidebar during the picker keeps your choice (local build)
+sidebar_reveal_on_picker = true
 show_agent_labels_on_pane_borders = true
 prompt_new_tab_name = false
 # Ghostty window title (AeroSpace, Mission Control, cmd+tab): epic group, workspace and the task's stage (an empty
