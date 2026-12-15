@@ -71,6 +71,7 @@ description = "lazygit"
 width = "90%"
 height = "90%"
 
+# also the Fluxo layer's top-left key
 [[keys.command]]
 key = "prefix+ctrl+d"
 type = "popup"
@@ -141,11 +142,12 @@ height = 28
 # yazi (files) in the pane's folder: c c copies the path, g space goes to a path, ~ shows everything.
 # Also on ctrl+a o y. Outside herdr, `y` in nushell (on exit, the shell stays in that folder).
 # type "pane": a temporary zoomed pane that fills the whole tab (no modal border); q closes it and
-# brings back the layout and focus as they were.
+# brings back the layout and focus as they were. PATH: the herdr server has no /opt/homebrew/bin, and yazi runs
+# fzf (z), zoxide (Z), fd (s) and rg (S) by bare name.
 [[keys.command]]
 key = "prefix+ctrl+e"
 type = "pane"
-command = "EDITOR=/opt/homebrew/bin/nvim /opt/homebrew/bin/yazi"
+command = "PATH=/opt/homebrew/bin:$HOME/.local/bin:$PATH EDITOR=/opt/homebrew/bin/nvim /opt/homebrew/bin/yazi"
 description = "yazi (files)"
 
 # keyboard map: the menu bar app's native window (menubar/KeymapWindow.swift, also on ⌃⌥K); the Fluxo layer's
@@ -172,8 +174,7 @@ type = "plugin_action"
 command = "keveen.workflow.attention"
 description = "agent that needs you"
 
-# the Fluxo layer's "trocar aba" thumb: straight into the which-key's tab picker (ctrl+a t t), which the
-# keyboard cannot send with one key (its hx macro sends ctrl+b plus one key)
+# straight into the which-key's tab picker (ctrl+a t t) with one chord; no longer on the keyboard's Fluxo layer
 [[keys.command]]
 key = "prefix+ctrl+a"
 type = "plugin_action"
