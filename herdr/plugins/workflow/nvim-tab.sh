@@ -6,7 +6,7 @@ export PATH="/opt/homebrew/bin:$HOME/.local/bin:$PATH"
 
 if [ $# -eq 1 ] && [ -d "$1" ]; then
   dir=$(cd "$1" && pwd)
-  args="."
+  args=" ."
 else
   dir=$(cd "$(dirname "$1")" && pwd)
   args=""
