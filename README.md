@@ -303,7 +303,8 @@ The split keyboard ([zmk-for-crosses](https://github.com/KeveenMenezes/zmk-for-c
 - **Herdr prefix:** the key above the left pinky (left of `Y`) sends `ctrl+a`; it is the only herdr key on the base layer.
 - **Mission Control:** the left pinky outer home key (left of `H`) sends `ctrl+↑`, like the Mac's F3 key.
 - **Copy / paste:** the inner column under the left index sends `⌘C` (top row) and `⌘V` (bottom row).
-- **Fluxo layer:** hold the left outer thumb (tapping it still gives sticky punctuation).
+- **Ctrl:** hold the left outer thumb (tapping it still gives sticky punctuation).
+- **Fluxo layer:** hold Space (the left inner thumb; only after 150 ms without typing, so fast rolls and the LazyVim leader stay Space).
 	- **Left hand, herdr:**
 		- top row: goto · show/hide sidebar · PR of current branch · previous tab · next tab · split right
 		- home row: quick capture · yazi · lazygit · pane ← · pane → · split down
@@ -312,7 +313,7 @@ The split keyboard ([zmk-for-crosses](https://github.com/KeveenMenezes/zmk-for-c
 	- **Right thumbs:** sidebar picker (opens a collapsed sidebar until you leave it) · task hub · notified agent.
 	- **Right hand, AeroSpace** (sent as `ctrl+alt+⌘`): workspaces on the same keys as the digits of the number layer (code 1 … scratch 9; 4/5/6 = Chrome profiles personal/client/work), the service/windows/resize/move modes and, in the outer two columns, fullscreen · previous workspace · resize · clipboard (Vorssaint) · infra screen · float/tile.
 - **Func layer** (sticky): left home row `ão` (index) and `ões` (middle), volume −/+ and mute around them; bottom row previous · play/pause · next · microphone mute (toggles the input volume via `aerospace/scripts/mic-toggle.sh`, bound to `ctrl+alt+⌘+shift+M`). F-keys on the right in numpad shape; Bluetooth on the left top row; brightness and screenshots on the thumbs. For `ão`/`ões`: the sticky `Func` key, then one key. Other accents use the dead keys (`'`, `~`, `^` and `` ` ``) of the punctuation layer with the macOS "Brazilian – Pro" input source. macOS must see the keyboard as ANSI (`/Library/Preferences/com.apple.keyboardtype`, value 40); as ISO it swaps `` ` ``/`~` for `§`/`±`.
-- **Trackball:** moving it turns on the Mouse layer (ZMK `zip_temp_layer`) for 450 ms after the last movement, but only if no key was pressed in the previous 400 ms, so a ball that wobbles while typing does not trigger it. In that layer the left thumbs are right click · Scroll (hold and roll) · click; any other key turns the layer off and types normally. The base layer has no mouse keys.
+- **Trackball:** moving it turns on the Mouse layer (ZMK `zip_temp_layer`) for 450 ms after the last movement, but only if no key was pressed in the previous 400 ms, so a ball that wobbles while typing does not trigger it. In that layer the left home row is Snipe (`H`, hold) · right click · Scroll (`E`, hold and roll) · click · middle click, and the thumbs are plain Ctrl (outer) · Shift · Alt · Cmd; any other key turns the layer off and types normally. The base layer has no mouse keys.
 - **Repeat key:** the base layer's top outer-right key repeats the last key (double letters, repeated shortcuts).
 - **AeroSpace vs herdr:** AeroSpace gets `ctrl+alt+⌘` from the Fluxo layer; `alt+1..9` (number layer + sticky Alt) switches herdr workspaces.
 
