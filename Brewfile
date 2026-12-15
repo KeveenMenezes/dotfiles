@@ -28,6 +28,8 @@ brew "fzf"
 brew "gh"
 # Syntax-highlighting pager for git and diff output
 brew "git-delta"
+# Markdown rendered in the terminal (yazi previews .md with it)
+brew "glow"
 # Git extension for versioning large files
 brew "git-lfs"
 # Audit git repos for secrets

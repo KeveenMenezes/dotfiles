@@ -21,3 +21,25 @@ tab_size = 4
 edit = [
 	{ run = '${EDITOR:-nvim} %s', desc = "nvim", block = true, for = "unix" },
 ]
+
+# Plugins (yazi-rs/plugins, installed by `ya pkg` from install.sh): git, piper, toggle-pane, vcs-files.
+# git.yazi: status sign beside each name (modified, untracked, ignored…); its setup is in init.lua.
+[[plugin.prepend_fetchers]]
+url   = "*"
+run   = "git"
+group = "git"
+
+[[plugin.prepend_fetchers]]
+url   = "*/"
+run   = "git"
+group = "git"
+
+# piper: Markdown (CLAUDE.md, task notes, READMEs) rendered by glow, and folders as a 2-level tree by eza
+# (what .gitignore hides is left out, so node_modules, bin and obj do not fill it).
+[[plugin.prepend_previewers]]
+url = "*.md"
+run = 'piper -- CLICOLOR_FORCE=1 glow -w=$w -s=dark "$1"'
+
+[[plugin.prepend_previewers]]
+url = "*/"
+run = 'piper -- eza -TL=2 --git-ignore --color=always --icons=always --group-directories-first --no-quotes "$1"'

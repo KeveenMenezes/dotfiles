@@ -182,6 +182,10 @@ if command -v ya >/dev/null 2>&1; then
     [ -d "$HOME/.config/yazi/flavors/catppuccin-mocha.yazi" ] || ya pkg add yazi-rs/flavors:catppuccin-mocha
     [ -d "$HOME/.config/yazi/flavors/kanagawa.yazi" ] || ya pkg add dangooddd/kanagawa
     [ -d "$HOME/.config/yazi/flavors/gruvbox-dark.yazi" ] || ya pkg add bennyyip/gruvbox-dark
+    # plugins set up in yazi.toml, keymap.toml and init.lua
+    for p in git piper toggle-pane vcs-files; do
+        [ -d "$HOME/.config/yazi/plugins/$p.yazi" ] || ya pkg add "yazi-rs/plugins:$p"
+    done
 fi
 
 # Terminal themes (switched by the `theme` command: theme prometheus | catppuccin | kanagawa | gruvbox | zenwritten)
