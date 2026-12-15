@@ -71,7 +71,7 @@ description = "lazygit"
 width = "90%"
 height = "90%"
 
-# also the Fluxo layer's top-left key
+# also on the keyboard's Fluxo layer (bottom row, next to the keyboard map)
 [[keys.command]]
 key = "prefix+ctrl+d"
 type = "popup"
