@@ -5,7 +5,7 @@
 #                g space type a path and go · z fzf search · Z zoxide folders
 #                s find by name · S find by content · f filter the folder
 #                y copy · x cut · p paste · d trash · r rename · a create (ending with / = folder)
-#                Enter opens in nvim · O open with… (default app, reveal in Finder) · q quit
+#                Enter opens in nvim (yazi closes; in herdr, in a new tab) · O open with… (default app, reveal in Finder) · q quit
 
 [mgr]
 prepend_keymap = [

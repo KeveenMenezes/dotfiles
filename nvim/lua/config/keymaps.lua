@@ -139,3 +139,6 @@ vim.keymap.set("n", "<leader>dR", function()
 
   dap.continue()
 end, { desc = "Restart Debugging" })
+
+-- Ctrl+Z does nothing: suspending nvim inside herdr (or under yazi) freezes the pane with no `fg` to bring it back.
+vim.keymap.set({ "n", "x", "s" }, "<C-z>", "<Nop>", { desc = "Disabled (would suspend nvim)" })
