@@ -59,8 +59,8 @@ enum Obsidian {
     static let panel = NSColor(srgbRed: 0.043, green: 0.043, blue: 0.047, alpha: 1) // #0B0B0C, the darkest tone
     // In the window the panel is the system's translucent material, lightly darkened by this black on top; `--render`
     // has no compositor to blur with, so it paints `solidTint`, the tone that gives over a dark desktop.
-    static let tint = NSColor(white: 0, alpha: 0.55)
-    static let solidTint = NSColor(srgbRed: 0.059, green: 0.059, blue: 0.063, alpha: 1)
+    static let tint = NSColor(white: 0, alpha: 0.45)
+    static let solidTint = NSColor(srgbRed: 0.075, green: 0.075, blue: 0.08, alpha: 1)
     static let cap = NSColor(srgbRed: 0.11, green: 0.11, blue: 0.122, alpha: 1) // #1C1C1F, a step above the case
     static let capEdge = NSColor(srgbRed: 0.016, green: 0.016, blue: 0.02, alpha: 1)
     static let text = NSColor(srgbRed: 0.902, green: 0.902, blue: 0.902, alpha: 1) // #E6E6E6
