@@ -1,7 +1,7 @@
 #!/bin/sh
 # Tests the keymap window's parts: builds the menu bar app into a temporary folder, runs its self-test (the parser
-# on inline cases, the window's keys, the geometry) and compares `--dump-keymap` with the same file read by PyYAML
-# (what keymap-drawer's own output is read with) for testdata/keymap-edge.yaml and the real crosses.yaml.
+# on inline cases, the window's keys, the geometry, the transparent keys' ghosts, the layer-switch wave, the tab
+# clicks) and compares `--dump-keymap` with the same file read by PyYAML (what keymap-drawer's own output is read with) for testdata/keymap-edge.yaml and the real crosses.yaml.
 # Needs swiftc and uv. Usage: ./test-keymap.sh
 set -e
 here=$(cd "$(dirname "$0")" && pwd)

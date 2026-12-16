@@ -1,11 +1,13 @@
 // The keymap window — the Crosses layers drawn on the keyboard's physical layout (LEFT_KEYS in Crosses.swift,
-// the right half mirrored): a Liquid Glass panel (like Control Center, so it follows the system's glass setting,
-// clear or tinted, and the appearance) with the CROSSES item's dark case tracing each half's staggered outline and
-// a glass tile per key on it. `--render` (no compositor, so no glass) draws solid gray keys on the case instead.
+// the right half mirrored), in black: a solid near-black panel with a hairline rim, each half's plate traced as a
+// hairline outline, matte engraved keys, white labels and a single accent, amber, for holds and for the key holding
+// the layer. Always dark and never translucent, so it looks the same focused or not, in light or dark mode, and
+// `--render` draws exactly what the window shows. A transparent key shows, faint, the Base key it falls through
+// to; switching layer ripples the labels out from the key holding the new layer.
 // Opened by "Mapa de teclas…" in the CROSSES menu, the global ⌃⌥K or
 // `menubar --toggle-keymap` (herdr's prefix+ctrl+k, the keyboard's "mapa" key); the last two also close it.
-// ←/→ or h/l switch layer, 1–9 jump to one, esc or q close. The keymap comes from Keymap.swift and is read
-// again on every opening and whenever the file changes while the window is open.
+// ←/→ or h/l switch layer, 1–9 jump to one, a click on a tab picks it, esc or q close. The keymap comes from
+// Keymap.swift and is read again on every opening and whenever the file changes while the window is open.
 import AppKit
 import Carbon.HIToolbox
 
@@ -49,111 +51,161 @@ func halfKeys(right: Bool) -> [(Int, CGFloat, CGFloat)] {
     return out
 }
 
+// The look: matte black and one accent, amber, for what holds or is held. Fixed colors, not the system's
+// semantic ones, so the window is the same in light and dark mode, focused or not, and in `--render`.
+enum Obsidian {
+    static func white(_ a: CGFloat) -> NSColor { NSColor(white: 1, alpha: a) }
+    static let panel = NSColor(srgbRed: 0.043, green: 0.043, blue: 0.047, alpha: 1) // #0B0B0C
+    static let cap = NSColor(srgbRed: 0.078, green: 0.078, blue: 0.086, alpha: 1) // #141416
+    static let capEdge = NSColor(srgbRed: 0.016, green: 0.016, blue: 0.02, alpha: 1)
+    static let text = NSColor(srgbRed: 0.902, green: 0.902, blue: 0.902, alpha: 1) // #E6E6E6
+    static let amber = NSColor(srgbRed: 0.784, green: 0.537, blue: 0.227, alpha: 1) // #C8893A
+    static let cornerRadius: CGFloat = 22
+    static let keyRadius: CGFloat = 8
+}
+
+// What one key shows: its key on the layer on screen and, for a transparent key, the Base layer's label at the
+// same position (what the key really does there).
+struct KeyFace: Equatable {
+    var key: KeymapKey
+    var ghost: String?
+}
+
 final class KeymapView: NSView {
     static let ux: CGFloat = 68, uy: CGFloat = 58 // a key unit: a little wider than tall, like the CROSSES item
     static let mid: CGFloat = 64 // between the halves
-    static let margin: CGFloat = 36
+    static let margin: CGFloat = 40
+    static let tabsY: CGFloat = 30
     static let boardTop: CGFloat = 92
     static let gap: CGFloat = 8
+    static let baseLayer = "Base" // the bottom layer: transparent keys fall through to it
     static var halfW: CGFloat { HALF_W * ux }
     static var halfH: CGFloat { HALF_H * uy }
-    static var size: NSSize { NSSize(width: 2 * halfW + mid + 2 * margin, height: boardTop + halfH + 64) }
+    static var size: NSSize { NSSize(width: 2 * halfW + mid + 2 * margin, height: boardTop + halfH + 70) }
 
-    var keymap: Keymap? { didSet { rebuildTabs() } }
-    var error: String? { didSet { needsDisplay = true } }
-    var index = 0 { didSet { tabs.selectedSegment = index; updateKeys(); needsDisplay = true } }
+    var keymap: Keymap? { didSet { rebuild() } }
+    var error: String? { didSet { rebuild() } }
+    private(set) var index = 0
     var onClose: () -> Void = {}
-    // In the window the keys are glass tiles on the panel's glass; `--render` cannot capture glass (the compositor
-    // draws it), so there `solid` paints the background, the case and the keys.
-    var solid = false { didSet { updateKeys(); needsDisplay = true } }
-    private let tabs = NSSegmentedControl()
-    private let glassKeys = NSGlassEffectContainerView()
-    private var caps: [Int: (glass: NSGlassEffectView, cap: KeyCapView)] = [:]
+    private let tabs = KeymapTabs()
+    private var keys: [Int: KeyView] = [:]
+    private var generation = 0 // a newer layer switch drops the older one's pending wave steps
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        let holder = FlippedView(frame: NSRect(origin: .zero, size: frame.size))
-        glassKeys.contentView = holder
-        glassKeys.spacing = 0 // each key its own tile, never melted into its neighbours
-        addSubview(glassKeys)
-        for right in [false, true] {
-            for (i, _, _) in halfKeys(right: right) {
-                let g = NSGlassEffectView(), c = KeyCapView()
-                g.cornerRadius = 14
-                g.contentView = c
-                holder.addSubview(g)
-                caps[i] = (g, c)
-            }
+        wantsLayer = true
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
+        for i in 0..<42 {
+            let k = KeyView()
+            keys[i] = k
+            addSubview(k)
         }
-        tabs.trackingMode = .selectOne
-        tabs.segmentStyle = .automatic
-        tabs.target = self
-        tabs.action = #selector(tabChanged)
-        tabs.refusesFirstResponder = true // the keys stay with the view
+        tabs.onSelect = { [weak self] in self?.select($0, animated: true) }
         addSubview(tabs)
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
     override var isFlipped: Bool { true }
+    override var isOpaque: Bool { false } // the corners outside the rounded panel are clear
     override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     private var names: [String] { keymap?.names ?? [] }
 
-    private func rebuildTabs() {
-        tabs.segmentCount = names.count
-        for (i, n) in names.enumerated() {
-            tabs.setLabel(n, forSegment: i)
-            tabs.setWidth(0, forSegment: i)
-            if i < 9 { tabs.setToolTip("\(i + 1)", forSegment: i) }
-        }
+    // Shows layer i; animated, the labels change in a wave (see updateKeys) and the tab underline slides.
+    func select(_ i: Int, animated: Bool) {
+        guard names.indices.contains(i) else { return }
+        let changed = i != index
+        index = i
+        tabs.select(i, animated: animated && changed)
+        updateKeys(animated: animated && changed)
+    }
+
+    private func rebuild() {
         index = min(index, max(names.count - 1, 0))
-        tabs.selectedSegment = names.isEmpty ? -1 : index
-        tabs.isHidden = names.isEmpty
-        tabs.sizeToFit()
-        updateKeys()
+        tabs.set(names: names, index: index)
+        updateKeys(animated: false)
         needsLayout = true
         needsDisplay = true
     }
 
     override func layout() {
         super.layout()
-        tabs.frame.origin = NSPoint(x: ((bounds.width - tabs.frame.width) / 2).rounded(), y: 44)
-        glassKeys.frame = bounds
-        glassKeys.contentView?.frame = bounds
-        for (i, r) in keyRects() { caps[i]?.glass.frame = r }
+        tabs.maxWidth = bounds.width - 2 * Self.margin
+        let w = tabs.fittingWidth
+        tabs.frame = NSRect(x: ((bounds.width - w) / 2).rounded(), y: Self.tabsY, width: w, height: KeymapTabs.height)
+        for (i, r) in Self.keyRects(width: bounds.width) { keys[i]?.frame = r }
     }
 
-    // Every key's rect in the view, by its index in the keymap's 42 entries.
-    private func keyRects() -> [(Int, NSRect)] {
-        let x0 = ((bounds.width - (2 * Self.halfW + Self.mid)) / 2).rounded()
-        return [false, true].flatMap { right in
-            let ox = right ? x0 + Self.halfW + Self.mid : x0
-            return halfKeys(right: right).map { i, x, y in
-                (i, NSRect(x: ox + x * Self.ux, y: Self.boardTop + y * Self.uy, width: Self.ux, height: Self.uy).insetBy(dx: Self.gap / 2, dy: Self.gap / 2))
+    // Every key's rect in a view this wide, by its index in the keymap's 42 entries.
+    static func keyRects(width: CGFloat) -> [Int: NSRect] {
+        let x0 = boardX(width: width)
+        var out: [Int: NSRect] = [:]
+        for right in [false, true] {
+            let ox = right ? x0 + halfW + mid : x0
+            for (i, x, y) in halfKeys(right: right) {
+                out[i] = NSRect(x: ox + x * ux, y: boardTop + y * uy, width: ux, height: uy).insetBy(dx: gap / 2, dy: gap / 2)
+            }
+        }
+        return out
+    }
+
+    static func boardX(width: CGFloat) -> CGFloat { ((width - (2 * halfW + mid)) / 2).rounded() }
+
+    // The faces of a layer's keys: a transparent key gets the Base layer's tap at its position as a ghost.
+    static func faces(layer: [KeymapKey], base: [KeymapKey]?) -> [KeyFace] {
+        layer.indices.map { i in
+            let k = layer[i]
+            guard k.isTrans, let base, base.indices.contains(i), !base[i].isTrans, !base[i].tap.isEmpty else { return KeyFace(key: k, ghost: nil) }
+            return KeyFace(key: k, ghost: base[i].tap)
+        }
+    }
+
+    // How long each key waits before changing, growing with its distance from `origin`: 0 at the origin, `spread`
+    // for the farthest key.
+    static func waveDelays(_ rects: [Int: NSRect], from origin: NSPoint, spread: TimeInterval) -> [Int: TimeInterval] {
+        let d = rects.mapValues { hypot($0.midX - origin.x, $0.midY - origin.y) }
+        let far = d.values.max() ?? 0
+        return d.mapValues { far > 0 ? spread * $0 / far : 0 }
+    }
+
+    // The keys show the layer on screen. Animated, each key crossfades to the new layer after a delay that grows
+    // with its distance from the key holding the new layer (from the board's center when none does, as on Base),
+    // so the change ripples out from the finger that made it; with Reduce Motion all keys crossfade at once.
+    private func updateKeys(animated: Bool) {
+        generation += 1
+        guard let keymap, names.indices.contains(index), let layer = keymap.layers[names[index]] else {
+            keys.values.forEach { $0.isHidden = true }
+            return
+        }
+        let faces = Self.faces(layer: layer, base: keymap.layers[Self.baseLayer])
+        let rects = Self.keyRects(width: bounds.width)
+        var delays: [Int: TimeInterval] = [:]
+        if animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let x0 = Self.boardX(width: bounds.width)
+            let center = NSPoint(x: x0 + Self.halfW + Self.mid / 2, y: Self.boardTop + Self.halfH / 2)
+            let origin = layer.firstIndex(where: \.isHeld).flatMap { rects[$0] }.map { NSPoint(x: $0.midX, y: $0.midY) } ?? center
+            delays = Self.waveDelays(rects, from: origin, spread: 0.1)
+        }
+        let fade: TimeInterval = animated ? 0.11 : 0
+        let g = generation
+        for (i, v) in keys {
+            v.isHidden = false
+            let face = faces[i]
+            let d = delays[i] ?? 0
+            if d <= 0.004 { v.show(face, fade: fade); continue }
+            DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in
+                guard self?.generation == g else { return }
+                v.show(face, fade: fade)
             }
         }
     }
 
-    // The glass tiles show the layer on screen: the key holding it lit, a transparent key faded.
-    private func updateKeys() {
-        let layer = keymap.flatMap { names.indices.contains(index) ? $0.layers[names[index]] : nil }
-        glassKeys.isHidden = solid || layer == nil
-        guard let layer, !solid else { return }
-        for (i, (g, c)) in caps {
-            let k = layer[i]
-            c.key = k
-            g.tintColor = k.isHeld ? solidGray(0.92, 0.16) : nil
-            g.alphaValue = k.isTrans ? 0.45 : 1
-        }
-    }
-
-    @objc private func tabChanged() { index = tabs.selectedSegment }
-
     override func keyDown(with e: NSEvent) {
         if e.modifierFlags.intersection([.command, .control, .option]).isEmpty == false { super.keyDown(with: e); return }
         switch KeymapNav.action(chars: e.charactersIgnoringModifiers ?? "", keyCode: e.keyCode, index: index, count: names.count) {
-        case .select(let i): index = i
+        case .select(let i): select(i, animated: true)
         case .close: onClose()
         case .none: super.keyDown(with: e)
         }
@@ -163,39 +215,62 @@ final class KeymapView: NSView {
 
     // MARK: drawing
 
+    // The panel (black, a hairline rim), each half's plate as a hairline outline, the hint line; the keys and the
+    // tabs are subviews.
     override func draw(_ dirtyRect: NSRect) {
-        if solid {
-            solidGray(0.12, 0.95).setFill()
-            bounds.fill()
-        }
+        let r = Obsidian.cornerRadius
+        Obsidian.panel.setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: r, yRadius: r).fill()
+        let rim = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: r - 0.5, yRadius: r - 0.5)
+        rim.lineWidth = 1
+        Obsidian.white(0.08).setStroke()
+        rim.stroke()
 
-        // the caption, in the type of the menu bar items' captions, larger
-        let caption = NSAttributedString(string: "CROSSES", attributes: [
-            .font: NSFont.systemFont(ofSize: 11, weight: .bold), .kern: 2.4, .foregroundColor: solidGray(0.72, 0.4),
-        ])
-        caption.draw(at: NSPoint(x: ((bounds.width - caption.size().width + 2.4) / 2).rounded(), y: 16))
-
-        let hintY = Self.boardTop + Self.halfH + 30
-        if let keymap, let layer = keymap.layers[names[index]] {
-            let x0 = ((bounds.width - (2 * Self.halfW + Self.mid)) / 2).rounded()
-            half(NSPoint(x: x0, y: Self.boardTop), right: false, layer: layer)
-            half(NSPoint(x: x0 + Self.halfW + Self.mid, y: Self.boardTop), right: true, layer: layer)
-            let n = min(names.count, 9)
-            hint("←/→ ou h/l troca a camada · 1–\(n) pula direto · esc fecha · laranja = segurar · ▽ = transparente", y: hintY)
+        let hintY = Self.boardTop + Self.halfH + 36
+        if keymap != nil, names.indices.contains(index) {
+            let x0 = Self.boardX(width: bounds.width)
+            plate(NSPoint(x: x0, y: Self.boardTop), right: false)
+            plate(NSPoint(x: x0 + Self.halfW + Self.mid, y: Self.boardTop), right: true)
+            hint("←  →   ·   1–\(min(names.count, 9))   ·   esc", y: hintY)
         } else {
             let msg = NSAttributedString(string: error ?? "Carregando…", attributes: [
-                .font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: NSColor.secondaryLabelColor,
+                .font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: Obsidian.white(0.55),
                 .paragraphStyle: Self.centered(.byWordWrapping),
             ])
             let box = NSRect(x: Self.margin, y: Self.boardTop + Self.halfH / 2 - 30, width: bounds.width - 2 * Self.margin, height: 60)
             msg.draw(with: box, options: [.usesLineFragmentOrigin])
-            hint("esc fecha", y: hintY)
+            hint("esc", y: hintY)
         }
     }
 
     private func hint(_ s: String, y: CGFloat) {
-        let a = NSAttributedString(string: s, attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.tertiaryLabelColor])
+        let a = NSAttributedString(string: s, attributes: [
+            .font: NSFont.systemFont(ofSize: 11, weight: .medium), .kern: 0.6, .foregroundColor: Obsidian.white(0.26),
+        ])
         a.draw(at: NSPoint(x: ((bounds.width - a.size().width) / 2).rounded(), y: y))
+    }
+
+    // One half's plate, drawn like a technical drawing: the union of every key's cell grown past the gaps, so it
+    // traces the staggered outline (the thumbs make their own island), as a hairline over an almost invisible fill.
+    private func plate(_ o: NSPoint, right: Bool) {
+        let grow: CGFloat = 6, radius: CGFloat = Obsidian.keyRadius + 6
+        var outline: CGPath?
+        for (_, x, y) in halfKeys(right: right) {
+            let cell = NSRect(x: o.x + x * Self.ux, y: o.y + y * Self.uy, width: Self.ux, height: Self.uy).insetBy(dx: -grow, dy: -grow)
+            let p = CGPath(roundedRect: cell, cornerWidth: radius, cornerHeight: radius, transform: nil)
+            outline = outline.map { $0.union(p) } ?? p
+        }
+        guard let outline, let ctx = NSGraphicsContext.current?.cgContext else { return }
+        ctx.saveGState()
+        ctx.addPath(outline)
+        ctx.setFillColor(Obsidian.white(0.014).cgColor)
+        ctx.fillPath()
+        ctx.translateBy(x: 0.5, y: 0.5) // on the pixel grid at 1x; harmless at 2x
+        ctx.addPath(outline)
+        ctx.setStrokeColor(Obsidian.white(0.07).cgColor)
+        ctx.setLineWidth(1)
+        ctx.strokePath()
+        ctx.restoreGState()
     }
 
     static func centered(_ mode: NSLineBreakMode) -> NSParagraphStyle {
@@ -205,66 +280,90 @@ final class KeymapView: NSView {
         return p
     }
 
-    // One half: first the case (every key grown past the gaps, so together they trace the staggered outline,
-    // as in the CROSSES item), then the keys — drawn here only for `--render`; in the window they are glass tiles
-    // over this case.
-    private func half(_ o: NSPoint, right: Bool, layer: [KeymapKey]) {
-        let ux = Self.ux, uy = Self.uy, gap = Self.gap, radius: CGFloat = 9, rim: CGFloat = 7
-        let keys = halfKeys(right: right).map { i, x, y in
-            (layer[i], NSRect(x: o.x + x * ux, y: o.y + y * uy, width: ux, height: uy).insetBy(dx: gap / 2, dy: gap / 2))
-        }
-        let body = NSBezierPath()
-        for (_, r) in keys {
-            body.append(NSBezierPath(roundedRect: r.insetBy(dx: -(gap / 2 + rim), dy: -(gap / 2 + rim)), xRadius: radius + rim, yRadius: radius + rim))
-        }
-        solidGray(0.06, 0.8).setFill()
+    // A key, engraved rather than raised: a matte cap with a 1pt line of light along its top and a darker edge
+    // below. The tap in the middle, the hold (small caps, amber) at the bottom. A transparent key shows what it
+    // falls through to, faint, with a dot in its corner; the key holding the layer gets a thin amber ring with a
+    // soft glow inside, the only glow on screen.
+    static func drawKey(_ f: KeyFace, in r: NSRect) {
+        let k = f.key, radius = Obsidian.keyRadius
+        let outer = NSBezierPath(roundedRect: r, xRadius: radius, yRadius: radius)
+        Obsidian.capEdge.setFill()
+        outer.fill()
+        var capRect = r
+        capRect.size.height -= 1.5
+        let cap = NSBezierPath(roundedRect: capRect, xRadius: radius, yRadius: radius)
+        NSGraphicsContext.saveGraphicsState()
+        cap.addClip()
+        (k.isTrans ? Obsidian.white(0.025) : Obsidian.white(0.07)).setFill()
+        cap.fill()
+        let body = NSBezierPath(roundedRect: capRect.offsetBy(dx: 0, dy: 1), xRadius: radius, yRadius: radius)
+        (k.isTrans ? Obsidian.panel : Obsidian.cap).setFill()
         body.fill()
-        if solid { for (k, r) in keys { key(k, in: r, radius: radius) } }
+        if k.isHeld {
+            // the glow: a shadow cast inward by a fill around the cap, clipped to the cap
+            let around = NSBezierPath(rect: r.insetBy(dx: -24, dy: -24))
+            around.append(cap)
+            around.windingRule = .evenOdd
+            let glow = NSShadow()
+            glow.shadowColor = Obsidian.amber.withAlphaComponent(0.42)
+            glow.shadowBlurRadius = 10
+            glow.shadowOffset = .zero
+            glow.set()
+            Obsidian.capEdge.setFill()
+            around.fill()
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        if k.isHeld {
+            let ring = NSBezierPath(roundedRect: capRect.insetBy(dx: 0.5, dy: 0.5), xRadius: radius - 0.5, yRadius: radius - 0.5)
+            ring.lineWidth = 1
+            Obsidian.amber.withAlphaComponent(0.9).setStroke()
+            ring.stroke()
+        }
+        label(f, in: capRect)
     }
 
-    // A key: the tap in the middle, the hold (orange, smaller) at the bottom. A transparent key is dimmed, the
-    // key holding this layer lit like the CROSSES item's charged keys.
-    private func key(_ k: KeymapKey, in r: NSRect, radius: CGFloat) {
-        let fill = k.isHeld ? solidGray(0.92, 0.16) : k.isTrans ? solidGray(0.16, 0.89) : solidGray(0.27, 0.99)
-        fill.setFill()
-        NSBezierPath(roundedRect: r, xRadius: radius, yRadius: radius).fill()
-        Self.label(k, in: r, trans: solidGray(0.36, 0.68))
-    }
-
-    // The key's text: the tap in the middle, the hold (orange, smaller) at the bottom.
-    static func label(_ k: KeymapKey, in r: NSRect, trans: NSColor) {
-        let text = k.isHeld ? solidGray(0.08, 0.97) : k.isTrans ? trans : NSColor.labelColor
-        let inner = r.insetBy(dx: 4, dy: 4)
+    private static func label(_ f: KeyFace, in r: NSRect) {
+        let k = f.key
+        let inner = r.insetBy(dx: 5, dy: 4)
+        if k.isTrans {
+            Obsidian.white(0.22).setFill()
+            NSBezierPath(ovalIn: NSRect(x: r.maxX - 8.5, y: r.minY + 6, width: 2.5, height: 2.5)).fill()
+            if let g = f.ghost {
+                fit(g, in: inner, sizes: stride(from: 14, through: 8, by: -0.5), weight: .regular, kern: 0,
+                    color: Obsidian.text.withAlphaComponent(0.18), lines: 3)
+            }
+            return
+        }
+        let text = k.isHeld ? Obsidian.amber : Obsidian.text
         var tapBox = inner
-        if !k.hold.isEmpty && !k.isTrans {
-            let holdH: CGFloat = 13
+        if !k.hold.isEmpty {
+            let holdH: CGFloat = 12
             tapBox.size.height -= holdH
             let holdBox = NSRect(x: inner.minX, y: inner.maxY - holdH, width: inner.width, height: holdH)
-            fit(k.hold, in: holdBox, sizes: stride(from: 10, through: 7.5, by: -0.5), weight: .semibold,
-                     color: k.isHeld ? text : .systemOrange, lines: 1)
+            fit(k.hold.uppercased(), in: holdBox, sizes: stride(from: 8.5, through: 6.5, by: -0.5), weight: .semibold, kern: 0.7,
+                color: Obsidian.amber.withAlphaComponent(0.85), lines: 1)
         }
         let tap = k.tap.isEmpty && k.isHeld ? "●" : k.tap
         guard !tap.isEmpty else { return }
-        fit(tap, in: tapBox, sizes: stride(from: 14, through: 8, by: -0.5), weight: k.isTrans ? .regular : .semibold,
-                 color: text, lines: 3)
+        fit(tap, in: tapBox, sizes: stride(from: 14, through: 8, by: -0.5), weight: .semibold, kern: 0, color: text, lines: 3)
     }
 
     // Draws text centered in box at the largest size that fits without breaking a word (up to `lines` lines);
     // when nothing fits, at the smallest size, truncated.
-    static func fit(_ s: String, in box: NSRect, sizes: StrideThrough<CGFloat>, weight: NSFont.Weight, color: NSColor, lines: Int) {
+    static func fit(_ s: String, in box: NSRect, sizes: StrideThrough<CGFloat>, weight: NSFont.Weight, kern: CGFloat, color: NSColor, lines: Int) {
         func attrs(_ size: CGFloat, _ mode: NSLineBreakMode) -> [NSAttributedString.Key: Any] {
-            [.font: NSFont.systemFont(ofSize: size, weight: weight), .foregroundColor: color, .paragraphStyle: centered(mode)]
+            [.font: NSFont.systemFont(ofSize: size, weight: weight), .kern: kern, .foregroundColor: color, .paragraphStyle: centered(mode)]
         }
         let words = s.split(separator: " ").map(String.init)
         for size in sizes {
             let a = attrs(size, .byWordWrapping)
             let font = a[.font] as! NSFont
             let lineH = ceil(font.ascender - font.descender + font.leading)
-            guard words.allSatisfy({ NSAttributedString(string: $0, attributes: a).size().width <= box.width }) else { continue }
+            guard words.allSatisfy({ NSAttributedString(string: $0, attributes: a).size().width - kern <= box.width }) else { continue }
             let str = NSAttributedString(string: s, attributes: a)
             let h = ceil(str.boundingRect(with: NSSize(width: box.width, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin]).height)
             guard h <= box.height, h <= lineH * CGFloat(lines) + 1 else { continue }
-            str.draw(with: NSRect(x: box.minX, y: box.midY - h / 2, width: box.width, height: h), options: [.usesLineFragmentOrigin])
+            str.draw(with: NSRect(x: box.minX + kern / 2, y: box.midY - h / 2, width: box.width, height: h), options: [.usesLineFragmentOrigin])
             return
         }
         let small = Array(sizes).last ?? 8
@@ -274,18 +373,186 @@ final class KeymapView: NSView {
     }
 }
 
-final class FlippedView: NSView {
-    override var isFlipped: Bool { true }
-}
+// One key (its own layer, so it can crossfade on its own when the layer changes).
+final class KeyView: NSView {
+    private(set) var face: KeyFace?
 
-// The text on a key's glass tile (the tile is the NSGlassEffectView this view is the content of).
-final class KeyCapView: NSView {
-    var key: KeymapKey? { didSet { if key != oldValue { needsDisplay = true } } }
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
     override var isFlipped: Bool { true }
+    override var isOpaque: Bool { false }
     override func hitTest(_ point: NSPoint) -> NSView? { nil } // clicks and drags go to the window
 
+    func show(_ f: KeyFace?, fade: TimeInterval) {
+        guard f != face else { return }
+        if fade > 0, let layer {
+            let t = CATransition()
+            t.type = .fade
+            t.duration = fade
+            t.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            layer.add(t, forKey: "fade")
+        }
+        face = f
+        needsDisplay = true
+        if fade > 0 { displayIfNeeded() }
+    }
+
     override func draw(_ dirtyRect: NSRect) {
-        if let key { KeymapView.label(key, in: bounds, trans: .tertiaryLabelColor) }
+        if let face { KeymapView.drawKey(face, in: bounds) }
+    }
+}
+
+// The layer tabs: "CROSSES", a hairline, then each layer's number and name in small caps; the one on screen in
+// white with an amber underline that slides to the next one. A click picks a layer.
+final class KeymapTabs: NSView {
+    static let height: CGFloat = 24
+    static let spacing: CGFloat = 26 // between tabs; less when they would not fit in maxWidth
+    var maxWidth = CGFloat.greatestFiniteMagnitude { didSet { needsDisplay = true; placeUnderline(animated: false) } }
+    private(set) var names: [String] = []
+    private(set) var index = 0
+    var onSelect: (Int) -> Void = { _ in }
+    private let underline = FillView()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
+        underline.color = Obsidian.amber
+        addSubview(underline)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var isFlipped: Bool { true }
+    override var isOpaque: Bool { false }
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    func set(names: [String], index: Int) {
+        self.names = names
+        self.index = index
+        needsDisplay = true
+        superview?.needsLayout = true
+        placeUnderline(animated: false)
+    }
+
+    func select(_ i: Int, animated: Bool) {
+        index = i
+        needsDisplay = true
+        placeUnderline(animated: animated)
+    }
+
+    private static let title = NSAttributedString(string: "CROSSES", attributes: [
+        .font: NSFont.systemFont(ofSize: 10, weight: .bold), .kern: 2.4, .foregroundColor: Obsidian.white(0.24),
+    ])
+    private static let nameKern: CGFloat = 1.5
+    private static let sepGap: CGFloat = 16
+
+    private func nameText(_ i: Int) -> NSAttributedString {
+        NSAttributedString(string: names[i].uppercased(), attributes: [
+            .font: NSFont.systemFont(ofSize: 10.5, weight: .semibold), .kern: Self.nameKern,
+            .foregroundColor: Obsidian.white(i == index ? 0.92 : 0.4),
+        ])
+    }
+
+    private func numText(_ i: Int) -> NSAttributedString? {
+        guard i < 9 else { return nil }
+        return NSAttributedString(string: "\(i + 1)", attributes: [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .medium),
+            .foregroundColor: Obsidian.white(i == index ? 0.45 : 0.2),
+        ])
+    }
+
+    // Each tab's number and name rects (x along the line, top at the text's top), and where a click picks it.
+    struct Item { var num: NSRect?; var name: NSRect; var hit: NSRect }
+
+    private var textTop: CGFloat { 4 }
+
+    func items() -> [Item] {
+        let lead = Self.title.size().width + 2 * Self.sepGap + 1
+        let tabsW = names.indices.reduce(CGFloat(0)) { $0 + nameText($1).size().width - Self.nameKern + (numText($1).map { $0.size().width + 6 } ?? 0) }
+        let spacing = names.count > 1 ? max(8, min(Self.spacing, (maxWidth - lead - tabsW) / CGFloat(names.count - 1))) : Self.spacing
+        var x = lead
+        var out: [Item] = []
+        for i in names.indices {
+            let start = x
+            var num: NSRect?
+            if let n = numText(i) {
+                let s = n.size()
+                num = NSRect(x: x, y: textTop + 1.5, width: s.width, height: s.height)
+                x += s.width + 6
+            }
+            let s = nameText(i).size()
+            let name = NSRect(x: x, y: textTop, width: s.width, height: s.height)
+            x += s.width
+            out.append(Item(num: num, name: name, hit: NSRect(x: start - spacing / 2, y: 0, width: x - start + spacing, height: Self.height)))
+            x += spacing - Self.nameKern
+        }
+        return out
+    }
+
+    var fittingWidth: CGFloat { items().last.map { $0.name.maxX - Self.nameKern } ?? Self.title.size().width }
+
+    func tab(at p: NSPoint) -> Int? { items().firstIndex { $0.hit.contains(p) } }
+
+    override func mouseDown(with e: NSEvent) {
+        if let i = tab(at: convert(e.locationInWindow, from: nil)) { onSelect(i) }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        Self.title.draw(at: NSPoint(x: 0, y: textTop + 0.5))
+        let sx = Self.title.size().width + Self.sepGap
+        Obsidian.white(0.12).setFill()
+        NSRect(x: sx, y: textTop + 1.5, width: 1, height: 11).fill()
+        for (i, it) in items().enumerated() {
+            if let n = numText(i), let r = it.num { n.draw(at: r.origin) }
+            nameText(i).draw(at: it.name.origin)
+        }
+    }
+
+    private func placeUnderline(animated: Bool) {
+        let all = items()
+        guard all.indices.contains(index) else { underline.isHidden = true; return }
+        underline.isHidden = false
+        let n = all[index].name
+        let f = NSRect(x: n.minX, y: n.maxY + 3, width: n.width - Self.nameKern, height: 2)
+        if animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            NSAnimationContext.runAnimationGroup({ c in
+                c.duration = 0.22
+                c.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                c.allowsImplicitAnimation = true
+                underline.animator().frame = f
+            }, completionHandler: { [weak self] in self?.underline.needsDisplay = true }) // drawn again at its new width
+        } else {
+            underline.frame = f
+        }
+    }
+}
+
+// A filled rounded bar (the tab underline).
+final class FillView: NSView {
+    var color = NSColor.clear { didSet { needsDisplay = true } }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
+        layerContentsPlacement = .scaleAxesIndependently // stretched while it slides
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        color.setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 1, yRadius: 1).fill()
     }
 }
 
@@ -303,8 +570,9 @@ final class KeymapWindow: NSObject, NSWindowDelegate {
     }()
 
     // A floating panel that takes the keys without activating the app (so the app in front stays active and
-    // gets the focus back on closing), on whichever space is current. No title bar: the whole panel is one Liquid
-    // Glass pane, like Control Center (esc, q or the shortcut close it).
+    // gets the focus back on closing), on whichever space is current. No title bar: the view draws the whole black
+    // panel, rounded, and is the content view (esc, q or the shortcut close it). Always dark: nothing in it follows
+    // the window's key state or the system appearance.
     private lazy var panel: KeymapPanel = {
         let p = KeymapPanel(contentRect: NSRect(origin: .zero, size: KeymapView.size),
                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
@@ -319,10 +587,8 @@ final class KeymapWindow: NSObject, NSWindowDelegate {
         p.isOpaque = false
         p.backgroundColor = .clear
         p.hasShadow = true
-        let glass = NSGlassEffectView(frame: NSRect(origin: .zero, size: KeymapView.size))
-        glass.cornerRadius = 26
-        glass.contentView = view
-        p.contentView = glass
+        p.appearance = NSAppearance(named: .darkAqua)
+        p.contentView = view
         p.delegate = self
         return p
     }()
@@ -345,6 +611,7 @@ final class KeymapWindow: NSObject, NSWindowDelegate {
         }
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(view)
+        panel.invalidateShadow() // the shadow follows the rounded panel the view drew
         watch()
     }
 
@@ -362,7 +629,7 @@ final class KeymapWindow: NSObject, NSWindowDelegate {
             let k = try Keymap.load()
             view.error = nil
             view.keymap = k
-            if let c = current, let i = k.names.firstIndex(of: c) { view.index = i }
+            if let c = current, let i = k.names.firstIndex(of: c) { view.select(i, animated: false) }
         } catch {
             view.keymap = nil
             view.error = "\(error)"
@@ -413,23 +680,23 @@ final class KeymapWindow: NSObject, NSWindowDelegate {
 
     // MARK: development render
 
-    // `menubar --render[-keymap] DIR`: keymap-<layer>-dark|light.png, one per layer (or keymap-error-*.png).
+    // `menubar --render[-keymap] DIR`: keymap-<layer>.png, one per layer (or keymap-error.png) — the window's own
+    // drawing, so exactly what it shows.
     static func render(to dir: String) {
         let v = KeymapView(frame: NSRect(origin: .zero, size: KeymapView.size))
-        v.solid = true
         let w = NSWindow(contentRect: v.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        w.appearance = NSAppearance(named: .darkAqua)
+        w.isOpaque = false
+        w.backgroundColor = .clear
         w.contentView = v
         do { v.keymap = try Keymap.load() } catch { v.error = "\(error)" }
         let names = v.keymap?.names ?? ["error"]
         for (i, name) in names.enumerated() {
-            if v.keymap != nil { v.index = i }
-            for dark in [true, false] {
-                v.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-                v.layoutSubtreeIfNeeded()
-                guard let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { continue }
-                v.cacheDisplay(in: v.bounds, to: rep)
-                writePNG(rep, "\(dir)/keymap-\(name)-\(dark ? "dark" : "light").png")
-            }
+            if v.keymap != nil { v.select(i, animated: false) }
+            v.layoutSubtreeIfNeeded()
+            guard let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { continue }
+            v.cacheDisplay(in: v.bounds, to: rep)
+            writePNG(rep, "\(dir)/keymap-\(name).png")
         }
         print("keymap: \(names.joined(separator: ", "))\(v.error.map { " — \($0)" } ?? "")")
     }
@@ -509,6 +776,35 @@ func keymapSelftest() -> Bool {
     check(Set((l + r).map(\.0)) == Set(0..<42), "every key drawn once")
     check(r.first { $0.0 == 11 }.map { $0.1 == 5.25 && $0.2 == 1 } == true, "right outer column mirrored")
     check(r.first { $0.0 == 39 }.map { $0.1 == 0 && $0.2 == 3.75 } == true, "right inner thumb mirrored")
+
+    // a transparent key shows the Base key at its position, unless that one is blank or transparent too
+    let base = [KeymapKey(tap: "Q", hold: "", type: nil), KeymapKey(tap: "", hold: "", type: nil),
+                KeymapKey(tap: "▽", hold: "", type: "trans"), KeymapKey(tap: "W", hold: "Ctrl", type: nil)]
+    let top = [KeymapKey(tap: "▽", hold: "", type: "trans"), KeymapKey(tap: "▽", hold: "", type: "trans"),
+               KeymapKey(tap: "▽", hold: "", type: "trans"), KeymapKey(tap: "1", hold: "", type: nil)]
+    let faces = KeymapView.faces(layer: top, base: base)
+    check(faces.map(\.ghost) == ["Q", nil, nil, nil], "ghosts \(faces.map(\.ghost))")
+    check(KeymapView.faces(layer: top, base: nil).allSatisfy { $0.ghost == nil }, "no Base, no ghost")
+
+    // the wave: 0 at its origin, growing with the distance, the farthest key at the full spread
+    let rects = KeymapView.keyRects(width: KeymapView.size.width)
+    check(rects.count == 42, "42 key rects")
+    let from = rects[37]!
+    let delays = KeymapView.waveDelays(rects, from: NSPoint(x: from.midX, y: from.midY), spread: 0.1)
+    check(delays[37] == 0, "wave starts at its origin")
+    check(delays[38]! < delays[42 - 1]! && delays[36]! < delays[0]!, "wave grows with the distance")
+    check(abs((delays.values.max() ?? 0) - 0.1) < 1e-9, "wave spread \(delays.values.max() ?? 0)")
+    check(KeymapView.waveDelays([1: from], from: NSPoint(x: from.midX, y: from.midY), spread: 0.1)[1] == 0, "one key, no wave")
+
+    // the tabs: a click on each tab picks it, none on the title
+    let tabs = KeymapTabs(frame: .zero)
+    tabs.maxWidth = KeymapView.size.width - 2 * KeymapView.margin
+    tabs.set(names: ["Base", "Pontuacao", "NumSetas", "Func", "Mouse", "Fluxo", "Scroll", "Snipe", "Extra", "Mais"], index: 0)
+    let items = tabs.items()
+    check(items.count == 10 && items[8].num != nil && items[9].num == nil, "numbers on the first nine tabs")
+    for (i, it) in items.enumerated() { check(tabs.tab(at: NSPoint(x: it.name.midX, y: it.name.midY)) == i, "click on tab \(i)") }
+    check(tabs.tab(at: NSPoint(x: 4, y: 10)) == nil, "click on the title")
+    check(tabs.fittingWidth <= tabs.maxWidth + 0.5, "ten tabs fit: \(tabs.fittingWidth)")
     print(failures == 0 ? "selftest ok" : "selftest: \(failures) failure(s)")
     return failures == 0
 }
