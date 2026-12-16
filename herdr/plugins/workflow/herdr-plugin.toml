@@ -48,6 +48,40 @@ id = "whichkey"
 title = "Command menu (which-key)"
 command = ["bash", "whichkey-open.sh"]
 
+# the menu opened straight in one group (ctrl+alt+<group>; the keyboard sends it by holding ⌘ + the letter)
+[[actions]]
+id = "whichkey-workspaces"
+title = "Command menu: workspaces"
+command = ["bash", "whichkey-open.sh", "w"]
+[[actions]]
+id = "whichkey-tabs"
+title = "Command menu: tabs"
+command = ["bash", "whichkey-open.sh", "t"]
+[[actions]]
+id = "whichkey-tasks"
+title = "Command menu: tasks"
+command = ["bash", "whichkey-open.sh", "T"]
+[[actions]]
+id = "whichkey-panes"
+title = "Command menu: panes"
+command = ["bash", "whichkey-open.sh", "p"]
+[[actions]]
+id = "whichkey-agents"
+title = "Command menu: agents"
+command = ["bash", "whichkey-open.sh", "a"]
+[[actions]]
+id = "whichkey-git"
+title = "Command menu: git"
+command = ["bash", "whichkey-open.sh", "g"]
+[[actions]]
+id = "whichkey-open"
+title = "Command menu: open"
+command = ["bash", "whichkey-open.sh", "o"]
+[[actions]]
+id = "whichkey-system"
+title = "Command menu: system"
+command = ["bash", "whichkey-open.sh", "s"]
+
 # switch tab straight into the fzf picker (prefix+ctrl+a, the keyboard's Fluxo "switch tab" thumb)
 [[actions]]
 id = "tab-pick"

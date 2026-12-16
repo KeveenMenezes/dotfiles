@@ -187,6 +187,56 @@ type = "plugin_action"
 command = "keveen.workflow.whichkey"
 description = "command menu (which-key)"
 
+# which-key straight in a group: ctrl+alt+<letter> = ctrl+a <letter> in one chord (ctrl+alt+shift+t = ctrl+a T).
+# The keyboard sends them by holding ⌘ (right outer thumb) and pressing the group letter; tapping ⌘ is still ⌘.
+[[keys.command]]
+key = "ctrl+alt+w"
+type = "plugin_action"
+command = "keveen.workflow.whichkey-workspaces"
+description = "command menu: workspaces"
+
+[[keys.command]]
+key = "ctrl+alt+t"
+type = "plugin_action"
+command = "keveen.workflow.whichkey-tabs"
+description = "command menu: tabs"
+
+[[keys.command]]
+key = "ctrl+alt+shift+t"
+type = "plugin_action"
+command = "keveen.workflow.whichkey-tasks"
+description = "command menu: tasks"
+
+[[keys.command]]
+key = "ctrl+alt+p"
+type = "plugin_action"
+command = "keveen.workflow.whichkey-panes"
+description = "command menu: panes"
+
+[[keys.command]]
+key = "ctrl+alt+a"
+type = "plugin_action"
+command = "keveen.workflow.whichkey-agents"
+description = "command menu: agents"
+
+[[keys.command]]
+key = "ctrl+alt+g"
+type = "plugin_action"
+command = "keveen.workflow.whichkey-git"
+description = "command menu: git"
+
+[[keys.command]]
+key = "ctrl+alt+o"
+type = "plugin_action"
+command = "keveen.workflow.whichkey-open"
+description = "command menu: open"
+
+[[keys.command]]
+key = "ctrl+alt+s"
+type = "plugin_action"
+command = "keveen.workflow.whichkey-system"
+description = "command menu: system"
+
 [[keys.command]]
 key = "prefix+f"
 type = "popup"
