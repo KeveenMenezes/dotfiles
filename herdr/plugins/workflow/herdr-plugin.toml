@@ -48,7 +48,7 @@ id = "whichkey"
 title = "Command menu (which-key)"
 command = ["bash", "whichkey-open.sh"]
 
-# the menu opened straight in one group (ctrl+alt+<group>; the keyboard sends it by holding ⌘ + the letter)
+# the menu opened straight in one group (ctrl+alt+shift+<group>, tasks on ctrl+alt+shift+x; the keyboard sends it by holding ⌘ + the letter)
 [[actions]]
 id = "whichkey-workspaces"
 title = "Command menu: workspaces"
