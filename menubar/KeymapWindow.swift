@@ -1,9 +1,10 @@
 // The keymap window — the Crosses layers drawn on the keyboard's physical layout (LEFT_KEYS in Crosses.swift,
-// the right half mirrored), in black: a solid near-black panel with a hairline rim, each half's plate traced as a
-// hairline outline, matte engraved keys, white labels and a single accent, amber, for holds and for the key holding
-// the layer. Always dark and never translucent, so it looks the same focused or not, in light or dark mode, and
-// `--render` draws exactly what the window shows. A transparent key shows, faint, the Base key it falls through
-// to; switching layer ripples the labels out from the key holding the new layer.
+// the right half mirrored), in black: a dark translucent panel (the system's blur, darkened) with a hairline rim,
+// each half's plate traced as a hairline outline, matte engraved keys, white labels and a single accent, amber, for
+// holds and for the key holding the layer. Always dark and the material pinned to its active state, so it looks the
+// same focused or not, in light or dark mode; `--render` draws the same with the background in its solid tone. A
+// transparent key shows, faint, the Base key it falls through to; switching layer ripples the labels out from the
+// key holding the new layer.
 // Opened by "Mapa de teclas…" in the CROSSES menu, the global ⌃⌥K or
 // `menubar --toggle-keymap` (herdr's prefix+ctrl+k, the keyboard's "mapa" key); the last two also close it.
 // ←/→ or h/l switch layer, 1–9 jump to one, a click on a tab picks it, esc or q close. The keymap comes from
@@ -55,7 +56,11 @@ func halfKeys(right: Bool) -> [(Int, CGFloat, CGFloat)] {
 // semantic ones, so the window is the same in light and dark mode, focused or not, and in `--render`.
 enum Obsidian {
     static func white(_ a: CGFloat) -> NSColor { NSColor(white: 1, alpha: a) }
-    static let panel = NSColor(srgbRed: 0.043, green: 0.043, blue: 0.047, alpha: 1) // #0B0B0C
+    static let panel = NSColor(srgbRed: 0.043, green: 0.043, blue: 0.047, alpha: 1) // #0B0B0C, the darkest tone
+    // In the window the panel is the system's translucent material, darkened by this black on top; `--render` has
+    // no compositor to blur with, so it paints `solidTint`, the tone that gives over a dark desktop.
+    static let tint = NSColor(white: 0, alpha: 0.4)
+    static let solidTint = NSColor(srgbRed: 0.075, green: 0.075, blue: 0.082, alpha: 1)
     static let cap = NSColor(srgbRed: 0.078, green: 0.078, blue: 0.086, alpha: 1) // #141416
     static let capEdge = NSColor(srgbRed: 0.016, green: 0.016, blue: 0.02, alpha: 1)
     static let text = NSColor(srgbRed: 0.902, green: 0.902, blue: 0.902, alpha: 1) // #E6E6E6
@@ -87,6 +92,7 @@ final class KeymapView: NSView {
     var error: String? { didSet { rebuild() } }
     private(set) var index = 0
     var onClose: () -> Void = {}
+    var solidBackground = false { didSet { needsDisplay = true } } // `--render`: see Obsidian.tint
     private let tabs = KeymapTabs()
     private var keys: [Int: KeyView] = [:]
     private var generation = 0 // a newer layer switch drops the older one's pending wave steps
@@ -215,11 +221,11 @@ final class KeymapView: NSView {
 
     // MARK: drawing
 
-    // The panel (black, a hairline rim), each half's plate as a hairline outline, the hint line; the keys and the
+    // The panel (the translucent material darkened, a hairline rim), each half's plate as a hairline outline, the hint line; the keys and the
     // tabs are subviews.
     override func draw(_ dirtyRect: NSRect) {
         let r = Obsidian.cornerRadius
-        Obsidian.panel.setFill()
+        (solidBackground ? Obsidian.solidTint : Obsidian.tint).setFill()
         NSBezierPath(roundedRect: bounds, xRadius: r, yRadius: r).fill()
         let rim = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: r - 0.5, yRadius: r - 0.5)
         rim.lineWidth = 1
@@ -570,9 +576,11 @@ final class KeymapWindow: NSObject, NSWindowDelegate {
     }()
 
     // A floating panel that takes the keys without activating the app (so the app in front stays active and
-    // gets the focus back on closing), on whichever space is current. No title bar: the view draws the whole black
-    // panel, rounded, and is the content view (esc, q or the shortcut close it). Always dark: nothing in it follows
-    // the window's key state or the system appearance.
+    // gets the focus back on closing), on whichever space is current. No title bar (esc, q or the shortcut close it).
+    // The background is the system's translucent material (a blur of what is behind the window), rounded, and the
+    // view darkens it. Always the same: the material is pinned to its active state (a non-activating panel would
+    // otherwise show the inactive one) and to the dark appearance — Liquid Glass, which has no fixed state, went
+    // washed out whenever the panel lost focus.
     private lazy var panel: KeymapPanel = {
         let p = KeymapPanel(contentRect: NSRect(origin: .zero, size: KeymapView.size),
                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
@@ -588,10 +596,31 @@ final class KeymapWindow: NSObject, NSWindowDelegate {
         p.backgroundColor = .clear
         p.hasShadow = true
         p.appearance = NSAppearance(named: .darkAqua)
-        p.contentView = view
+        let blur = NSVisualEffectView(frame: NSRect(origin: .zero, size: KeymapView.size))
+        blur.material = .hudWindow
+        blur.blendingMode = .behindWindow
+        blur.state = .active
+        blur.appearance = NSAppearance(named: .darkAqua)
+        blur.maskImage = Self.roundedMask(radius: Obsidian.cornerRadius)
+        view.autoresizingMask = [.width, .height]
+        blur.addSubview(view)
+        p.contentView = blur
         p.delegate = self
         return p
     }()
+
+    // A stretchable rounded-rect mask for the material (its corners stay round at any size).
+    static func roundedMask(radius: CGFloat) -> NSImage {
+        let side = 2 * radius + 1
+        let img = NSImage(size: NSSize(width: side, height: side), flipped: false) { r in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: r, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        img.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        img.resizingMode = .stretch
+        return img
+    }
 
     private var watcher: DispatchSourceFileSystemObject?
 
@@ -681,9 +710,10 @@ final class KeymapWindow: NSObject, NSWindowDelegate {
     // MARK: development render
 
     // `menubar --render[-keymap] DIR`: keymap-<layer>.png, one per layer (or keymap-error.png) — the window's own
-    // drawing, so exactly what it shows.
+    // drawing, with the translucent background painted in its solid dark tone (no compositor to blur with).
     static func render(to dir: String) {
         let v = KeymapView(frame: NSRect(origin: .zero, size: KeymapView.size))
+        v.solidBackground = true
         let w = NSWindow(contentRect: v.frame, styleMask: .borderless, backing: .buffered, defer: false)
         w.appearance = NSAppearance(named: .darkAqua)
         w.isOpaque = false
