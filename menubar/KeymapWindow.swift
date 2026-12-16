@@ -1,6 +1,6 @@
 // The keymap window — the Crosses layers drawn on the keyboard's physical layout (LEFT_KEYS in Crosses.swift,
-// the right half mirrored), in black: a dark translucent panel (the system's blur, darkened) with a hairline rim,
-// each half's plate traced as a hairline outline, matte engraved keys, white labels and a single accent, amber, for
+// the right half mirrored), in black: dark glass (the system's blur, made stronger and darkened, with a specular rim
+// and a sheen along the top drawn on it), each half's plate traced as a hairline outline, matte engraved keys, white labels and a single accent, amber, for
 // holds and for the key holding the layer. Always dark and the material pinned to its active state, so it looks the
 // same focused or not, in light or dark mode; `--render` draws the same with the background in its solid tone. A
 // transparent key shows, faint, the Base key it falls through to; switching layer ripples the labels out from the
@@ -57,15 +57,15 @@ func halfKeys(right: Bool) -> [(Int, CGFloat, CGFloat)] {
 enum Obsidian {
     static func white(_ a: CGFloat) -> NSColor { NSColor(white: 1, alpha: a) }
     static let panel = NSColor(srgbRed: 0.043, green: 0.043, blue: 0.047, alpha: 1) // #0B0B0C, the darkest tone
-    // In the window the panel is the system's translucent material, darkened by this black on top; `--render` has
-    // no compositor to blur with, so it paints `solidTint`, the tone that gives over a dark desktop.
-    static let tint = NSColor(white: 0, alpha: 0.4)
-    static let solidTint = NSColor(srgbRed: 0.075, green: 0.075, blue: 0.082, alpha: 1)
-    static let cap = NSColor(srgbRed: 0.078, green: 0.078, blue: 0.086, alpha: 1) // #141416
+    // In the window the panel is the system's translucent material, lightly darkened by this black on top; `--render`
+    // has no compositor to blur with, so it paints `solidTint`, the tone that gives over a dark desktop.
+    static let tint = NSColor(white: 0, alpha: 0.55)
+    static let solidTint = NSColor(srgbRed: 0.059, green: 0.059, blue: 0.063, alpha: 1)
+    static let cap = NSColor(srgbRed: 0.11, green: 0.11, blue: 0.122, alpha: 1) // #1C1C1F, a step above the case
     static let capEdge = NSColor(srgbRed: 0.016, green: 0.016, blue: 0.02, alpha: 1)
     static let text = NSColor(srgbRed: 0.902, green: 0.902, blue: 0.902, alpha: 1) // #E6E6E6
     static let amber = NSColor(srgbRed: 0.784, green: 0.537, blue: 0.227, alpha: 1) // #C8893A
-    static let cornerRadius: CGFloat = 22
+    static let cornerRadius: CGFloat = 26
     static let keyRadius: CGFloat = 8
 }
 
@@ -221,16 +221,13 @@ final class KeymapView: NSView {
 
     // MARK: drawing
 
-    // The panel (the translucent material darkened, a hairline rim), each half's plate as a hairline outline, the hint line; the keys and the
-    // tabs are subviews.
+    // The panel (the translucent material darkened, drawn as glass), each half's plate as a hairline outline, the
+    // hint line; the keys and the tabs are subviews.
     override func draw(_ dirtyRect: NSRect) {
         let r = Obsidian.cornerRadius
         (solidBackground ? Obsidian.solidTint : Obsidian.tint).setFill()
         NSBezierPath(roundedRect: bounds, xRadius: r, yRadius: r).fill()
-        let rim = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: r - 0.5, yRadius: r - 0.5)
-        rim.lineWidth = 1
-        Obsidian.white(0.08).setStroke()
-        rim.stroke()
+        glass()
 
         let hintY = Self.boardTop + Self.halfH + 36
         if keymap != nil, names.indices.contains(index) {
@@ -258,6 +255,35 @@ final class KeymapView: NSView {
 
     // One half's plate, drawn like a technical drawing: the union of every key's cell grown past the gaps, so it
     // traces the staggered outline (the thumbs make their own island), as a hairline over an almost invisible fill.
+    // The glass, drawn so it never depends on focus (the system's Liquid Glass goes frosted when the panel loses it):
+    // a soft sheen along the top edge, inside, and a specular rim, bright at the top left and fading out at the bottom.
+    private func glass() {
+        guard let cg = NSGraphicsContext.current?.cgContext else { return }
+        let r = Obsidian.cornerRadius
+        let space = CGColorSpaceCreateDeviceRGB()
+        func gradient(_ stops: [(CGFloat, CGFloat)]) -> CGGradient {
+            CGGradient(colorsSpace: space, colors: stops.map { NSColor(white: 1, alpha: $0.1).cgColor } as CFArray,
+                       locations: stops.map(\.0))!
+        }
+        cg.saveGState()
+        cg.addPath(CGPath(roundedRect: bounds, cornerWidth: r, cornerHeight: r, transform: nil))
+        cg.clip()
+        cg.drawLinearGradient(gradient([(0, 0.07), (0.45, 0.015), (1, 0)]),
+                              start: CGPoint(x: 0, y: bounds.minY), end: CGPoint(x: 0, y: bounds.minY + 56), options: [])
+        cg.restoreGState()
+
+        cg.saveGState()
+        let rim = CGPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), cornerWidth: r - 0.5, cornerHeight: r - 0.5,
+                         transform: nil)
+        cg.addPath(rim.copy(strokingWithWidth: 1, lineCap: .butt, lineJoin: .round, miterLimit: 10))
+        cg.clip()
+        // Top left to bottom right (the view is flipped: the top is minY).
+        cg.drawLinearGradient(gradient([(0, 0.42), (0.35, 0.16), (0.75, 0.05), (1, 0.03)]),
+                              start: CGPoint(x: bounds.minX + bounds.width * 0.2, y: bounds.minY),
+                              end: CGPoint(x: bounds.maxX - bounds.width * 0.2, y: bounds.maxY), options: [])
+        cg.restoreGState()
+    }
+
     private func plate(_ o: NSPoint, right: Bool) {
         let grow: CGFloat = 6, radius: CGFloat = Obsidian.keyRadius + 6
         var outline: CGPath?
@@ -577,10 +603,10 @@ final class KeymapWindow: NSObject, NSWindowDelegate {
 
     // A floating panel that takes the keys without activating the app (so the app in front stays active and
     // gets the focus back on closing), on whichever space is current. No title bar (esc, q or the shortcut close it).
-    // The background is the system's translucent material (a blur of what is behind the window), rounded, and the
-    // view darkens it. Always the same: the material is pinned to its active state (a non-activating panel would
-    // otherwise show the inactive one) and to the dark appearance — Liquid Glass, which has no fixed state, went
-    // washed out whenever the panel lost focus.
+    // The background is the system's translucent material (a blur of what is behind the window, twice the usual
+    // radius), rounded, and the view darkens it and draws the glass's rim and sheen. Always the same: the material is
+    // pinned to its active state (a non-activating panel would otherwise show the inactive one) and to the dark
+    // appearance — the system's Liquid Glass, even its clear style, goes frosted whenever the panel loses focus.
     private lazy var panel: KeymapPanel = {
         let p = KeymapPanel(contentRect: NSRect(origin: .zero, size: KeymapView.size),
                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
@@ -596,7 +622,7 @@ final class KeymapWindow: NSObject, NSWindowDelegate {
         p.backgroundColor = .clear
         p.hasShadow = true
         p.appearance = NSAppearance(named: .darkAqua)
-        let blur = NSVisualEffectView(frame: NSRect(origin: .zero, size: KeymapView.size))
+        let blur = StrongBlurView(frame: NSRect(origin: .zero, size: KeymapView.size))
         blur.material = .hudWindow
         blur.blendingMode = .behindWindow
         blur.state = .active
@@ -608,6 +634,25 @@ final class KeymapWindow: NSObject, NSWindowDelegate {
         p.delegate = self
         return p
     }()
+
+    // The material with twice its blur: hudWindow (the strongest of them, radius 30) on its own lets shapes behind
+    // show through the dark tint; the radius is the backdrop layer's, set again whenever AppKit rebuilds it.
+    final class StrongBlurView: NSVisualEffectView {
+        static let radius = 60.0
+        override func layout() { super.layout(); strengthen() }
+        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); strengthen() }
+        override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); strengthen() }
+        func strengthen() {
+            func walk(_ l: CALayer) {
+                if NSStringFromClass(type(of: l)) == "CABackdropLayer",
+                   (l.filters ?? []).contains(where: { ($0 as? NSObject)?.value(forKey: "name") as? String == "gaussianBlur" }) {
+                    l.setValue(Self.radius, forKeyPath: "filters.gaussianBlur.inputRadius")
+                }
+                l.sublayers?.forEach(walk)
+            }
+            if let l = layer { walk(l) }
+        }
+    }
 
     // A stretchable rounded-rect mask for the material (its corners stay round at any size).
     static func roundedMask(radius: CGFloat) -> NSImage {
@@ -835,6 +880,25 @@ func keymapSelftest() -> Bool {
     for (i, it) in items.enumerated() { check(tabs.tab(at: NSPoint(x: it.name.midX, y: it.name.midY)) == i, "click on tab \(i)") }
     check(tabs.tab(at: NSPoint(x: 4, y: 10)) == nil, "click on the title")
     check(tabs.fittingWidth <= tabs.maxWidth + 0.5, "ten tabs fit: \(tabs.fittingWidth)")
+    // The stronger blur reaches the material's backdrop layer.
+    let blur = KeymapWindow.StrongBlurView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
+    blur.material = .hudWindow; blur.blendingMode = .behindWindow; blur.state = .active
+    // The material builds its layers only on screen: a window far off every display, for a moment.
+    let host = NSWindow(contentRect: blur.frame.offsetBy(dx: -30000, dy: -30000), styleMask: .borderless,
+                        backing: .buffered, defer: false)
+    host.isReleasedWhenClosed = false
+    host.contentView = blur
+    host.orderFrontRegardless()
+    RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+    blur.strengthen()
+    var radii: [Double] = []
+    func radiiOf(_ l: CALayer) {
+        if NSStringFromClass(type(of: l)) == "CABackdropLayer", let r = l.value(forKeyPath: "filters.gaussianBlur.inputRadius") as? Double { radii.append(r) }
+        l.sublayers?.forEach(radiiOf)
+    }
+    if let l = blur.layer { radiiOf(l) }
+    check(radii == [KeymapWindow.StrongBlurView.radius], "stronger blur: \(radii)")
+    host.orderOut(nil)
     print(failures == 0 ? "selftest ok" : "selftest: \(failures) failure(s)")
     return failures == 0
 }
