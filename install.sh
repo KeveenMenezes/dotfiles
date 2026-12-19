@@ -182,6 +182,8 @@ if command -v ya >/dev/null 2>&1; then
     [ -d "$HOME/.config/yazi/flavors/catppuccin-mocha.yazi" ] || ya pkg add yazi-rs/flavors:catppuccin-mocha
     [ -d "$HOME/.config/yazi/flavors/kanagawa.yazi" ] || ya pkg add dangooddd/kanagawa
     [ -d "$HOME/.config/yazi/flavors/gruvbox-dark.yazi" ] || ya pkg add bennyyip/gruvbox-dark
+    # notify: our own plugin (yazi/plugins), used by yazi/scripts/tools.py
+    create_symlink "$DOTFILES_DIR/yazi/plugins/notify.yazi" "$HOME/.config/yazi/plugins/notify.yazi"
     # plugins set up in yazi.toml, keymap.toml and init.lua
     for p in git piper toggle-pane vcs-files; do
         [ -d "$HOME/.config/yazi/plugins/$p.yazi" ] || ya pkg add "yazi-rs/plugins:$p"

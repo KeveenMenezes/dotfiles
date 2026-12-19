@@ -8,6 +8,8 @@
 #                Enter opens in nvim (yazi closes; in herdr, in a new tab) · O open with… (default app, reveal in Finder) · q quit
 #                C Claude in the folder (new herdr tab) · g l lazygit here · g m files changed in git
 #                T preview full width · = diff the 2 selected files · g w / g e / g p tasks, epics, projects
+#                @ the selected files to the agent's prompt · c r copy the path inside the repo · g b open on GitHub
+#                i Quick Look (macOS preview: PDF, images, video, spreadsheets)
 
 [mgr]
 prepend_keymap = [
@@ -28,8 +30,15 @@ prepend_keymap = [
 	{ on = "T",          run = "plugin toggle-pane max-preview",         desc = "Maximize or restore the preview" },
 	# select 2 files with Space, then =: delta shows the diff (q leaves it)
 	{ on = "=", run = '''shell --block -- sh -c 'if [ $# -ne 2 ]; then echo "Select exactly 2 files with Space, then press ="; read -r _; elif cmp -s "$1" "$2"; then echo "The files are identical"; read -r _; else delta --paging=always "$1" "$2"; fi' _ %s''', desc = "Diff the 2 selected files" },
+	# yazi/scripts/tools.py: results show as yazi notifications (yazi/plugins/notify.yazi)
+	# @ types `@path` for each selected file (none: the hovered one) into the prompt of this tab's agent, without
+	# sending; yazi closes and the agent gets the focus.
+	{ on = "@",          run = "shell -- python3 -I ~/dotfiles/yazi/scripts/tools.py to-agent %s", desc = "Selected files to the agent's prompt" },
+	{ on = [ "c", "r" ], run = "shell -- python3 -I ~/dotfiles/yazi/scripts/tools.py relpath %s",            desc = "Copy the path inside the repo" },
+	{ on = [ "g", "b" ], run = "shell -- python3 -I ~/dotfiles/yazi/scripts/tools.py browse %h",             desc = "Open on GitHub (gh browse)" },
+	{ on = "i",          run = "shell --orphan -- qlmanage -p %s >/dev/null 2>&1",                              desc = "Quick Look (macOS preview)" },
 	# Ctrl+Z would suspend yazi, and a pane opened by herdr has no `fg` to bring it back: it does nothing here
-	{ on = "<C-z>", run = "arrow 0",                                     desc = "Disabled (would suspend yazi)" },
+	{ on = "<C-z>", run = "noop",                                        desc = "Disabled (would suspend yazi)" },
 	# reveal the hovered file in Finder (when you need to drag something into another app)
 	{ on = [ "g", "F" ], run = "shell -- open -R %h",                    desc = "Reveal in Finder" },
 ]

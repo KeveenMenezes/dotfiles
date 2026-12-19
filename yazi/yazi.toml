@@ -36,6 +36,23 @@ group = "git"
 
 # piper: Markdown (CLAUDE.md, task notes, READMEs) rendered by glow, and folders as a 2-level tree by eza
 # (what .gitignore hides is left out, so node_modules, bin and obj do not fill it).
+# .env and .envrc: only the names, the values hidden (screen sharing, recordings); nvim still opens them whole
+[[plugin.prepend_previewers]]
+url = ".env"
+run = '''piper -- sed -E 's/^([[:space:]]*(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_.]*[[:space:]]*=).+/\1 ••••/' "$1"'''
+
+[[plugin.prepend_previewers]]
+url = ".env.*"
+run = '''piper -- sed -E 's/^([[:space:]]*(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_.]*[[:space:]]*=).+/\1 ••••/' "$1"'''
+
+[[plugin.prepend_previewers]]
+url = "*.env"
+run = '''piper -- sed -E 's/^([[:space:]]*(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_.]*[[:space:]]*=).+/\1 ••••/' "$1"'''
+
+[[plugin.prepend_previewers]]
+url = ".envrc"
+run = '''piper -- sed -E 's/^([[:space:]]*(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_.]*[[:space:]]*=).+/\1 ••••/' "$1"'''
+
 [[plugin.prepend_previewers]]
 url = "*.md"
 run = 'piper -- CLICOLOR_FORCE=1 glow -w=$w -s=dark "$1"'
