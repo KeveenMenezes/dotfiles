@@ -190,7 +190,8 @@ description = "command menu (which-key)"
 # which-key straight in a group: ctrl+alt+shift+<letter> = ctrl+a <letter> in one chord; tasks (ctrl+a T) is
 # ctrl+alt+shift+x, because shift is already part of the chord. ctrl+alt+shift (no app uses it) and not plain
 # ctrl+alt, which any new app may grab globally.
-# The keyboard sends them by holding ⌘ (right outer thumb) and pressing the group letter; tapping ⌘ is still ⌘.
+# The keyboard sends them by holding ⌘ (right outer thumb) and pressing the group letter (tasks: the ctrl+a key);
+# tapping ⌘ is still ⌘.
 [[keys.command]]
 key = "ctrl+alt+shift+w"
 type = "plugin_action"
