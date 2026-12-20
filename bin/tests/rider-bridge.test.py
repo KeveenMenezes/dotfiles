@@ -295,6 +295,125 @@ class Bridge(unittest.TestCase):
     def test_usage(self):
         self.assertEqual(self.run_bridge(), 2)
 
+    # --- nvim --reuse (yazi's Enter, through nvim-tab.sh) ---
+
+    def test_reuse_opens_in_the_worktree_nvim_without_cursor_or_ghostty(self):
+        self.serve([
+            {"pane_id": "w9:p1", "workspace_id": "w9", "focused": True, "foreground_cwd": self.empty},
+            {"pane_id": "w1:p3", "workspace_id": "w1", "focused": False, "foreground_cwd": self.repo},
+        ], {"w9:p1": [{"pid": 50, "name": "nvim", "cwd": self.empty}],
+            "w1:p3": [{"pid": 60, "name": "nvim", "cwd": self.repo}]})
+        self.nvim_server(50)
+        self.nvim_server(60)
+        self.assertEqual(self.run_bridge("nvim", "--reuse", self.cs), 0, self.err)
+        self.assertIn("nvim.60.0 --remote-expr execute(['edit ' . fnameescape('", self.calls())
+        self.assertNotIn("cursor(", self.calls())
+        self.assertNotIn("nvim.50.0", self.calls())
+        self.assertEqual(self.herdr.methods(), ["pane.focus"])
+        self.assertIn(("pane.focus", {"pane_id": "w1:p3"}), self.herdr.calls)
+        self.assertNotIn("open -a Ghostty", self.calls())
+
+    def test_reuse_several_files_edit_the_first_badd_the_rest(self):
+        other = os.path.join(self.repo, "src", "Bar.cs")
+        open(other, "w").close()
+        self.serve([{"pane_id": "w1:p3", "workspace_id": "w1", "foreground_cwd": self.repo}],
+                   {"w1:p3": [{"pid": 60, "name": "nvim", "cwd": self.repo}]})
+        self.nvim_server(60)
+        self.assertEqual(self.run_bridge("nvim", "--reuse", self.cs, other), 0, self.err)
+        self.assertIn("Foo.cs'), 'badd ' . fnameescape('", self.calls())
+        self.assertIn("Bar.cs')])", self.calls())
+
+    def test_reuse_no_nvim_in_the_worktree_exits_3_quietly(self):
+        self.serve([{"pane_id": "w9:p1", "workspace_id": "w9", "focused": True, "foreground_cwd": self.empty},
+                    {"pane_id": "w1:p1", "workspace_id": "w1", "foreground_cwd": self.repo}],
+                   {"w9:p1": [{"pid": 50, "name": "nvim", "cwd": self.empty}]})
+        self.nvim_server(50)
+        self.assertEqual(self.run_bridge("nvim", "--reuse", self.cs), 3, self.err)
+        self.assertEqual(self.herdr.methods(), [])
+        self.assertNotIn("--remote-expr", self.calls())
+        self.assertNotIn("display notification", self.calls())
+        self.assertNotIn("pane run", self.calls())
+
+    def test_reuse_nvim_refuses_exits_3(self):
+        self.serve([{"pane_id": "w1:p3", "workspace_id": "w1", "foreground_cwd": self.repo}],
+                   {"w1:p3": [{"pid": 60, "name": "nvim", "cwd": self.repo}]})
+        self.nvim_server(60)
+        self.assertEqual(self.run_bridge("nvim", "--reuse", self.cs, NVIM_RC="1"), 3, self.err)
+        self.assertEqual(self.herdr.methods(), [])
+
+    def test_reuse_without_herdr_exits_3_without_notification(self):
+        self.assertEqual(self.run_bridge("nvim", "--reuse", self.cs), 3)
+        self.assertNotIn("display notification", self.calls())
+
+
+NVIM_TAB = os.path.join(HERE, "..", "..", "herdr", "plugins", "workflow", "nvim-tab.sh")
+
+
+class NvimTab(unittest.TestCase):
+    """nvim-tab.sh with a fake rider-bridge (exits $REUSE_RC) and a fake herdr that logs and answers tab create."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="nt-", dir="/tmp")
+        self.log = os.path.join(self.tmp, "calls.log")
+        self.fake = os.path.join(self.tmp, "fakebin")
+        os.makedirs(self.fake)
+        bodies = {
+            "rider-bridge": 'echo "rider-bridge $*" >>"{log}"\nexit ${{REUSE_RC:-0}}\n',
+            "herdr": 'echo "herdr $*" >>"{log}"\n[ "$1 $2" = "tab create" ] && '
+                     'echo \'{{"result":{{"root_pane":{{"pane_id":"w1:pN"}}}}}}\'\nexit 0\n',
+        }
+        for name, body in bodies.items():
+            path = os.path.join(self.fake, name)
+            with open(path, "w") as f:
+                f.write("#!/bin/sh\n" + body.format(log=self.log))
+            os.chmod(path, 0o755)
+        self.dir = os.path.join(self.tmp, "proj")
+        os.makedirs(self.dir)
+        self.file = os.path.join(self.dir, "a.txt")
+        open(self.file, "w").close()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def run_tab(self, *args, **env):
+        # nvim-tab.sh puts Homebrew first in PATH: the fakes go by HERDR_BIN and RIDER_BRIDGE, never the real herdr
+        e = dict(os.environ, HOME=self.tmp, PATH="/usr/bin:/bin", HERDR_ENV="1",
+                 HERDR_BIN=os.path.join(self.fake, "herdr"), RIDER_BRIDGE=os.path.join(self.fake, "rider-bridge"))
+        e.update(env)
+        r = subprocess.run(["/bin/sh", NVIM_TAB, *args], env=e, capture_output=True, text=True, timeout=20,
+                           cwd=self.dir)
+        try:
+            with open(self.log) as f:
+                self.calls = f.read()
+        except FileNotFoundError:
+            self.calls = ""
+        return r.returncode
+
+    def test_file_reused_creates_no_tab(self):
+        self.assertEqual(self.run_tab(self.file, REUSE_RC="0"), 0)
+        self.assertIn(f"rider-bridge nvim --reuse {self.file}", self.calls)
+        self.assertNotIn("herdr tab create", self.calls)
+
+    def test_file_not_reused_opens_a_tab_named_after_the_folder(self):
+        self.assertEqual(self.run_tab(self.file, REUSE_RC="3"), 0)
+        self.assertIn("rider-bridge nvim --reuse", self.calls)
+        self.assertIn("--label proj --focus", self.calls)
+        self.assertIn(f"herdr pane run w1:pN nvim '{self.file}'", self.calls)
+
+    def test_folder_skips_reuse(self):
+        self.run_tab(self.dir)
+        self.assertNotIn("rider-bridge", self.calls)
+        self.assertIn("herdr pane run w1:pN nvim .", self.calls)
+
+    def test_run_skips_reuse(self):
+        self.run_tab("--run", "claude", self.dir)
+        self.assertNotIn("rider-bridge", self.calls)
+        self.assertIn("herdr pane run w1:pN claude", self.calls)
+
+    def test_outside_herdr_skips_reuse(self):
+        self.run_tab(self.file, HERDR_ENV="0")
+        self.assertNotIn("rider-bridge", self.calls)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

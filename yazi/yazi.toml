@@ -15,7 +15,7 @@ scrolloff      = 5
 wrap     = "no"
 tab_size = 4
 
-# The default uses ${EDITOR:-vi}; here it falls back to nvim. Enter opens in nvim (from `y` or the herdr key, yazi closes and nvim takes its place, in herdr in a new tab); O shows the other options
+# The default uses ${EDITOR:-vi}; here it falls back to nvim. Enter opens in nvim (from `y` or the herdr key, yazi closes and nvim takes its place; in herdr a file goes to the nvim already open in the same git worktree, else to a new tab); O shows the other options
 # (open in the default macOS app, reveal in Finder).
 [opener]
 edit = [

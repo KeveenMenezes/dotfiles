@@ -1,8 +1,8 @@
 # Browse files without leaving the terminal (yazi/ in the dotfiles has the config and the keys).
 
 # y [dir]: opens yazi; quitting with q leaves the shell in the folder you stopped at (Q quits without changing it).
-# Enter on a file or folder closes yazi and opens nvim: in herdr, in a new tab named after the folder
-# (herdr/plugins/workflow/nvim-tab.sh); elsewhere, right here, in place of yazi.
+# Enter on a file or folder closes yazi and opens nvim: in herdr, a file in the nvim already open in the same git
+# worktree, else a new tab named after the folder (herdr/plugins/workflow/nvim-tab.sh); elsewhere, right here, in place of yazi.
 def --env y [...args] {
     let tmp = (mktemp -t "yazi-cwd.XXXXXX")
     let chosen = (mktemp -t "yazi-chosen.XXXXXX")

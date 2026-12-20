@@ -1,7 +1,8 @@
 #!/bin/sh
 # yazi in a temporary zoomed herdr pane (prefix+ctrl+e). One per tab: if this tab already has one (a repeated or
 # held key), this pane closes at once instead of stacking another identical yazi on top.
-# Enter on a file or folder closes yazi and opens nvim in a new tab named after the folder (nvim-tab.sh);
+# Enter on a file or folder closes yazi and opens nvim (nvim-tab.sh): a file in the nvim already open in the same
+# git worktree, if any; otherwise in a new tab named after the folder;
 # O still shows the other openers. PATH: the herdr server has no /opt/homebrew/bin, and yazi runs fzf (z),
 # zoxide (Z), fd (s) and rg (S) by bare name.
 export PATH="/opt/homebrew/bin:$HOME/.local/bin:$PATH"

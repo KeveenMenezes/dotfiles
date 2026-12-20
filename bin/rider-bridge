@@ -9,6 +9,8 @@
                                     open FILE:LINE in the nvim of the herdr pane of the file's worktree (Rider's
                                     External Tool "Dotfiles > nvim", ⌃⇧⌘N, <leader>or in IdeaVim): the nvim already
                                     open there is reused (--server); none -> a new tab in that worktree's workspace
+  rider-bridge nvim --reuse FILE... only the reuse: the files go to the nvim of the first one's worktree, its pane
+                                    focused (yazi's Enter, through nvim-tab.sh); none there -> exit 3, nothing else
 
 Several .sln to choose from -> a macOS list; nothing found -> a macOS notification, nothing opens.
 Talks to herdr over its socket (HERDR_SOCKET_PATH, default ~/.config/herdr/herdr.sock). RIDER_LAUNCHER,
@@ -301,25 +303,38 @@ def best(scored):
     return max(scored, key=lambda s: (s[0], s[1].get("focused", False), -s[2]))
 
 
-def open_in_nvim(file, line=1, col=1):
-    file = os.path.abspath(file)
-    root = os.path.realpath(worktree(file))
+def reuse_nvim(files, line=None, col=1):
+    """Open `files` in the nvim already running in the worktree of the first one (the first in front, the rest
+    as buffers; at line:col when `line` is given) and focus its pane. True when an nvim took them."""
+    files = [os.path.abspath(f) for f in files]
+    root = os.path.realpath(worktree(files[0]))
     all_panes = panes()
-
     cands = []
     for i, p in enumerate(all_panes):
         nv = nvim_of(p)
         if nv:
             cands.append((closeness(nv.get("cwd") or p.get("foreground_cwd"), root), p, i, nv))
     pick = best(cands)
-    if pick:
-        _, pane, _, nv = pick
-        sock = nvim_socket(nv["pid"])
-        expr = f"execute(['edit ' . fnameescape({vim_str(file)}), 'call cursor({int(line)}, {int(col)})', 'normal! zz'])"
-        if sock and nvim_remote(sock, expr):
-            api("pane.focus", {"pane_id": pane["pane_id"]})
-            front_terminal()
-            return
+    if not pick:
+        return False, root, all_panes
+    _, pane, _, nv = pick
+    sock = nvim_socket(nv["pid"])
+    cmds = [f"'edit ' . fnameescape({vim_str(files[0])})"]
+    cmds += [f"'badd ' . fnameescape({vim_str(f)})" for f in files[1:]]
+    if line is not None:
+        cmds += [f"'call cursor({int(line)}, {int(col)})'", "'normal! zz'"]
+    if not (sock and nvim_remote(sock, f"execute([{', '.join(cmds)}])")):
+        return False, root, all_panes
+    api("pane.focus", {"pane_id": pane["pane_id"]})
+    return True, root, all_panes
+
+
+def open_in_nvim(file, line=1, col=1):
+    file = os.path.abspath(file)
+    done, root, all_panes = reuse_nvim([file], line, col)
+    if done:
+        front_terminal()
+        return
 
     cmd = f"nvim +{int(line)} {vim_str(file)}"
     home = best([(closeness(p.get("foreground_cwd") or p.get("cwd"), root), p, i) for i, p in enumerate(all_panes)])
@@ -334,9 +349,21 @@ def open_in_nvim(file, line=1, col=1):
     front_terminal()
 
 
+def reuse_only(files):
+    """`nvim --reuse`: exit 0 when the worktree's nvim took the files, 3 otherwise (no nvim there, a busy one, herdr
+    not answering) — quietly: no notification, no new tab, the caller opens its own."""
+    try:
+        return 0 if reuse_nvim(files)[0] else 3
+    except Fail as e:
+        print(f"rider-bridge: {e}", file=sys.stderr)
+        return 3
+
+
 def main(argv):
     if len(argv) >= 1 and argv[0] == "here":
         here()
+    elif len(argv) >= 3 and argv[:2] == ["nvim", "--reuse"]:
+        return reuse_only(argv[2:])
     elif len(argv) >= 2 and argv[0] == "nvim":
         nums = [int(a) if a.isdigit() else 1 for a in argv[2:4]]
         open_in_nvim(argv[1], *nums)
