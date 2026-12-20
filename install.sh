@@ -264,16 +264,17 @@ fi
 # Rider: `rider` on the PATH, rider-bridge (Rider ⇄ the herdr panes: `here` opens the focused pane's .sln or nvim
 # file:line, `nvim FILE LINE COL` goes back to the worktree's nvim), IdeaVim (~/.ideavimrc), the External Tool
 # Dotfiles/nvim and the keymap "Dotfiles" (⌃⇧⌘N), the MCP Server switched on and registered in the work Claude.
-# Rider rewrites options/*.xml, so they are written only with Rider closed: mcpServer.xml when absent or without
-# enableMcpServer=true and mcpServerPort=64482 (those two options set, the others kept), and
+# Rider rewrites options/*.xml, so they are written only with Rider closed: mcpServer.xml when absent, or with the
+# MCP Server off or on a port other than 64482 (Rider's default, which it leaves out of the file): only those two
+# options change, the others (the consent, ...) are kept; and
 # options/mac/keymap.xml (the active keymap, per OS) when absent or still on Visual Studio OSX, the keymap Dotfiles extends.
 create_symlink "$DOTFILES_DIR/bin/rider-bridge" "$HOME/.local/bin/rider-bridge"
 create_symlink "$DOTFILES_DIR/rider/ideavimrc" "$HOME/.ideavimrc"
 RIDER_APP=/Applications/Rider.app
 RIDER_MCP_PORT=64482
-rider_mcp_ok() {
+rider_mcp_ok() {  # MCP Server on, on the default port (option absent) or explicitly on $RIDER_MCP_PORT
     grep -q 'name="enableMcpServer" value="true"' "$1" 2>/dev/null &&
-        grep -q "name=\"mcpServerPort\" value=\"$RIDER_MCP_PORT\"" "$1"
+        { ! grep -q 'name="mcpServerPort"' "$1" || grep -q "name=\"mcpServerPort\" value=\"$RIDER_MCP_PORT\"" "$1"; }
 }
 if [ -d "$RIDER_APP" ]; then
     echo -e "\n${GREEN}🧭 Setting up Rider...${NC}"
@@ -298,11 +299,13 @@ tree = ET.parse(path)
 comp = tree.getroot().find("component[@name='McpServerSettings']")
 if comp is None:
     comp = ET.SubElement(tree.getroot(), "component", name="McpServerSettings")
-for name, value in (("enableMcpServer", "true"), ("mcpServerPort", port)):
-    opt = comp.find(f"option[@name='{name}']")
-    if opt is None:
-        opt = ET.SubElement(comp, "option", name=name)
-    opt.set("value", value)
+opt = comp.find("option[@name='enableMcpServer']")
+if opt is None:
+    opt = ET.SubElement(comp, "option", name="enableMcpServer")
+opt.set("value", "true")
+opt = comp.find("option[@name='mcpServerPort']")
+if opt is not None:  # absent means Rider's default port
+    opt.set("value", port)
 ET.indent(tree, "  ")
 tree.write(path)
 EOF
@@ -325,7 +328,7 @@ EOF
                 echo -e "${YELLOW}⚠️  Rider's MCP Server is off or not on port $RIDER_MCP_PORT: the rider MCP fails until install.sh runs with Rider closed${NC}"
         fi
     fi
-    # Rider's MCP Server (streamable HTTP; 64482 is Rider's port, pinned in mcpServer.xml) in the work account, user scope
+    # Rider's MCP Server (streamable HTTP; 64482 is Rider's default port) in the work account, user scope
     RIDER_MCP=http://127.0.0.1:$RIDER_MCP_PORT/stream
     if [ -d "$HOME/.claude-wiipo" ] && command -v claude >/dev/null 2>&1; then
         if ! CLAUDE_CONFIG_DIR="$HOME/.claude-wiipo" claude mcp get rider 2>/dev/null | grep -qF "$RIDER_MCP"; then
