@@ -94,6 +94,7 @@ remove_symlink "$HOME/.config/baton/config.toml" "baton config"
 remove_symlink "$HOME/.local/bin/chrome-open" "chrome-open command"
 remove_symlink "$HOME/.local/bin/pr-view" "pr-view command"
 remove_symlink "$HOME/.local/bin/kb-ota" "kb-ota command"
+remove_symlink "$HOME/.local/bin/herdr-swap" "herdr-swap command"
 remove_symlink "$HOME/.config/nvim" "Neovim config"
 for t in prom-wiki catppuccin kanagawa gruvbox zenwritten; do
     remove_symlink "$HOME/.config/atuin/themes/$t.toml" "atuin $t theme"

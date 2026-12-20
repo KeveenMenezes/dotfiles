@@ -1,0 +1,117 @@
+#!/bin/bash
+# herdr-swap [build|official|<path>] [--dry-run]: swaps the installed herdr binary and hands the running server
+# over to it (live handoff), then checks the config. The steps the README gives, in one command:
+#   build     the newest fork build in ~/.local/share/herdr/builds/ (herdr-keveen-*)
+#   official  ~/.local/share/herdr-local/herdr-0.9.5-official (kept there; never touched)
+#   <path>    any herdr binary
+# The installed binary (the Homebrew Cellar file, read-only; macOS kills a binary overwritten in place) is backed up
+# to ~/.local/share/herdr-local/herdr-backup-<time>, removed, replaced by a copy, signed ad hoc and made read-only
+# again; then `herdr server live-handoff --import-exe <it>` and `herdr config check`. All went well: the backup goes.
+# The swap or the handoff failed: the backup goes back in place. Only the config check failed: the backup stays and
+# the way back is printed (going back with it removes it too). Reopen Ghostty afterwards: the client picks up the
+# new binary when it reattaches.
+# HERDR_SWAP_BIN (the installed binary), HERDR_SWAP_BUILDS, HERDR_SWAP_OFFICIAL and HERDR_SWAP_BACKUPS are for
+# the tests.
+set -uo pipefail
+
+builds=${HERDR_SWAP_BUILDS:-$HOME/.local/share/herdr/builds}
+official=${HERDR_SWAP_OFFICIAL:-$HOME/.local/share/herdr-local/herdr-0.9.5-official}
+backups=${HERDR_SWAP_BACKUPS:-$HOME/.local/share/herdr-local}
+
+usage() {
+    sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'
+    exit 2
+}
+die() {
+    echo "herdr-swap: $*" >&2
+    exit 1
+}
+
+what="" dry=0
+for a in "$@"; do
+    case $a in
+    --dry-run | -n) dry=1 ;;
+    -h | --help) usage ;;
+    -*) die "unknown option: $a" ;;
+    *) [[ -z $what ]] || usage; what=$a ;;
+    esac
+done
+[[ -n $what ]] || usage
+
+case $what in
+build)
+    # the newest by modification time
+    src=$(ls -t "$builds"/herdr-keveen-* 2>/dev/null | head -1)
+    [[ -n $src ]] || die "no build in $builds (herdr-keveen-*)"
+    ;;
+official) src=$official ;;
+*) src=$what ;;
+esac
+[[ -f $src && -x $src ]] || die "not an executable file: $src"
+src=$(cd "$(dirname "$src")" && pwd)/$(basename "$src")
+
+if [[ -n ${HERDR_SWAP_BIN:-} ]]; then
+    dst=$HERDR_SWAP_BIN
+else
+    h=$(command -v herdr) || die "herdr not in PATH"
+    dst=$(readlink -f "$h") || die "cannot resolve $h"
+fi
+[[ -f $dst ]] || die "installed binary not found: $dst"
+bin=$(dirname "$dst")
+[[ $src != "$dst" ]] || die "$src is the installed binary itself"
+
+echo "from: $src"
+echo "to:   $dst"
+if cmp -s "$src" "$dst"; then
+    echo "already installed (same file): nothing to swap"
+    exit 0
+fi
+
+backup="$backups/herdr-backup-$(date +%Y%m%d-%H%M%S)"
+step() {
+    echo "→ $*"
+    ((dry)) || "$@"
+}
+# the Cellar folder and file are read-only: open them, swap the file (rm + cp, never in place), sign, close again
+install_file() {
+    step chmod u+w "$bin" "$dst" &&
+        step rm -f "$dst" &&
+        step cp "$1" "$dst" &&
+        step codesign --force -s - "$dst" &&
+        step chmod 555 "$bin" "$dst"
+}
+restore() {
+    echo "restoring the previous binary from $backup" >&2
+    if install_file "$backup"; then
+        ((dry)) || rm -f "$backup"
+        echo "restored; the server keeps running the previous binary" >&2
+    else
+        echo "restore failed: the previous binary is in $backup (copy it to $dst by hand)" >&2
+        chmod 555 "$bin" 2>/dev/null
+    fi
+}
+
+step mkdir -p "$backups" || die "cannot create $backups"
+step cp -p "$dst" "$backup" || die "backup failed; nothing changed"
+
+if ! install_file "$src"; then
+    chmod 555 "$bin" 2>/dev/null
+    restore
+    die "swap failed"
+fi
+
+if ! step "$dst" server live-handoff --import-exe "$dst"; then
+    restore
+    die "live handoff failed"
+fi
+
+if ! step "$dst" config check; then
+    echo "herdr-swap: the server now runs $src, but 'herdr config check' failed (above)" >&2
+    echo "the previous binary stays in $backup; to go back: herdr-swap $backup" >&2
+    exit 1
+fi
+
+step rm -f "$backup"
+# going back from an earlier failed swap (herdr-swap <its backup>): that backup is in place now, no leftover
+if [[ $(basename "$src") == herdr-backup-* && $(dirname "$src") -ef $backups ]]; then step rm -f "$src"; fi
+echo "done: herdr runs $src; reopen Ghostty so the client picks it up"

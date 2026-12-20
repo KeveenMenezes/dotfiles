@@ -64,7 +64,7 @@ arg = -1
 desc = "herdr navigator"
 native = "goto"
 [w.p]
-desc = "sidebar picker"
+desc = "sidebar picker (opens a collapsed sidebar)"
 native = "workspace_picker"
 [w.f]
 desc = "sidebar focus mode (only what needs you)"
@@ -178,6 +178,30 @@ pattern = '[\w.-]+/[\w.-]+ +\d+'
 tool = 'set -f; baton review $WK_INPUT --review || read -rp "enter to close " _'
 width = "80%"
 height = "60%"
+
+[T.s]
+desc = "stage of this task (build/check/ship/done)"
+tool = '"$WK_DIR/task-keys.sh" stage; read -rp "enter to close " _'
+width = "80%"
+height = "50%"
+
+[T.y]
+desc = "approve this task's plan (gate 1)"
+tool = '"$WK_DIR/task-keys.sh" approve; read -rp "enter to close " _'
+width = "80%"
+height = "50%"
+
+[T.x]
+desc = "close this task (baton asks y/N)"
+tool = '"$WK_DIR/task-keys.sh" close; read -rp "enter to close " _'
+width = "80%"
+height = "70%"
+
+[T.X]
+desc = "sweep: close done tasks (size on disk)"
+tool = '"$WK_DIR/task-keys.sh" sweep; read -rp "enter to close " _'
+width = "90%"
+height = "80%"
 
 [p]
 desc = "panes"
@@ -423,6 +447,12 @@ tool = 'exec nvim ~/.config/herdr/config.toml'
 [s.m]
 desc = "edit this menu"
 tool = 'exec nvim "$WK_DIR/whichkey.toml"'
+
+[s.u]
+desc = "swap herdr binary (build/official)"
+tool = 'if v=$(printf "build\nofficial\n" | fzf --layout=reverse --prompt "herdr binary › " --header "live handoff of the running server"); then read -rp "Swap herdr to $v (live handoff)? [y/N] " a; [[ $a == [yYsS]* ]] && herdr-swap "$v"; fi; read -rp "enter to close " _'
+width = "80%"
+height = "60%"
 
 [s.h]
 desc = "help: every herdr shortcut"

@@ -137,7 +137,12 @@ report-metadata`; `[ui.sidebar.groups]` draws a header per group with `gap` and 
 on space rows and `{group}`/`{$name}` in `window_title`. It replaces the Homebrew binary, so `brew upgrade herdr` or
 `brew reinstall herdr` brings back the official build, where those options and leaves stop working until the
 commits are rebased and rebuilt; the original 0.9.5 binary is kept in `~/.local/share/herdr-local/`. To switch
-a running server, `herdr server live-handoff --import-exe <binary>`, then reopen Ghostty (the tab bar and
+a running server: `herdr-swap build|official|<binary>` (`bin/herdr-swap`, `ctrl+a s u`; `build` is the newest
+`~/.local/share/herdr/builds/herdr-keveen-*`, `official` the kept 0.9.5) backs up the installed binary, installs the
+new one as below, runs `herdr server live-handoff --import-exe <it>` and `herdr config check`, and removes its backup
+when all went well (a failed swap or handoff puts the old binary back; a failed config check keeps the backup and
+prints `herdr-swap <backup>` to go back; `--dry-run` only prints the steps; tests: `bash bin/tests/herdr-swap.test.sh`);
+by hand, `herdr server live-handoff --import-exe <binary>`. Then reopen Ghostty (the tab bar and
 popups are drawn by the client, which only picks up the new binary when it reattaches). Installing the build:
 the Cellar file and its `bin/` folder are read-only, and macOS kills a binary overwritten in place (exit 137),
 so remove it and copy a new file, then sign it ad hoc: `chmod u+w <bin> <bin>/herdr && rm <bin>/herdr && cp
@@ -164,7 +169,7 @@ below, `prefix` = `ctrl+b`.
 | `ctrl+a w j` | next workspace (menu stays open) |
 | `ctrl+a w k` | previous workspace (menu stays open) |
 | `ctrl+a w g` | herdr navigator |
-| `ctrl+a w p` | sidebar picker (a collapsed sidebar opens while it runs and collapses again after) |
+| `ctrl+a w p` | sidebar picker (opens a collapsed sidebar) |
 | `ctrl+a w f` | sidebar focus mode (only what needs you) |
 | `ctrl+a t` | **tabs** |
 | `ctrl+a t t` | switch tab (`^b ^a`) |
@@ -187,6 +192,10 @@ below, `prefix` = `ctrl+b`.
 | `ctrl+a T a` | add a repository to the task |
 | `ctrl+a T i` | new task from an issue |
 | `ctrl+a T r` | review a PR (task's reviewer agent) |
+| `ctrl+a T s` | stage of this task (build/check/ship/done) |
+| `ctrl+a T y` | approve this task's plan (gate 1) |
+| `ctrl+a T x` | close this task (baton asks y/N) |
+| `ctrl+a T X` | sweep: close done tasks (size on disk) |
 | `ctrl+a p` | **panes** |
 | `ctrl+a p v` | split right |
 | `ctrl+a p s` | split down |
@@ -250,6 +259,7 @@ below, `prefix` = `ctrl+b`.
 | `ctrl+a s r` | reload config |
 | `ctrl+a s c` | edit config.toml |
 | `ctrl+a s m` | edit this menu |
+| `ctrl+a s u` | swap herdr binary (build/official) |
 | `ctrl+a s h` | help: every herdr shortcut |
 | `ctrl+a s s` | herdr settings |
 | `ctrl+a s b` | show/hide the sidebar |
@@ -395,7 +405,12 @@ What this repo adds for this machine:
 - **herdr:** `ctrl+a T t` is the hub (`baton pick`, a popup), `ctrl+a T c` captures to the task's Log (`baton
   capture`); the which-key `T` menu (`herdr/plugins/workflow/whichkey.toml`) has new task, add repository (the
   space's clones from `baton config spaces --json`), task of an issue and review a PR; `task-current.sh` finds the
-  focused pane's task or epic with `baton list --json`. A task opened from the gh-dash popup closes the popup
+  focused pane's task or epic with `baton list --json`. For the focused task, `task-keys.sh` (tests:
+  `bash herdr/plugins/workflow/tests/task-keys.test.sh`): `T s` picks the stage in fzf (`baton stage`), `T y`
+  approves the plan (`baton approve`), `T x` closes it (baton lists the worktrees and asks y/N); `T X` sweeps the
+  `done` tasks not closed yet (any epic, each folder's size on disk, biggest first, `tab` marks several), asks once
+  for the batch and closes them one by one with `--yes`, ending with how many closed and which failed (a dirty
+  worktree or a working agent keeps a task open). A task opened from the gh-dash popup closes the popup
   (`TASK_IN_POPUP=1`, herdr's `popup.close` over its socket).
 - **Sidebar and bars:** the stage is never part of a name. baton reports it as herdr metadata on the task workspace
   (`$stage` = build / check / ship / paused / none, `$needs_you` = ready while a `task ready` proposal waits) and the

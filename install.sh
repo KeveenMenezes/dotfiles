@@ -261,9 +261,9 @@ if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
     gh alias set co 'pr checkout' --clobber >/dev/null
 fi
 
-# PR panel, keyboard firmware packages and the Chrome opener; tasks are baton (installed below, `task` is a link to it)
-echo -e "\n${GREEN}🗂️  Setting up pr-view, kb-ota and chrome-open...${NC}"
-for cmd in pr-view kb-ota chrome-open; do
+# PR panel, keyboard firmware packages, the Chrome opener and herdr-swap (installed herdr ↔ fork build); tasks are baton (installed below, `task` is a link to it)
+echo -e "\n${GREEN}🗂️  Setting up pr-view, kb-ota, chrome-open and herdr-swap...${NC}"
+for cmd in pr-view kb-ota chrome-open herdr-swap; do
     create_symlink "$DOTFILES_DIR/bin/$cmd" "$HOME/.local/bin/$cmd"
 done
 # baton's config (spaces, the work preflight checks, the tester's tools): versioned here, linked
