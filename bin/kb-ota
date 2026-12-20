@@ -12,15 +12,21 @@ standard library. The upload is done with the nRF Connect app (iPhone/Android), 
   kb-ota send both [--latest] [--scan SEC]                       both halves; one Func + OTA once both are known
   kb-ota learn [--scan SEC]                                      tells which half is in OTA mode and remembers it
   kb-ota fetch [--branch main]                                     downloads the latest green CI build
+  kb-ota flashed [--set [SHA]] [left|right|both]                   what each half runs (SHA of its build)
 
 Flow: `kb-ota send right` (or left) → press Func + OTA (outer top corner of that side) → the
 bootloader comes up in Bluetooth DFU mode and the upload starts on its own. Alternative: nRF Connect app → DFU.
+
+What each half runs: `fetch` writes firmware/build.json (the commit whose CI built the .uf2) and every finished
+`send` records that SHA for the half in ~/.cache/kb-ota/flashed.json (KB_OTA_FLASHED: another file). The Menubar's
+keymap window reads it to say when the keyboard repo is ahead of the firmware.
 
 Bootloader rules (Adafruit_nRF52_Bootloader, src/dfu_init.c): device_type 0x0052,
 SoftDevice list containing 0xFFFE ("any"), init packet extension ≥ 2 bytes and, at the end,
 CRC16 (CCITT, init 0xFFFF — Nordic's crc16_compute) equal to the received image's.
 """
 import argparse
+import datetime
 import os
 import subprocess
 import tempfile
@@ -44,6 +50,8 @@ SD_ANY = 0xFFFE
 
 DEFAULT_DIR = pathlib.Path.home() / "Downloads" / "firmware-crosses"
 REPO = os.environ.get("KB_OTA_REPO", "KeveenMenezes/zmk-for-crosses")
+BUILD_INFO = DEFAULT_DIR / "firmware" / "build.json"
+FLASHED = pathlib.Path(os.environ.get("KB_OTA_FLASHED") or pathlib.Path.home() / ".cache" / "kb-ota" / "flashed.json")
 
 
 def die(msg):
@@ -207,24 +215,101 @@ def fetch(branch: str):
         dest.mkdir(parents=True)
         for f in uf2s:
             shutil.copy2(f, dest / f.name)
+        # written after the copies: a .uf2 newer than this file was replaced by hand (see build_info)
+        BUILD_INFO.write_text(json.dumps({"sha": run["headSha"], "branch": branch, "run": run["databaseId"],
+                                          "built_at": run["createdAt"], "title": run["displayTitle"], "repo": REPO},
+                                         indent=2) + "\n")
     shutil.rmtree(DEFAULT_DIR / "ota", ignore_errors=True)  # old packages are no longer valid
     print(f"build {run['headSha'][:7]} ({run['createdAt'][:16].replace('T', ' ')} UTC) — {run['displayTitle'][:70]}",
           file=sys.stderr)
     print(f"  {len(uf2s)} file(s) in {dest}", file=sys.stderr)
 
 
-def preparar(side: str, pkg=None) -> pathlib.Path:
-    """The side's package, built from the .uf2 if missing or older than it."""
+def preparar(side: str, pkg=None):
+    """The side's package, built from the .uf2 if missing or older than it, and the CI build it comes from
+    (None for a package given with --zip, or a .uf2 of unknown origin)."""
     if pkg is None:
         pkg = DEFAULT_DIR / "ota" / f"crosses_{side}-ota.zip"
-        uf2 = DEFAULT_DIR / "firmware" / f"crosses_{side}-nice_nano_v2-zmk.uf2"
+        uf2 = default_uf2(side)
         if not uf2.exists():
             die(f"could not find {uf2} (kb-ota fetch, or send --latest)")
         if not pkg.exists() or pkg.stat().st_mtime < uf2.stat().st_mtime:
             build_package(uf2, pkg)  # package missing or older than the .uf2
+        return pkg, build_info([uf2])
     elif not pkg.exists():
         die(f"could not find {pkg}")
-    return pkg
+    return pkg, None
+
+
+def build_info(uf2s=()) -> dict | None:
+    """The CI build of the downloaded .uf2 files (firmware/build.json), or None when it is missing or a .uf2 is
+    newer than it (replaced by hand: its commit is unknown)."""
+    try:
+        info = json.loads(BUILD_INFO.read_text())
+        stamp = BUILD_INFO.stat().st_mtime
+    except (OSError, ValueError):
+        return None
+    if not isinstance(info, dict) or not info.get("sha"):
+        return None
+    if any(pathlib.Path(u).exists() and pathlib.Path(u).stat().st_mtime > stamp for u in uf2s):
+        return None
+    return info
+
+
+def flashed() -> dict:
+    try:
+        data = json.loads(FLASHED.read_text())
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def record_flashed(sides, sha, built_at=None, source="send"):
+    """Records what the halves now run. sha None: unknown (a package given with --zip): the Menubar then shows
+    no warning instead of comparing with an older SHA."""
+    data = flashed()
+    now = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+    for side in sides:
+        data[side] = {"sha": sha, "flashed_at": now, "built_at": built_at, "source": source}
+    FLASHED.parent.mkdir(parents=True, exist_ok=True)
+    tmp = FLASHED.with_name(FLASHED.name + ".tmp")
+    tmp.write_text(json.dumps(data, indent=2) + "\n")
+    tmp.replace(FLASHED)
+
+
+def default_uf2(side: str) -> pathlib.Path:
+    return DEFAULT_DIR / "firmware" / f"crosses_{side}-nice_nano_v2-zmk.uf2"
+
+
+def show_flashed():
+    data = flashed()
+    if not data:
+        print(f"nothing recorded yet ({FLASHED})")
+        return
+    for side in ("left", "right"):
+        r = data.get(side)
+        if not isinstance(r, dict):
+            print(f"{side:5}: —")
+            continue
+        sha = (r.get("sha") or "")[:7] or "unknown commit"
+        built = f", build {r['built_at'][:16].replace('T', ' ')}" if r.get("built_at") else ""
+        print(f"{side:5}: {sha}  flashed {str(r.get('flashed_at', ''))[:16].replace('T', ' ')}{built} ({r.get('source', '?')})")
+
+
+def set_flashed(sha, side: str):
+    """kb-ota flashed --set [SHA]: records by hand (a firmware written before kb-ota kept this, or with nRF Connect).
+    Without SHA: the downloaded build's (firmware/build.json)."""
+    sides = ["left", "right"] if side == "both" else [side]
+    built_at = None
+    if sha is None:
+        info = build_info([default_uf2(s) for s in sides])
+        if not info:
+            die(f"no build recorded in {BUILD_INFO} (kb-ota fetch, or give the SHA: kb-ota flashed --set SHA)")
+        sha, built_at = info["sha"], info.get("built_at")
+    elif not (7 <= len(sha) <= 40 and all(c in "0123456789abcdef" for c in sha.lower())):
+        die(f"{sha!r} does not look like a commit SHA (7 to 40 hex digits)")
+    record_flashed(sides, sha.lower(), built_at, source="manual")
+    show_flashed()
 
 
 HALVES = pathlib.Path.home() / ".config" / "kb-ota" / "halves.json"
@@ -262,7 +347,8 @@ def learn(scan: int):
     sys.exit(run_helper(["--learn", str(scan)]))
 
 
-def enviar(side: str, pkg: pathlib.Path, scan: int) -> int:
+def enviar(side: str, pkg: pathlib.Path, scan: int, build=None) -> int:
+    """Sends one package; once the half took it, records what it runs (the build's SHA, or unknown)."""
     r = verify(pkg)
     print(f"{pkg.name}: {r['size']} bytes, CRC16 {r['crc']:#06x}", file=sys.stderr)
     with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(pkg) as z:
@@ -270,11 +356,15 @@ def enviar(side: str, pkg: pathlib.Path, scan: int) -> int:
         bin_path, dat_path = pathlib.Path(tmp) / "app.bin", pathlib.Path(tmp) / "app.dat"
         bin_path.write_bytes(z.read(man["bin_file"]))
         dat_path.write_bytes(z.read(man["dat_file"]))
-        return run_helper([str(bin_path), str(dat_path), str(scan), side])
+        rc = run_helper([str(bin_path), str(dat_path), str(scan), side])
+    if rc == 0:
+        record_flashed([side], build and build["sha"], build and build.get("built_at"))
+    return rc
 
 
 def send(side: str, pkg, scan: int):
-    sys.exit(enviar(side, preparar(side, pkg), scan))
+    pkg, build = preparar(side, pkg)
+    sys.exit(enviar(side, pkg, scan, build))
 
 
 def send_both(scan: int):
@@ -284,15 +374,17 @@ def send_both(scan: int):
     outer key (&otaall) puts both halves into OTA mode and each one gets its own firmware by identity.
     Until then: left first with the LEFT corner (only the left goes into OTA mode; the right, the
     central, stays connected and confirms it), then the right."""
-    pkgs = {side: preparar(side) for side in ("left", "right")}
+    prepared = {side: preparar(side) for side in ("left", "right")}
+    pkgs = {side: p for side, (p, _) in prepared.items()}
+    builds = {side: b for side, (_, b) in prepared.items()}
     for pkg in pkgs.values():
         verify(pkg)  # both packages checked before touching the keyboard
     if all(s in halves() for s in ("left", "right")):
         print("press Func + the RIGHT top outer key once: both halves go into OTA mode.", file=sys.stderr)
-        if enviar("left", pkgs["left"], scan) != 0:
+        if enviar("left", pkgs["left"], scan, builds["left"]) != 0:
             die("the left did not finish and the right was not written; run kb-ota send both again")
         print("left done; now the right (it has been waiting in OTA mode).", file=sys.stderr)
-        if enviar("right", pkgs["right"], scan) != 0:
+        if enviar("right", pkgs["right"], scan, builds["right"]) != 0:
             die("the right did not finish; kb-ota send right (press Func + the RIGHT top outer key if it left OTA mode)")
         print("both halves were updated", file=sys.stderr)
         return
@@ -300,14 +392,14 @@ def send_both(scan: int):
         die("the halves are not known yet, so this asks for confirmation between them; run it in a terminal")
     print("1/2 left: when \"searching\" shows up, press Func + the LEFT top outer key (only the left half).",
           file=sys.stderr)
-    if enviar("left", pkgs["left"], scan) != 0:
+    if enviar("left", pkgs["left"], scan, builds["left"]) != 0:
         die("the left did not finish and the right was not touched; try again with kb-ota send left")
     try:
         input("2/2 right: wait for the left to come back (type something on it) and press Enter… ")
     except (EOFError, KeyboardInterrupt):
         die("\nstopped before the right; the left is already updated (kb-ota send right whenever you want)")
     print("when \"searching\" shows up, press Func + the RIGHT top outer key.", file=sys.stderr)
-    if enviar("right", pkgs["right"], scan) != 0:
+    if enviar("right", pkgs["right"], scan, builds["right"]) != 0:
         die("the right did not finish; try again with kb-ota send right")
     print("both halves were updated", file=sys.stderr)
 
@@ -332,6 +424,10 @@ def main():
     le.add_argument("--scan", type=int, default=90, help="seconds searching for a half in OTA mode")
     fe = sub.add_parser("fetch")
     fe.add_argument("--branch", default="main")
+    fl = sub.add_parser("flashed", help="what each half runs; --set records it by hand")
+    fl.add_argument("side", nargs="?", default="both", choices=["left", "right", "both"])
+    fl.add_argument("--set", nargs="?", const="", metavar="SHA",
+                    help="record SHA (default: the downloaded build's) as flashed on the side(s)")
     sd.add_argument("--scan", type=int, default=90, help="seconds spent searching for the keyboard in OTA mode")
     a = ap.parse_args()
 
@@ -340,6 +436,11 @@ def main():
 
     if a.cmd == "learn":
         learn(a.scan)
+    elif a.cmd == "flashed":
+        if a.set is None:
+            show_flashed()
+        else:
+            set_flashed(a.set or None, a.side)
     elif a.cmd == "fetch":
         fetch(a.branch)
     elif a.cmd == "send":

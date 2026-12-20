@@ -149,6 +149,7 @@ final class Crosses: NSObject, NSMenuDelegate, CBCentralManagerDelegate, CBPerip
         } else {
             line("Teclado não conectado ao Mac")
         }
+        if let n = FirmwareLag.behind() { line("F" + FirmwareLag.text(n).dropFirst()) } // the map is ahead of the keyboard
         menu.addItem(.separator())
         let keymap = menu.addItem(withTitle: "Mapa de teclas…", action: #selector(KeymapWindow.show), keyEquivalent: "k")
         keymap.keyEquivalentModifierMask = [.control, .option] // the global hot key (KeymapWindow.swift)

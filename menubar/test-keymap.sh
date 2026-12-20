@@ -50,4 +50,37 @@ echo "ok missing file: $(cat "$tmp/err")"
 # name, so a running Menubar.app does not open or close its window
 MENUBAR_KEYMAP_TOGGLE=local.menubar.keymap.toggle.test "$tmp/menubar" --toggle-keymap || { echo "FAIL --toggle-keymap"; exit 1; }
 echo "ok --toggle-keymap"
+
+# firmware lag: commits that change the firmware between the SHA kb-ota recorded and the YAML repo's HEAD
+repo="$tmp/zmk"
+g() { git -C "$repo" -c user.name=t -c user.email=t@t -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@" >/dev/null; }
+mkdir -p "$repo/config" "$repo/img"
+git init -q "$repo"
+echo a > "$repo/config/crosses.keymap"; cp "$here/testdata/keymap-edge.yaml" "$repo/img/crosses.yaml"
+g add -A; g commit -qm base
+base=$(git -C "$repo" rev-parse HEAD)
+echo b > "$repo/config/crosses.keymap"; g commit -qam "keymap: change"
+echo c >> "$repo/img/crosses.yaml"; g commit -qam "keymap-drawer render"
+head=$(git -C "$repo" rev-parse HEAD)
+lag() { # lag <expected> <what> [flashed.json body]
+    if [ -n "${3:-}" ]; then printf '%s' "$3" > "$tmp/flashed.json"; else rm -f "$tmp/flashed.json"; fi
+    got=$(KB_OTA_FLASHED="$tmp/flashed.json" "$tmp/menubar" --firmware-lag "$repo/img/crosses.yaml")
+    [ "$got" = "$1" ] || { echo "FAIL firmware lag, $2: got $got, want $1"; exit 1; }
+    echo "ok firmware lag, $2: $got"
+}
+lag 1 "one firmware commit, the img/ render not counted" "{\"right\": {\"sha\": \"$base\"}}"
+lag 1 "a short SHA" "{\"right\": {\"sha\": \"$(echo "$base" | cut -c1-7)\"}}"
+lag 1 "the half furthest behind" "{\"left\": {\"sha\": \"$base\"}, \"right\": {\"sha\": \"$head\"}}"
+lag none "SHA = HEAD" "{\"left\": {\"sha\": \"$head\"}, \"right\": {\"sha\": \"$head\"}}"
+lag none "no record"
+lag none "unknown commit (sha null)" '{"right": {"sha": null}}'
+lag none "a SHA the repo does not have" '{"right": {"sha": "0123456789abcdef0123456789abcdef01234567"}}'
+lag none "unreadable record" 'not json'
+printf '{"right": {"sha": "%s"}}' "$base" > "$tmp/flashed.json"
+got=$(KB_OTA_FLASHED="$tmp/flashed.json" "$tmp/menubar" --firmware-lag "$here/testdata/keymap-edge.yaml")
+[ "$got" = none ] || { echo "FAIL firmware lag, a YAML in a repo without that SHA: $got"; exit 1; }
+echo "ok firmware lag, a YAML in a repo without that SHA: $got"
+mkdir "$tmp/render"
+out=$(KB_OTA_FLASHED="$tmp/flashed.json" KEYMAP_YAML="$repo/img/crosses.yaml" "$tmp/menubar" --render-keymap "$tmp/render")
+case "$out" in *"firmware atrás: 1 commit") echo "ok render with the warning: $out" ;; *) echo "FAIL render: $out"; exit 1 ;; esac
 echo "all keymap tests passed"

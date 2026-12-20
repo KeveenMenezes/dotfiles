@@ -2,7 +2,8 @@
 // window (⌃⌥K or the CROSSES menu; KeymapWindow.swift). Build and install: ./install.sh.
 // Development: `menubar --render DIR` writes the item images, the popups and the keymap window to PNGs (for
 // checking the look without clicking the menu bar) and exits; `--render-keymap DIR` only the keymap window;
-// `--dump-keymap [file]` prints the parsed keymap as JSON; `--selftest` checks the keymap parser and keys.
+// `--dump-keymap [file]` prints the parsed keymap as JSON; `--firmware-lag [file]` how many firmware commits the
+// keyboard is behind the file's repository (or "none"); `--selftest` checks the keymap parser and keys.
 // `menubar --toggle-keymap` asks the running app to open or close the keymap window (herdr's prefix+ctrl+k, the
 // keyboard's "mapa" key) and exits.
 import AppKit
@@ -122,6 +123,10 @@ if let i = args.firstIndex(of: "--dump-keymap") {
         FileHandle.standardError.write("menubar: \(error)\n".data(using: .utf8)!)
         exit(1)
     }
+}
+if let i = args.firstIndex(of: "--firmware-lag") {
+    print(FirmwareLag.behind(yaml: i + 1 < args.count ? args[i + 1] : Keymap.path).map(String.init) ?? "none")
+    exit(0)
 }
 if args.contains("--selftest") { exit(keymapSelftest() ? 0 : 1) }
 let delegate = App()

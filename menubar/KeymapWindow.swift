@@ -90,6 +90,7 @@ final class KeymapView: NSView {
 
     var keymap: Keymap? { didSet { rebuild() } }
     var error: String? { didSet { rebuild() } }
+    var lag: Int? { didSet { needsDisplay = true } } // firmware commits the keyboard lacks (Firmware.swift)
     private(set) var index = 0
     var onClose: () -> Void = {}
     var solidBackground = false { didSet { needsDisplay = true } } // `--render`: see Obsidian.tint
@@ -235,6 +236,7 @@ final class KeymapView: NSView {
             plate(NSPoint(x: x0, y: Self.boardTop), right: false)
             plate(NSPoint(x: x0 + Self.halfW + Self.mid, y: Self.boardTop), right: true)
             hint("←  →   ·   1–\(min(names.count, 9))   ·   esc", y: hintY)
+            if let lag { lagNote(FirmwareLag.text(lag), y: hintY) }
         } else {
             let msg = NSAttributedString(string: error ?? "Carregando…", attributes: [
                 .font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: Obsidian.white(0.55),
@@ -244,6 +246,15 @@ final class KeymapView: NSView {
             msg.draw(with: box, options: [.usesLineFragmentOrigin])
             hint("esc", y: hintY)
         }
+    }
+
+    // "firmware atrás: N commits": small, amber, at the right end of the hint line — the map shows keys the
+    // keyboard does not have yet.
+    private func lagNote(_ s: String, y: CGFloat) {
+        let a = NSAttributedString(string: s, attributes: [
+            .font: NSFont.systemFont(ofSize: 11, weight: .medium), .kern: 0.6, .foregroundColor: Obsidian.amber.withAlphaComponent(0.8),
+        ])
+        a.draw(at: NSPoint(x: (bounds.width - Self.margin - a.size().width).rounded(), y: y))
     }
 
     private func hint(_ s: String, y: CGFloat) {
@@ -703,6 +714,7 @@ final class KeymapWindow: NSObject, NSWindowDelegate {
             let k = try Keymap.load()
             view.error = nil
             view.keymap = k
+            view.lag = FirmwareLag.behind()
             if let c = current, let i = k.names.firstIndex(of: c) { view.select(i, animated: false) }
         } catch {
             view.keymap = nil
@@ -765,6 +777,7 @@ final class KeymapWindow: NSObject, NSWindowDelegate {
         w.backgroundColor = .clear
         w.contentView = v
         do { v.keymap = try Keymap.load() } catch { v.error = "\(error)" }
+        v.lag = FirmwareLag.behind()
         let names = v.keymap?.names ?? ["error"]
         for (i, name) in names.enumerated() {
             if v.keymap != nil { v.select(i, animated: false) }
@@ -773,7 +786,7 @@ final class KeymapWindow: NSObject, NSWindowDelegate {
             v.cacheDisplay(in: v.bounds, to: rep)
             writePNG(rep, "\(dir)/keymap-\(name).png")
         }
-        print("keymap: \(names.joined(separator: ", "))\(v.error.map { " — \($0)" } ?? "")")
+        print("keymap: \(names.joined(separator: ", "))\(v.error.map { " — \($0)" } ?? "")\(v.lag.map { " · " + FirmwareLag.text($0) } ?? "")")
     }
 }
 
