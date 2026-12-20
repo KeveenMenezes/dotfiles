@@ -103,8 +103,10 @@ nmap <leader>dB <Action>(EditBreakpoint)
 nmap <leader>dx <Action>(Debugger.RemoveAllBreakpoints)
 nmap <leader>dE <Action>(ViewBreakpoints)
 nmap <leader>dA <Action>(XDebugger.AttachToProcess)
-" Run/Continue: starts the selected configuration under the debugger; while debugging, <leader>dc resumes
-nmap <leader>dc <Action>(Resume)
+" <leader>dc starts the selected configuration under the debugger (Debug); Rider's Resume works only inside a session,
+" so continuing is <leader>dr (LazyVim's dr is the dap REPL, which Rider does not have)
+nmap <leader>dc <Action>(Debug)
+nmap <leader>dr <Action>(Resume)
 nmap <leader>dd <Action>(ChooseDebugConfiguration)
 nmap <leader>dR <Action>(Rerun)
 nmap <leader>dC <Action>(RunToCursor)

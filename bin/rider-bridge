@@ -110,7 +110,12 @@ def nvim_socket(pid):
 
 
 def nvim_remote(sock, expr):
-    r = subprocess.run(["nvim", "--server", sock, "--remote-expr", expr], capture_output=True, text=True, timeout=5)
+    """True when that nvim ran `expr`; a busy/blocked nvim (5 s) or a missing nvim counts as no."""
+    try:
+        r = subprocess.run(["nvim", "--server", sock, "--remote-expr", expr], capture_output=True, text=True,
+                           timeout=float(os.environ.get("RIDER_BRIDGE_NVIM_TIMEOUT") or 5))
+    except (subprocess.TimeoutExpired, OSError):
+        return False
     return r.returncode == 0
 
 
@@ -121,17 +126,29 @@ def vim_str(s):
 # --- macOS -------------------------------------------------------------------------------------------------------
 
 
+# The text goes to AppleScript as arguments (on run argv), never inside the script: AppleScript string literals have no
+# \u escapes, so quoting with json.dumps breaks on "—" or any accent.
+NOTIFY_SCRIPT = """on run argv
+    display notification (item 1 of argv) with title "Rider"
+end run"""
+
+CHOOSE_SCRIPT = """on run argv
+    set theItems to items 2 thru -1 of argv
+    set picked to choose from list theItems with prompt (item 1 of argv) default items {item 1 of theItems}
+    if picked is false then return ""
+    return item 1 of picked
+end run"""
+
+
 def notify(msg):
-    script = f"display notification {json.dumps(msg)} with title \"Rider\""
-    subprocess.run(["osascript", "-e", script], capture_output=True)
+    subprocess.run(["osascript", "-e", NOTIFY_SCRIPT, msg], capture_output=True)
 
 
 def choose(items, prompt):
     """A macOS list to pick one from (the .sln name shown, the path returned); None when cancelled."""
     names = [f"{os.path.basename(p)} — {short(os.path.dirname(p))}" for p in items]
-    lst = "{" + ", ".join(json.dumps(n) for n in names) + "}"
-    script = f"choose from list {lst} with prompt {json.dumps(prompt)} default items {{{json.dumps(names[0])}}}"
-    out = subprocess.run(["osascript", "-e", script], capture_output=True, text=True).stdout.strip()
+    out = subprocess.run(["osascript", "-e", CHOOSE_SCRIPT, prompt, *names], capture_output=True, text=True).stdout
+    out = out.rstrip("\n")
     return items[names.index(out)] if out in names else None
 
 

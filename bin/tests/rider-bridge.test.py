@@ -14,7 +14,7 @@ import threading
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BRIDGE = os.path.join(HERE, "..", "rider-bridge")
+BRIDGE = os.environ.get("RIDER_BRIDGE_UNDER_TEST") or os.path.join(HERE, "..", "rider-bridge")
 
 
 class FakeHerdr:
@@ -73,9 +73,14 @@ class Bridge(unittest.TestCase):
         for name in ("nvim", "osascript", "open", "herdr", "rider", "pgrep"):
             body = f'#!/bin/bash\necho "{name} $*" >>"{self.log}"\n'
             if name == "nvim":
-                body += 'exit ${NVIM_RC:-0}\n'
+                body += '[ -n "$NVIM_SLEEP" ] && sleep "$NVIM_SLEEP"\n'
             if name == "osascript":
-                body += 'echo "${CHOICE:-}"\n'
+                # the script is compiled for real (osacompile, nothing runs): a syntax error fails like osascript does
+                body += (f'/usr/bin/osacompile -o "{self.tmp}/c.scpt" -e "$2" 2>>"{self.log}" || '
+                         '{ echo "osascript: syntax error" >>"' + self.log + '"; exit 1; }\n'
+                         'echo "${CHOICE:-}"\n')
+            if name == "nvim":
+                body += 'exit ${NVIM_RC:-0}\n'
             p = os.path.join(self.fake, name)
             with open(p, "w") as f:
                 f.write(body)
@@ -159,12 +164,17 @@ class Bridge(unittest.TestCase):
         self.assertIn(f"rider {os.path.join(self.repo, 'App.sln')}", self.calls())
 
     def test_here_several_sln_asks_and_opens_the_choice(self):
-        open(os.path.join(self.repo, "Other.sln"), "w").close()
-        self.serve([{"pane_id": "w1:p1", "workspace_id": "w1", "focused": True, "foreground_cwd": self.repo}])
-        choice = f"Other.sln — {self.repo}"
+        # a folder with an accent and the " — " separator: the list must still compile as AppleScript
+        acc = os.path.join(self.task, "repo-ação")
+        os.makedirs(acc)
+        open(os.path.join(acc, "Other.sln"), "w").close()
+        self.serve([{"pane_id": "w1:p1", "workspace_id": "w1", "focused": True, "foreground_cwd": self.task}])
+        choice = f"Other.sln — {acc}"
         self.assertEqual(self.run_bridge("here", CHOICE=choice), 0, self.err)
-        self.assertIn("osascript -e choose from list", self.calls())
-        self.assertIn(f"rider {os.path.join(self.repo, 'Other.sln')}", self.calls())
+        self.assertIn("choose from list", self.calls())
+        self.assertIn(choice, self.calls())
+        self.assertNotIn("syntax error", self.calls())
+        self.assertIn(f"rider {os.path.join(acc, 'Other.sln')}", self.calls())
 
     def test_here_several_sln_cancelled_opens_nothing(self):
         open(os.path.join(self.repo, "Other.sln"), "w").close()
@@ -178,6 +188,23 @@ class Bridge(unittest.TestCase):
         self.assertIn("display notification", self.calls())
         self.assertIn("no .sln", self.err)
         self.assertNotIn("rider ", self.calls())
+
+    def test_notification_with_accents_compiles(self):
+        acc = os.path.join(self.tmp, "sem-solução")
+        os.makedirs(acc)
+        self.serve([{"pane_id": "w1:p1", "workspace_id": "w1", "focused": True, "foreground_cwd": acc}])
+        self.assertEqual(self.run_bridge("here"), 1)
+        self.assertIn("display notification", self.calls())
+        self.assertNotIn("syntax error", self.calls())
+
+    def test_nvim_busy_times_out_and_opens_a_new_tab(self):
+        self.serve([{"pane_id": "w1:p1", "workspace_id": "w1", "focused": False, "foreground_cwd": self.repo}],
+                   {"w1:p1": [{"pid": 101, "name": "nvim", "argv0": "nvim"}]})
+        self.nvim_server(101)
+        self.assertEqual(self.run_bridge("nvim", self.cs, "3", "1", NVIM_SLEEP="2", RIDER_BRIDGE_NVIM_TIMEOUT="0.5"), 0,
+                         self.err)
+        self.assertNotIn("Traceback", self.err)
+        self.assertIn("pane run", self.calls())
 
     def test_here_without_herdr_notifies(self):
         self.assertEqual(self.run_bridge("here"), 1)
