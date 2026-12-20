@@ -3,6 +3,7 @@
 -- Add any additional keymaps here
 local dotnet = require("config.dotnet")
 local sonar = require("config.sonar")
+local rider = require("config.rider")
 
 _G.toggle_dbee = function()
   local dbee = require("dbee")
@@ -95,6 +96,7 @@ vim.keymap.set("n", "<leader>od", function()
 end, { desc = "LazyDocker" })
 vim.keymap.set("n", "<leader>os", sonar.scan, { desc = "Sonar Scan" })
 vim.keymap.set("n", "<leader>oS", sonar.doctor, { desc = "Sonar Doctor" })
+rider.setup()
 vim.keymap.set("n", "<leader>go", function()
   Snacks.picker.git_branches()
 end, { desc = "Git Branches" })

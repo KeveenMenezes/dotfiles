@@ -1,6 +1,6 @@
 config-version = 2
 # 4/5/6 are Chrome profiles (scripts/chrome-profile.sh): personal = Keveen, client = Keveen (Wiipo), work = Raro
-persistent-workspaces = ['code', 'infra', 'term', 'personal', 'client', 'work', 'observability', 'obsidian', 'scratch']
+persistent-workspaces = ['code', 'infra', 'rider', 'personal', 'client', 'work', 'observability', 'obsidian', 'scratch']
 
 after-startup-command = [
     'exec-and-forget open -a Ghostty',
@@ -87,6 +87,11 @@ run = 'move-node-to-workspace personal'
 if.app-name-regex-substring = 'Obsidian'
 run = 'move-node-to-workspace obsidian'
 
+# Rider (and its dialogs) to its own workspace; :Rider / <leader>or in nvim opens it there
+[[on-window-detected]]
+if.app-id = 'com.jetbrains.rider'
+run = 'move-node-to-workspace rider'
+
 [[on-window-detected]]
 if.app-id = 'com.spotify.client'
 run = 'move-node-to-workspace scratch'
@@ -105,7 +110,7 @@ alt-l = 'focus right'
 # ctrl+alt+⌘+V is not here: it is Vorssaint's clipboard history shortcut (set in Vorssaint).
 ctrl-alt-cmd-1 = 'workspace code'
 ctrl-alt-cmd-2 = 'workspace infra'
-ctrl-alt-cmd-3 = 'workspace term'
+ctrl-alt-cmd-3 = 'workspace rider'
 ctrl-alt-cmd-4 = 'exec-and-forget ~/dotfiles/aerospace/scripts/chrome-profile.sh personal Keveen'
 ctrl-alt-cmd-5 = "exec-and-forget ~/dotfiles/aerospace/scripts/chrome-profile.sh client 'Keveen (Wiipo)'"
 ctrl-alt-cmd-6 = 'exec-and-forget ~/dotfiles/aerospace/scripts/chrome-profile.sh work Raro'
@@ -179,7 +184,7 @@ esc = 'mode main'
 # Each letter sits where its workspace's key is on the Fluxo layer (same position on the base layer)
 g = ['move-node-to-workspace code --focus-follows-window', 'mode main']
 m = ['move-node-to-workspace infra --focus-follows-window', 'mode main']
-b = ['move-node-to-workspace term --focus-follows-window', 'mode main']
+b = ['move-node-to-workspace rider --focus-follows-window', 'mode main']
 s = ['move-node-to-workspace personal --focus-follows-window', 'mode main']
 t = ['move-node-to-workspace client --focus-follows-window', 'mode main']
 n = ['move-node-to-workspace work --focus-follows-window', 'mode main']
