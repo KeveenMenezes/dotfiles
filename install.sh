@@ -264,11 +264,17 @@ fi
 # Rider: `rider` on the PATH, rider-bridge (Rider ⇄ the herdr panes: `here` opens the focused pane's .sln or nvim
 # file:line, `nvim FILE LINE COL` goes back to the worktree's nvim), IdeaVim (~/.ideavimrc), the External Tool
 # Dotfiles/nvim and the keymap "Dotfiles" (⌃⇧⌘N), the MCP Server switched on and registered in the work Claude.
-# Rider rewrites options/*.xml, so they are written only with Rider closed: mcpServer.xml when absent, and
+# Rider rewrites options/*.xml, so they are written only with Rider closed: mcpServer.xml when absent or without
+# enableMcpServer=true and mcpServerPort=64482 (those two options set, the others kept), and
 # options/mac/keymap.xml (the active keymap, per OS) when absent or still on Visual Studio OSX, the keymap Dotfiles extends.
 create_symlink "$DOTFILES_DIR/bin/rider-bridge" "$HOME/.local/bin/rider-bridge"
 create_symlink "$DOTFILES_DIR/rider/ideavimrc" "$HOME/.ideavimrc"
 RIDER_APP=/Applications/Rider.app
+RIDER_MCP_PORT=64482
+rider_mcp_ok() {
+    grep -q 'name="enableMcpServer" value="true"' "$1" 2>/dev/null &&
+        grep -q "name=\"mcpServerPort\" value=\"$RIDER_MCP_PORT\"" "$1"
+}
 if [ -d "$RIDER_APP" ]; then
     echo -e "\n${GREEN}🧭 Setting up Rider...${NC}"
     create_symlink "$RIDER_APP/Contents/MacOS/rider" "$HOME/.local/bin/rider"
@@ -279,7 +285,27 @@ if [ -d "$RIDER_APP" ]; then
         # a running Rider never reads options/ again and rewrites it on exit: options and plugins only with it closed
         if ! pgrep -qf "$RIDER_APP/Contents/MacOS"; then
             mkdir -p "$RIDER_CFG/options"
-            [ -e "$RIDER_CFG/options/mcpServer.xml" ] || cp "$DOTFILES_DIR/rider/mcpServer.xml" "$RIDER_CFG/options/mcpServer.xml"
+            RIDER_MCP_XML="$RIDER_CFG/options/mcpServer.xml"
+            if [ ! -e "$RIDER_MCP_XML" ]; then
+                cp "$DOTFILES_DIR/rider/mcpServer.xml" "$RIDER_MCP_XML"
+            elif ! rider_mcp_ok "$RIDER_MCP_XML"; then
+                /usr/bin/python3 -I - "$RIDER_MCP_XML" "$RIDER_MCP_PORT" <<'EOF'
+import sys, xml.etree.ElementTree as ET
+path, port = sys.argv[1:]
+tree = ET.parse(path)
+comp = tree.getroot().find("component[@name='McpServerSettings']")
+if comp is None:
+    comp = ET.SubElement(tree.getroot(), "component", name="McpServerSettings")
+for name, value in (("enableMcpServer", "true"), ("mcpServerPort", port)):
+    opt = comp.find(f"option[@name='{name}']")
+    if opt is None:
+        opt = ET.SubElement(comp, "option", name=name)
+    opt.set("value", value)
+ET.indent(tree, "  ")
+tree.write(path)
+EOF
+                echo -e "${GREEN}✓ Rider MCP Server: enabled on port $RIDER_MCP_PORT${NC}"
+            fi
             mkdir -p "$RIDER_CFG/options/mac"
             RIDER_KEYMAP="$RIDER_CFG/options/mac/keymap.xml"
             if [ ! -e "$RIDER_KEYMAP" ] || grep -q 'active_keymap name="Visual Studio OSX"' "$RIDER_KEYMAP"; then
@@ -293,10 +319,12 @@ if [ -d "$RIDER_APP" ]; then
             [ -n "$missing" ] && "$RIDER_APP/Contents/MacOS/rider" installPlugins $missing
         else
             echo -e "${YELLOW}⚠️  Rider is open: its options (keymap Dotfiles, MCP Server on) and plugins (IdeaVIM, Claude Code) are set on the next run with it closed${NC}"
+            rider_mcp_ok "$RIDER_CFG/options/mcpServer.xml" ||
+                echo -e "${YELLOW}⚠️  Rider's MCP Server is off or not on port $RIDER_MCP_PORT: the rider MCP fails until install.sh runs with Rider closed${NC}"
         fi
     fi
     # Rider's MCP Server (streamable HTTP; 64482 is Rider's port, pinned in mcpServer.xml) in the work account, user scope
-    RIDER_MCP=http://127.0.0.1:64482/stream
+    RIDER_MCP=http://127.0.0.1:$RIDER_MCP_PORT/stream
     if [ -d "$HOME/.claude-wiipo" ] && command -v claude >/dev/null 2>&1; then
         if ! CLAUDE_CONFIG_DIR="$HOME/.claude-wiipo" claude mcp get rider 2>/dev/null | grep -qF "$RIDER_MCP"; then
             CLAUDE_CONFIG_DIR="$HOME/.claude-wiipo" claude mcp remove -s user rider >/dev/null 2>&1 || true
