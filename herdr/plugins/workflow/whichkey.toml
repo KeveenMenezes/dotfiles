@@ -140,30 +140,30 @@ native = "next_tab"
 # ── tasks (baton: Epic → Task → role agents) ───────────────────────────────
 # One workspace per epic: a "control" tab (controller agent) and one tab per task with its role agents.
 # The "current task" is the focused pane's: by folder or tab name (task-current.sh).
-[T]
+[e]
 desc = "tasks"
 
-[T.t]
+[e.t]
 desc = "task hub: all tasks and epics"
 bind = "prefix+ctrl+t"
 
-[T.n]
+[e.n]
 desc = "new task (ticket, title, repos)"
 tool = 'baton new-wizard || read -rp "enter to close " _'
 width = "80%"
 height = "70%"
 
-[T.c]
+[e.c]
 desc = "capture to the task log"
 bind = "prefix+ctrl+n"
 
-[T.a]
+[e.a]
 desc = "add a repository to the task"
 tool = 'if id=$("$WK_DIR/task-current.sh") && r=$("$WK_DIR/task-current.sh" repos "$id" | fzf --layout=reverse --prompt "repository for $id › "); then baton add-repo "$id" "$r"; fi; read -rp "enter to close " _'
 width = "80%"
 height = "70%"
 
-[T.i]
+[e.i]
 desc = "new task from an issue"
 prompt = "Issue (owner/repo number):"
 pattern = '[\w.-]+/[\w.-]+ +\d+'
@@ -171,7 +171,7 @@ tool = 'set -f; baton new-from-issue $WK_INPUT || read -rp "enter to close " _'
 width = "80%"
 height = "70%"
 
-[T.r]
+[e.r]
 desc = "review a PR (task's reviewer agent)"
 prompt = "PR (owner/repo number):"
 pattern = '[\w.-]+/[\w.-]+ +\d+'
@@ -179,25 +179,25 @@ tool = 'set -f; baton review $WK_INPUT --review || read -rp "enter to close " _'
 width = "80%"
 height = "60%"
 
-[T.s]
+[e.s]
 desc = "stage of this task (build/check/ship/done)"
 tool = '"$WK_DIR/task-keys.sh" stage; read -rp "enter to close " _'
 width = "80%"
 height = "50%"
 
-[T.y]
+[e.y]
 desc = "approve this task's plan (gate 1)"
 tool = '"$WK_DIR/task-keys.sh" approve; read -rp "enter to close " _'
 width = "80%"
 height = "50%"
 
-[T.x]
+[e.x]
 desc = "close this task (baton asks y/N)"
 tool = '"$WK_DIR/task-keys.sh" close; read -rp "enter to close " _'
 width = "80%"
 height = "70%"
 
-[T.X]
+[e.X]
 desc = "sweep: close done tasks (size on disk)"
 tool = '"$WK_DIR/task-keys.sh" sweep; read -rp "enter to close " _'
 width = "90%"

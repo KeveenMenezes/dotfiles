@@ -185,17 +185,17 @@ below, `prefix` = `ctrl+b`.
 | `ctrl+a t 5` | tab 5 |
 | `ctrl+a t a` | previous tab |
 | `ctrl+a t p` | next tab |
-| `ctrl+a T` | **tasks** |
-| `ctrl+a T t` | task hub: all tasks and epics (`^b ^t`) |
-| `ctrl+a T n` | new task (ticket, title, repos) |
-| `ctrl+a T c` | capture to the task log (`^b ^n`) |
-| `ctrl+a T a` | add a repository to the task |
-| `ctrl+a T i` | new task from an issue |
-| `ctrl+a T r` | review a PR (task's reviewer agent) |
-| `ctrl+a T s` | stage of this task (build/check/ship/done) |
-| `ctrl+a T y` | approve this task's plan (gate 1) |
-| `ctrl+a T x` | close this task (baton asks y/N) |
-| `ctrl+a T X` | sweep: close done tasks (size on disk) |
+| `ctrl+a e` | **tasks** |
+| `ctrl+a e t` | task hub: all tasks and epics (`^b ^t`) |
+| `ctrl+a e n` | new task (ticket, title, repos) |
+| `ctrl+a e c` | capture to the task log (`^b ^n`) |
+| `ctrl+a e a` | add a repository to the task |
+| `ctrl+a e i` | new task from an issue |
+| `ctrl+a e r` | review a PR (task's reviewer agent) |
+| `ctrl+a e s` | stage of this task (build/check/ship/done) |
+| `ctrl+a e y` | approve this task's plan (gate 1) |
+| `ctrl+a e x` | close this task (baton asks y/N) |
+| `ctrl+a e X` | sweep: close done tasks (size on disk) |
 | `ctrl+a p` | **panes** |
 | `ctrl+a p v` | split right |
 | `ctrl+a p s` | split down |
@@ -402,12 +402,12 @@ What this repo adds for this machine:
   `baton watch install` (the launchd agent `dev.task.watch`, log `~/Library/Logs/task-watch.log`) and `baton doctor
   hooks --apply` (every task and epic folder's `.claude/settings.json` to `baton hook …`). `uninstall.sh` stops the
   daemon and removes the links.
-- **herdr:** `ctrl+a T t` is the hub (`baton pick`, a popup), `ctrl+a T c` captures to the task's Log (`baton
-  capture`); the which-key `T` menu (`herdr/plugins/workflow/whichkey.toml`) has new task, add repository (the
+- **herdr:** `ctrl+a e t` is the hub (`baton pick`, a popup), `ctrl+a e c` captures to the task's Log (`baton
+  capture`); the which-key `e` menu (`herdr/plugins/workflow/whichkey.toml`) has new task, add repository (the
   space's clones from `baton config spaces --json`), task of an issue and review a PR; `task-current.sh` finds the
   focused pane's task or epic with `baton list --json`. For the focused task, `task-keys.sh` (tests:
-  `bash herdr/plugins/workflow/tests/task-keys.test.sh`): `T s` picks the stage in fzf (`baton stage`), `T y`
-  approves the plan (`baton approve`), `T x` closes it (baton lists the worktrees and asks y/N); `T X` sweeps the
+  `bash herdr/plugins/workflow/tests/task-keys.test.sh`): `e s` picks the stage in fzf (`baton stage`), `e y`
+  approves the plan (`baton approve`), `e x` closes it (baton lists the worktrees and asks y/N); `e X` sweeps the
   `done` tasks not closed yet (any epic, each folder's size on disk, biggest first, `tab` marks several), asks once
   for the batch and closes them one by one with `--yes`, ending with how many closed and which failed (a dirty
   worktree or a working agent keeps a task open). A task opened from the gh-dash popup closes the popup

@@ -1,5 +1,5 @@
 #!/bin/bash
-# The which-key's task leaves (ctrl+a T …) for the focused pane's task (task-current.sh); they run in a tool popup:
+# The which-key's task leaves (ctrl+a e …) for the focused pane's task (task-current.sh); they run in a tool popup:
 #   task-keys.sh stage     picks the stage (fzf: build/check/ship/done) → baton stage <id> <stage>
 #   task-keys.sh approve   gate 1 → baton approve <id>
 #   task-keys.sh close     baton close <id>: baton lists the worktrees and asks y/N itself (no --yes)

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for task-keys.sh (ctrl+a T s/y/x/X) with a fake baton and a fake fzf in PATH; nothing real is touched.
+# Tests for task-keys.sh (ctrl+a e s/y/x/X) with a fake baton and a fake fzf in PATH; nothing real is touched.
 #   bash herdr/plugins/workflow/tests/task-keys.test.sh
 set -uo pipefail
 

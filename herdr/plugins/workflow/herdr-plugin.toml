@@ -60,7 +60,7 @@ command = ["bash", "whichkey-open.sh", "t"]
 [[actions]]
 id = "whichkey-tasks"
 title = "Command menu: tasks"
-command = ["bash", "whichkey-open.sh", "T"]
+command = ["bash", "whichkey-open.sh", "e"]
 [[actions]]
 id = "whichkey-panes"
 title = "Command menu: panes"

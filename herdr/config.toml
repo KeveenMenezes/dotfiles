@@ -187,7 +187,7 @@ type = "plugin_action"
 command = "keveen.workflow.whichkey"
 description = "command menu (which-key)"
 
-# which-key straight in a group: ctrl+alt+shift+<letter> = ctrl+a <letter> in one chord; tasks (ctrl+a T) is
+# which-key straight in a group: ctrl+alt+shift+<letter> = ctrl+a <letter> in one chord; tasks (ctrl+a e) is
 # ctrl+alt+shift+x, because shift is already part of the chord. ctrl+alt+shift (no app uses it) and not plain
 # ctrl+alt, which any new app may grab globally.
 # The keyboard sends them by holding ⌘ (right outer thumb) and pressing the group letter (tasks: the ctrl+a key);
