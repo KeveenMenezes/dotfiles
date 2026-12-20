@@ -70,7 +70,7 @@ class Bridge(unittest.TestCase):
         os.makedirs(self.fake)
         os.makedirs(os.path.join(self.rundir, "x1"))
         # every fake logs "<name> <args>"; nvim fails when NVIM_RC says so
-        for name in ("nvim", "osascript", "open", "herdr", "rider", "pgrep"):
+        for name in ("nvim", "osascript", "open", "herdr", "rider", "pgrep", "lsof"):
             body = f'#!/bin/bash\necho "{name} $*" >>"{self.log}"\n'
             if name == "nvim":
                 body += '[ -n "$NVIM_SLEEP" ] && sleep "$NVIM_SLEEP"\n'
@@ -146,6 +146,26 @@ class Bridge(unittest.TestCase):
             f.write('[[ "$*" == "-P 100" ]] && echo 101\n')
         self.assertEqual(self.run_bridge("here"), 0, self.err)
         self.assertIn("nvim.101.0 --remote-expr", self.calls())
+
+    def restarted_nvim(self, tui=100, server=555, decoy=777):
+        """After :restart: the server is a new nvim --embed (ppid 1), not the TUI's child; the TUI reaches it
+        through a unix socket. A decoy server is connected to someone else."""
+        self.nvim_server(server)
+        self.nvim_server(decoy)
+        with open(os.path.join(self.fake, "lsof"), "a") as f:
+            f.write(f'[[ "$*" == *"-p {tui}" ]] && printf "p{tui}\\nf11\\nd0x8dfa\\nn->0xD766\\n"\n'
+                    f'[[ "$*" == *"-p {server},{decoy}" ]] && printf "p{server}\\nf9\\nd0xd766\\nn{self.rundir}/x1/nvim.{server}.0\\n'
+                    f'p{decoy}\\nf9\\nd0x1234\\nn->0x9999\\n"\n'
+                    'exit 0\n')
+        return os.path.join(self.rundir, "x1", f"nvim.{server}.0")
+
+    def test_here_nvim_server_after_restart_found_by_its_unix_peer(self):
+        self.serve([{"pane_id": "w1:p1", "workspace_id": "w1", "focused": True}],
+                   {"w1:p1": [{"pid": 100, "name": "nvim", "cwd": self.repo}]})
+        sock = self.restarted_nvim()
+        self.assertEqual(self.run_bridge("here"), 0, self.err)
+        self.assertIn(f"nvim --server {sock} --remote-expr v:lua.require'config.rider'.open()", self.calls())
+        self.assertNotIn("nvim.777.0", self.calls())
 
     def test_here_shell_pane_opens_the_sln_above(self):
         self.serve([{"pane_id": "w1:p2", "workspace_id": "w1", "focused": True, "foreground_cwd": os.path.join(self.repo, "src")}])
@@ -228,6 +248,16 @@ class Bridge(unittest.TestCase):
         self.assertEqual(self.herdr.methods(), ["pane.focus"])
         self.assertIn(("pane.focus", {"pane_id": "w1:p3"}), self.herdr.calls)
         self.assertIn("open -a Ghostty", self.calls())
+
+    def test_nvim_restarted_nvim_is_reused_not_a_new_tab(self):
+        self.serve([{"pane_id": "w1:p3", "workspace_id": "w1", "cwd": self.repo}],
+                   {"w1:p3": [{"pid": 100, "name": "nvim", "cwd": self.repo}]})
+        sock = self.restarted_nvim()
+        self.assertEqual(self.run_bridge("nvim", self.cs, "10"), 0, self.err)
+        self.assertIn(f"nvim --server {sock} --remote-expr", self.calls())
+        self.assertNotIn("tab.create", [m for m, _ in self.herdr.calls])
+        self.assertIn(("pane.focus", {"pane_id": "w1:p3"}), self.herdr.calls)
+        self.assertNotIn("pane run", self.calls())
 
     def test_nvim_in_the_task_folder_counts(self):
         self.serve([{"pane_id": "w1:p3", "workspace_id": "w1", "focused": False, "foreground_cwd": self.task}],

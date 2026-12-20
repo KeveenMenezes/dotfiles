@@ -18,6 +18,7 @@ import glob
 import json
 import os
 import socket
+import shutil
 import subprocess
 import sys
 
@@ -96,8 +97,28 @@ def nvim_rundir():
     return os.path.join(tmp or "/tmp", f"nvim.{os.environ.get('USER') or os.path.basename(HOME)}")
 
 
+def lsof_unix(pids):
+    """{pid: [(address, name)]} of the unix sockets of those processes (lsof -F: p pid, d address, n path or ->peer)."""
+    lsof = shutil.which("lsof") or "/usr/sbin/lsof"
+    out = subprocess.run([lsof, "-a", "-U", "-F", "pdn", "-p", ",".join(map(str, pids))],
+                         capture_output=True, text=True).stdout  # exits 1 when some pid has none: the rest still counts
+    socks, pid, addr = {}, None, None
+    for line in out.splitlines():
+        tag, val = line[:1], line[1:]
+        if tag == "p":
+            pid = val
+            socks.setdefault(pid, [])
+        elif tag == "d":
+            addr = val.lower()
+        elif tag == "n" and pid:
+            socks[pid].append((addr, val))
+    return socks
+
+
 def nvim_socket(pid):
-    """The server socket of the nvim whose TUI is `pid` (the server is usually its child, nvim --embed)."""
+    """The server socket of the nvim whose TUI is `pid`. The server is usually the TUI itself or its child
+    (nvim --embed); after :restart it is a new --embed process the TUI is no longer the parent of (ppid 1),
+    reached through a unix socket: then it is the server whose end of a connection is the TUI's peer."""
     pids = [str(pid)]
     out = subprocess.run(["pgrep", "-P", str(pid)], capture_output=True, text=True).stdout
     pids += out.split()
@@ -106,6 +127,19 @@ def nvim_socket(pid):
         found = glob.glob(os.path.join(glob.escape(rundir), "*", f"nvim.{p}.0"))
         if found:
             return found[0]
+    servers = {}
+    for path in glob.glob(os.path.join(glob.escape(rundir), "*", "nvim.*.0")):
+        spid = os.path.basename(path).split(".")[1]
+        if spid.isdigit():
+            servers[spid] = path
+    if not servers:
+        return None
+    peers = {name[2:].lower() for _, name in lsof_unix([pid]).get(str(pid), []) if name.startswith("->")}
+    if not peers:
+        return None
+    for spid, socks in lsof_unix(sorted(servers)).items():
+        if spid in servers and any(addr in peers for addr, _ in socks):
+            return servers[spid]
     return None
 
 
