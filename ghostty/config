@@ -30,6 +30,3 @@ confirm-close-surface = false
 
 # Selecting with the mouse copies to the macOS clipboard (1.4.0 changed the default to "none").
 copy-on-select = clipboard
-
-# ⌘E goes to herdr, which opens the which-key tasks group (herdr/config.toml); Ghostty's default was search_selection.
-keybind = super+e=unbind

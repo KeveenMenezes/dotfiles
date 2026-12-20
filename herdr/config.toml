@@ -188,9 +188,9 @@ command = "keveen.workflow.whichkey"
 description = "command menu (which-key)"
 
 # which-key straight in a group: ctrl+alt+shift+<letter> = ctrl+a <letter> in one chord; tasks (ctrl+a e) is
-# ctrl+alt+shift+x, because shift is already part of the chord. ctrl+alt+shift (no app uses it) and not plain
+# ctrl+alt+shift+e and also ctrl+alt+shift+x (the keyboard's ctrl+a key). ctrl+alt+shift (no app uses it) and not plain
 # ctrl+alt, which any new app may grab globally.
-# The keyboard sends them by holding ⌘ (right outer thumb) and pressing the group letter (tasks: the ctrl+a key);
+# The keyboard sends them by holding ⌘ (right outer thumb) and pressing the group letter (tasks: E or the ctrl+a key);
 # tapping ⌘ is still ⌘.
 [[keys.command]]
 key = "ctrl+alt+shift+w"
@@ -210,10 +210,9 @@ type = "plugin_action"
 command = "keveen.workflow.whichkey-tasks"
 description = "command menu: tasks"
 
-# ⌘E as well (the Herdr layer's E, or a tap on ⌘ then E): the group letter, like the other groups. Ghostty lets
-# it through (keybind = super+e=unbind in ghostty/config; its default was search_selection).
+# and ctrl+alt+shift+e: the group letter, like the other groups (the Herdr layer's E).
 [[keys.command]]
-key = "cmd+e"
+key = "ctrl+alt+shift+e"
 type = "plugin_action"
 command = "keveen.workflow.whichkey-tasks"
 description = "command menu: tasks"
