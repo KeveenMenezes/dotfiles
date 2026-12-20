@@ -47,6 +47,7 @@ remove_symlink "$GHOSTTY_CONFIG_DIR/config" "Ghostty config"
 for t in prom-wiki catppuccin kanagawa gruvbox zenwritten; do
     remove_symlink "$GHOSTTY_CONFIG_DIR/themes/$t" "Ghostty $t theme"
 done
+remove_symlink "$GHOSTTY_CONFIG_DIR/shaders/cursor_warp.glsl" "Ghostty cursor shader"
 
 # Remove herdr configuration
 echo -e "\n${RED}🐑 Removing herdr configuration...${NC}"

@@ -83,6 +83,7 @@ create_symlink "$DOTFILES_DIR/ghostty/config" "$GHOSTTY_CONFIG_DIR/config"
 for t in prom-wiki catppuccin kanagawa gruvbox zenwritten; do
     create_symlink "$DOTFILES_DIR/ghostty/themes/$t" "$GHOSTTY_CONFIG_DIR/themes/$t"
 done
+create_symlink "$DOTFILES_DIR/ghostty/shaders/cursor_warp.glsl" "$GHOSTTY_CONFIG_DIR/shaders/cursor_warp.glsl"
 
 # herdr Configuration
 echo -e "\n${GREEN}🐑 Setting up herdr configuration...${NC}"
