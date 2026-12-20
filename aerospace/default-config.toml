@@ -121,6 +121,8 @@ ctrl-alt-cmd-m = 'mode move'
 ctrl-alt-cmd-f = 'fullscreen'
 ctrl-alt-cmd-b = 'workspace-back-and-forth'
 ctrl-alt-cmd-t = 'layout floating tiling'
+# equal sizes for every window of the workspace (Fluxo layer, next to resize)
+ctrl-alt-cmd-e = 'balance-sizes'
 # infra screen: then w (Wiipo) or p (personal), see [mode.infra.binding]
 ctrl-alt-cmd-shift-i = 'mode infra'
 

@@ -149,8 +149,8 @@ type = "pane"
 command = "~/dotfiles/herdr/plugins/workflow/yazi.sh"
 description = "yazi (files)"
 
-# keyboard map: the menu bar app's native window (menubar/KeymapWindow.swift, also on ⌃⌥K); the Fluxo layer's
-# "mapa" key sends this. type "shell" runs it detached: it only asks the running app to open or close the window.
+# keyboard map: the menu bar app's native window (menubar/KeymapWindow.swift); the keyboard's Base
+# "mapa" key sends ⌃⌥K straight to the app, this is the herdr shortcut for the same window. type "shell" runs it detached: it only asks the running app to open or close the window.
 [[keys.command]]
 key = "prefix+ctrl+k"
 type = "shell"
