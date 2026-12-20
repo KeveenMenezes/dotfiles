@@ -16,7 +16,7 @@ end
 function M.find_solutions(start)
   local first = vim.fs.find(function(name)
     return name:match("%.sln$")
-  end, { path = start, upward = true, limit = 1 })[1]
+  end, { path = start, upward = true, type = "file", limit = 1 })[1]
   if not first then
     return {}
   end
