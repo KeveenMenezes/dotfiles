@@ -182,8 +182,8 @@ height = "60%"
 [e.s]
 desc = "stage of this task (build/check/ship/done)"
 tool = '"$WK_DIR/task-keys.sh" stage; read -rp "enter to close " _'
-width = "80%"
-height = "50%"
+width = 56   # cells: 4 stages + header + prompt, then baton's one-line answer
+height = 12
 
 [e.y]
 desc = "approve this task's plan (gate 1)"
