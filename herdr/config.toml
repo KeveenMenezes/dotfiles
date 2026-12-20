@@ -210,6 +210,14 @@ type = "plugin_action"
 command = "keveen.workflow.whichkey-tasks"
 description = "command menu: tasks"
 
+# ⌘E as well (the Herdr layer's E, or a tap on ⌘ then E): the group letter, like the other groups. Ghostty lets
+# it through (keybind = super+e=unbind in ghostty/config; its default was search_selection).
+[[keys.command]]
+key = "cmd+e"
+type = "plugin_action"
+command = "keveen.workflow.whichkey-tasks"
+description = "command menu: tasks"
+
 [[keys.command]]
 key = "ctrl+alt+shift+p"
 type = "plugin_action"
