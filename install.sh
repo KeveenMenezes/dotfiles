@@ -264,7 +264,8 @@ fi
 # Rider: `rider` on the PATH, rider-bridge (Rider ⇄ the herdr panes: `here` opens the focused pane's .sln or nvim
 # file:line, `nvim FILE LINE COL` goes back to the worktree's nvim), IdeaVim (~/.ideavimrc), the External Tool
 # Dotfiles/nvim and the keymap "Dotfiles" (⌃⇧⌘N), the MCP Server switched on and registered in the work Claude.
-# Rider rewrites options/*.xml, so keymap.xml and mcpServer.xml are written only when absent and Rider is closed.
+# Rider rewrites options/*.xml, so they are written only with Rider closed: mcpServer.xml when absent, and
+# options/mac/keymap.xml (the active keymap, per OS) when absent or still on Visual Studio OSX, the keymap Dotfiles extends.
 create_symlink "$DOTFILES_DIR/bin/rider-bridge" "$HOME/.local/bin/rider-bridge"
 create_symlink "$DOTFILES_DIR/rider/ideavimrc" "$HOME/.ideavimrc"
 RIDER_APP=/Applications/Rider.app
@@ -278,9 +279,14 @@ if [ -d "$RIDER_APP" ]; then
         # a running Rider never reads options/ again and rewrites it on exit: options and plugins only with it closed
         if ! pgrep -qf "$RIDER_APP/Contents/MacOS"; then
             mkdir -p "$RIDER_CFG/options"
-            for opt in keymap mcpServer; do
-                [ -e "$RIDER_CFG/options/$opt.xml" ] || cp "$DOTFILES_DIR/rider/$opt.xml" "$RIDER_CFG/options/$opt.xml"
-            done
+            [ -e "$RIDER_CFG/options/mcpServer.xml" ] || cp "$DOTFILES_DIR/rider/mcpServer.xml" "$RIDER_CFG/options/mcpServer.xml"
+            mkdir -p "$RIDER_CFG/options/mac"
+            RIDER_KEYMAP="$RIDER_CFG/options/mac/keymap.xml"
+            if [ ! -e "$RIDER_KEYMAP" ] || grep -q 'active_keymap name="Visual Studio OSX"' "$RIDER_KEYMAP"; then
+                cp "$DOTFILES_DIR/rider/keymap.xml" "$RIDER_KEYMAP"
+            elif ! grep -q 'active_keymap name="Dotfiles"' "$RIDER_KEYMAP"; then
+                echo -e "${YELLOW}⚠️  Rider uses another keymap: ⌃⇧⌘N (back to nvim) needs the Dotfiles keymap (Settings → Keymap)${NC}"
+            fi
             missing=""
             [ -d "$RIDER_CFG/plugins/IdeaVIM" ] || missing="$missing IdeaVIM"
             [ -d "$RIDER_CFG/plugins/claude-code-jetbrains-plugin" ] || missing="$missing com.anthropic.code.plugin"
@@ -289,10 +295,13 @@ if [ -d "$RIDER_APP" ]; then
             echo -e "${YELLOW}⚠️  Rider is open: its options (keymap Dotfiles, MCP Server on) and plugins (IdeaVIM, Claude Code) are set on the next run with it closed${NC}"
         fi
     fi
-    # Rider's MCP Server (streamable HTTP, default port) in the work account, user scope
+    # Rider's MCP Server (streamable HTTP; 64482 is Rider's port, pinned in mcpServer.xml) in the work account, user scope
+    RIDER_MCP=http://127.0.0.1:64482/stream
     if [ -d "$HOME/.claude-wiipo" ] && command -v claude >/dev/null 2>&1; then
-        CLAUDE_CONFIG_DIR="$HOME/.claude-wiipo" claude mcp get rider >/dev/null 2>&1 ||
-            CLAUDE_CONFIG_DIR="$HOME/.claude-wiipo" claude mcp add -s user --transport http rider http://127.0.0.1:64342/stream
+        if ! CLAUDE_CONFIG_DIR="$HOME/.claude-wiipo" claude mcp get rider 2>/dev/null | grep -qF "$RIDER_MCP"; then
+            CLAUDE_CONFIG_DIR="$HOME/.claude-wiipo" claude mcp remove -s user rider >/dev/null 2>&1 || true
+            CLAUDE_CONFIG_DIR="$HOME/.claude-wiipo" claude mcp add -s user --transport http rider "$RIDER_MCP"
+        fi
     fi
 fi
 
