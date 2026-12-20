@@ -261,6 +261,40 @@ if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
     gh alias set co 'pr checkout' --clobber >/dev/null
 fi
 
+# Rider: `rider` on the PATH, rider-bridge (Rider ⇄ the herdr panes: `here` opens the focused pane's .sln or nvim
+# file:line, `nvim FILE LINE COL` goes back to the worktree's nvim), IdeaVim (~/.ideavimrc), the External Tool
+# Dotfiles/nvim and the keymap "Dotfiles" (⌃⇧⌘N), the MCP Server switched on and registered in the work Claude.
+# Rider rewrites options/*.xml, so keymap.xml and mcpServer.xml are written only when absent (with Rider closed).
+create_symlink "$DOTFILES_DIR/bin/rider-bridge" "$HOME/.local/bin/rider-bridge"
+create_symlink "$DOTFILES_DIR/rider/ideavimrc" "$HOME/.ideavimrc"
+RIDER_APP=/Applications/Rider.app
+if [ -d "$RIDER_APP" ]; then
+    echo -e "\n${GREEN}🧭 Setting up Rider...${NC}"
+    create_symlink "$RIDER_APP/Contents/MacOS/rider" "$HOME/.local/bin/rider"
+    RIDER_CFG=$(ls -d "$HOME/Library/Application Support/JetBrains"/Rider20* 2>/dev/null | sort -V | tail -1)
+    if [ -n "$RIDER_CFG" ]; then
+        create_symlink "$DOTFILES_DIR/rider/tools/Dotfiles.xml" "$RIDER_CFG/tools/Dotfiles.xml"
+        create_symlink "$DOTFILES_DIR/rider/keymaps/Dotfiles.xml" "$RIDER_CFG/keymaps/Dotfiles.xml"
+        mkdir -p "$RIDER_CFG/options"
+        for opt in keymap mcpServer; do
+            [ -e "$RIDER_CFG/options/$opt.xml" ] || cp "$DOTFILES_DIR/rider/$opt.xml" "$RIDER_CFG/options/$opt.xml"
+        done
+        if ! pgrep -qf "$RIDER_APP/Contents/MacOS"; then
+            missing=""
+            [ -d "$RIDER_CFG/plugins/IdeaVIM" ] || missing="$missing IdeaVIM"
+            [ -d "$RIDER_CFG/plugins/claude-code-jetbrains-plugin" ] || missing="$missing com.anthropic.code.plugin"
+            [ -n "$missing" ] && "$RIDER_APP/Contents/MacOS/rider" installPlugins $missing
+        else
+            echo -e "${YELLOW}⚠️  Rider is open: plugins (IdeaVIM, Claude Code) are installed on the next run with it closed${NC}"
+        fi
+    fi
+    # Rider's MCP Server (streamable HTTP, default port) in the work account, user scope
+    if [ -d "$HOME/.claude-wiipo" ] && command -v claude >/dev/null 2>&1; then
+        CLAUDE_CONFIG_DIR="$HOME/.claude-wiipo" claude mcp get rider >/dev/null 2>&1 ||
+            CLAUDE_CONFIG_DIR="$HOME/.claude-wiipo" claude mcp add -s user --transport http rider http://127.0.0.1:64342/stream
+    fi
+fi
+
 # PR panel, keyboard firmware packages, the Chrome opener and herdr-swap (installed herdr ↔ fork build); tasks are baton (installed below, `task` is a link to it)
 echo -e "\n${GREEN}🗂️  Setting up pr-view, kb-ota, chrome-open and herdr-swap...${NC}"
 for cmd in pr-view kb-ota chrome-open herdr-swap; do

@@ -1,0 +1,9 @@
+<toolSet name="Dotfiles">
+  <tool name="nvim" description="Open this file:line in the nvim of the worktree's herdr pane (rider-bridge nvim)" showInMainMenu="true" showInEditor="true" showInProject="true" showInSearchPopup="true" disabled="false" useConsole="false" showConsoleOnStdOut="false" showConsoleOnStdErr="true" synchronizeAfterRun="false">
+    <exec>
+      <option name="COMMAND" value="$USER_HOME$/.local/bin/rider-bridge" />
+      <option name="PARAMETERS" value="nvim &quot;$FilePath$&quot; $LineNumber$ $ColumnNumber$" />
+      <option name="WORKING_DIRECTORY" value="$FileDir$" />
+    </exec>
+  </tool>
+</toolSet>

@@ -1,0 +1,8 @@
+<!-- Rider keymap "Dotfiles": the default macOS keymap plus ⌃⇧⌘N → External Tool Dotfiles/nvim (rider/tools/Dotfiles.xml:
+     the current file:line in the worktree's nvim, via rider-bridge). install.sh links it and makes it the active keymap
+     only when none was chosen yet (options/keymap.xml absent). -->
+<keymap version="1" name="Dotfiles" parent="Mac OS X 10.5+">
+  <action id="Tool_Dotfiles_nvim">
+    <keyboard-shortcut first-keystroke="shift ctrl meta N" />
+  </action>
+</keymap>

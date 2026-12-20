@@ -124,7 +124,11 @@ ctrl-alt-cmd-w = 'mode windows'
 ctrl-alt-cmd-m = 'mode move'
 
 ctrl-alt-cmd-f = 'fullscreen'
+# no key on the keyboard since the Fluxo "⇄ último ws" key became "Rider" (ctrl-alt-cmd-o below); kept for typing it
 ctrl-alt-cmd-b = 'workspace-back-and-forth'
+# open in Rider what the focused herdr pane is on: nvim → the file:line (like :Rider), otherwise the .sln above its
+# cwd (or the ones below it, to choose); Fluxo layer key "Rider"
+ctrl-alt-cmd-o = 'exec-and-forget ~/.local/bin/rider-bridge here'
 ctrl-alt-cmd-t = 'layout floating tiling'
 # equal sizes for every window of the workspace (Fluxo layer, next to resize)
 ctrl-alt-cmd-e = 'balance-sizes'

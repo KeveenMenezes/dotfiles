@@ -1,0 +1,129 @@
+" ~/.ideavimrc — IdeaVim in Rider, linked by install.sh from ~/dotfiles/rider/ideavimrc.
+" The same keys as the LazyVim setup (nvim/lua/config/keymaps.lua + LazyVim's defaults), pointed at Rider's actions.
+" An action id: Help > Find Action (or :actionlist <word>); IdeaVim > "Track Action IDs" shows the id of what you click.
+" Reload after editing: :source ~/.ideavimrc
+
+let mapleader = " "
+let maplocalleader = "\\"
+
+set scrolloff=8
+set incsearch
+set hlsearch
+set ignorecase
+set smartcase
+set number
+set relativenumber
+set clipboard+=unnamedplus
+set showmode
+set visualbell
+set noerrorbells
+" J joins lines the IDE way; rename/refactor in the IDE's own UI, not Vim's
+set ideajoin
+set idearefactormode=keep
+set ideamarks
+
+" bundled IdeaVim extensions (mini.surround / gc / yank highlight in LazyVim)
+set surround
+set commentary
+set highlightedyank
+set argtextobj
+set textobj-entire
+
+nnoremap <Esc> :nohlsearch<CR><Esc>
+
+" --- find / search (snacks picker) ---------------------------------------------------------------------------------
+nmap <leader><leader> <Action>(GotoFile)
+nmap <leader>ff <Action>(GotoFile)
+nmap <leader>fr <Action>(RecentFiles)
+nmap <leader>fb <Action>(Switcher)
+nmap <leader>,  <Action>(Switcher)
+nmap <leader>/  <Action>(FindInPath)
+nmap <leader>sg <Action>(FindInPath)
+nmap <leader>ss <Action>(FileStructurePopup)
+nmap <leader>sS <Action>(GotoSymbol)
+nmap <leader>sa <Action>(GotoAction)
+nmap <leader>:  <Action>(SearchEverywhere)
+nmap <leader>fs <Action>(SaveAll)
+
+" --- explorer, terminal --------------------------------------------------------------------------------------------
+nmap <leader>e <Action>(ActivateProjectToolWindow)
+nmap <leader>E <Action>(SelectInProjectView)
+nmap <leader>ft <Action>(ActivateTerminalToolWindow)
+
+" --- LSP (gd, gr, K, ]d...) -----------------------------------------------------------------------------------------
+nmap gd <Action>(GotoDeclaration)
+nmap gD <Action>(GotoDeclaration)
+nmap gr <Action>(ShowUsages)
+nmap gI <Action>(GotoImplementation)
+nmap gy <Action>(GotoTypeDeclaration)
+nmap K  <Action>(QuickJavaDoc)
+nmap gK <Action>(ParameterInfo)
+nmap ]d <Action>(GotoNextError)
+nmap [d <Action>(GotoPreviousError)
+nmap ]e <Action>(GotoNextError)
+nmap [e <Action>(GotoPreviousError)
+nmap ]h <Action>(VcsShowNextChangeMarker)
+nmap [h <Action>(VcsShowPrevChangeMarker)
+
+" --- code ----------------------------------------------------------------------------------------------------------
+nmap <leader>ca <Action>(ShowIntentionActions)
+vmap <leader>ca <Action>(ShowIntentionActions)
+nmap <leader>cr <Action>(RenameElement)
+nmap <leader>cf <Action>(ReformatCode)
+vmap <leader>cf <Action>(ReformatCode)
+nmap <leader>cd <Action>(ShowErrorDescription)
+nmap <leader>xx <Action>(ActivateProblemsViewToolWindow)
+
+" --- buffers / windows (bufferline, <leader>w) ---------------------------------------------------------------------
+nmap <S-h> <Action>(PreviousTab)
+nmap <S-l> <Action>(NextTab)
+nmap [b <Action>(PreviousTab)
+nmap ]b <Action>(NextTab)
+nmap <leader>bd <Action>(CloseContent)
+nmap <leader>bo <Action>(CloseAllEditorsButActive)
+nmap <leader>- <Action>(SplitHorizontally)
+nmap <leader><Bar> <Action>(SplitVertically)
+nmap <leader>wd <Action>(Unsplit)
+" <C-h/j/k/l> move the buffer to the split on that side (keymaps.lua: move_buffer_to_win)
+nmap <C-l> <Action>(MoveTabRight)
+nmap <C-j> <Action>(MoveTabDown)
+nmap <C-h> <Action>(MoveEditorToOppositeTabGroup)
+nmap <C-k> <Action>(MoveEditorToOppositeTabGroup)
+
+" --- git -----------------------------------------------------------------------------------------------------------
+nmap <leader>gg <Action>(ActivateCommitToolWindow)
+nmap <leader>gb <Action>(Annotate)
+nmap <leader>go <Action>(Git.Branches)
+nmap <leader>gl <Action>(Vcs.Show.Log)
+
+" --- .NET: build, debug (debug.lua + keymaps.lua), tests -----------------------------------------------------------
+nmap <leader>dn <Action>(BuildSolutionAction)
+nmap <leader>db <Action>(ToggleLineBreakpoint)
+nmap <leader>dB <Action>(EditBreakpoint)
+nmap <leader>dx <Action>(Debugger.RemoveAllBreakpoints)
+nmap <leader>dE <Action>(ViewBreakpoints)
+nmap <leader>dA <Action>(XDebugger.AttachToProcess)
+" Run/Continue: starts the selected configuration under the debugger; while debugging, <leader>dc resumes
+nmap <leader>dc <Action>(Resume)
+nmap <leader>dd <Action>(ChooseDebugConfiguration)
+nmap <leader>dR <Action>(Rerun)
+nmap <leader>dC <Action>(RunToCursor)
+nmap <leader>di <Action>(StepInto)
+nmap <leader>dO <Action>(StepOver)
+nmap <leader>do <Action>(StepOut)
+nmap <leader>dp <Action>(Pause)
+nmap <leader>dt <Action>(Stop)
+nmap <leader>du <Action>(ActivateDebugToolWindow)
+nmap <leader>de <Action>(EvaluateExpression)
+vmap <leader>de <Action>(EvaluateExpression)
+nmap <leader>dW <Action>(Debugger.AddToWatch)
+vmap <leader>dW <Action>(Debugger.AddToWatch)
+nmap <leader>tr <Action>(RiderUnitTestRunContextAction)
+nmap <leader>td <Action>(RiderUnitTestDebugContextAction)
+nmap <leader>tT <Action>(RiderUnitTestRunSolutionAction)
+nmap <leader>ts <Action>(ActivateUnitTestsToolWindow)
+
+" --- open ----------------------------------------------------------------------------------------------------------
+" <leader>or in nvim opens Rider; here it goes back: this file:line in the nvim of the worktree's herdr pane
+" (External Tool Dotfiles > nvim = ~/.local/bin/rider-bridge nvim; also ⌃⇧⌘N)
+nmap <leader>or <Action>(Tool_Dotfiles_nvim)

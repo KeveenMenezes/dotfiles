@@ -1,0 +1,304 @@
+#!/opt/homebrew/bin/python3 -IS
+"""rider-bridge: Rider <-> herdr/nvim, both ways.
+
+  rider-bridge here                 open in Rider whatever the focused herdr pane is on (the Fluxo key, through
+                                    AeroSpace ctrl-alt-cmd-o): nvim in it -> its :Rider (file:line, the .sln above
+                                    the buffer); otherwise the .sln above the pane's folder (or, from a task folder,
+                                    the one in the repositories below it)
+  rider-bridge nvim FILE [LINE [COL]]
+                                    open FILE:LINE in the nvim of the herdr pane of the file's worktree (Rider's
+                                    External Tool "Dotfiles > nvim", ⌃⇧⌘N, <leader>or in IdeaVim): the nvim already
+                                    open there is reused (--server); none -> a new tab in that worktree's workspace
+
+Several .sln to choose from -> a macOS list; nothing found -> a macOS notification, nothing opens.
+Talks to herdr over its socket (HERDR_SOCKET_PATH, default ~/.config/herdr/herdr.sock). RIDER_LAUNCHER,
+RIDER_BRIDGE_NVIM_RUNDIR (where nvim keeps its server sockets) and PATH are for the tests.
+"""
+import glob
+import json
+import os
+import socket
+import subprocess
+import sys
+
+HOME = os.path.expanduser("~")
+SOCK = os.environ.get("HERDR_SOCKET_PATH") or os.path.join(HOME, ".config/herdr/herdr.sock")
+LAUNCHER = os.environ.get("RIDER_LAUNCHER") or "/Applications/Rider.app/Contents/MacOS/rider"
+# AeroSpace and Rider start us with a bare PATH: what is already there first (the tests' fakes), then Homebrew
+os.environ["PATH"] = ":".join(
+    [os.environ.get("PATH", "/usr/bin:/bin:/usr/sbin:/sbin"), "/opt/homebrew/bin", os.path.join(HOME, ".local/bin")]
+)
+SKIP = {".git", "node_modules", "bin", "obj", ".idea", ".vs", "packages"}
+
+
+class Fail(Exception):
+    pass
+
+
+# --- herdr -------------------------------------------------------------------------------------------------------
+
+_seq = 0
+
+
+def api(method, params=None):
+    global _seq
+    _seq += 1
+    rid = f"rider-bridge-{os.getpid()}-{_seq}"
+    buf = b""
+    try:
+        with socket.socket(socket.AF_UNIX) as s:
+            s.settimeout(3)
+            s.connect(SOCK)
+            s.sendall((json.dumps({"id": rid, "method": method, "params": params or {}}) + "\n").encode())
+            while not buf.endswith(b"\n"):
+                chunk = s.recv(65536)
+                if not chunk:
+                    break
+                buf += chunk
+    except OSError as e:
+        raise Fail(f"herdr is not answering ({e})") from None
+    try:
+        resp = json.loads(buf)
+    except ValueError:
+        raise Fail(f"invalid herdr answer to {method}") from None
+    if resp.get("error"):
+        raise Fail(f"herdr {method}: {resp['error'].get('message')}")
+    return resp.get("result") or {}
+
+
+def panes():
+    return api("pane.list").get("panes") or []
+
+
+def processes(pane_id):
+    try:
+        return api("pane.process_info", {"pane_id": pane_id}).get("process_info", {}).get("foreground_processes") or []
+    except Fail:
+        return []
+
+
+def nvim_of(pane):
+    """The nvim running in the foreground of the pane, or None."""
+    for p in processes(pane["pane_id"]):
+        if p.get("name") == "nvim" or os.path.basename(p.get("argv0") or "") == "nvim":
+            return p
+    return None
+
+
+# --- nvim --------------------------------------------------------------------------------------------------------
+
+
+def nvim_rundir():
+    d = os.environ.get("RIDER_BRIDGE_NVIM_RUNDIR")
+    if d:
+        return d
+    tmp = subprocess.run(["getconf", "DARWIN_USER_TEMP_DIR"], capture_output=True, text=True).stdout.strip()
+    return os.path.join(tmp or "/tmp", f"nvim.{os.environ.get('USER') or os.path.basename(HOME)}")
+
+
+def nvim_socket(pid):
+    """The server socket of the nvim whose TUI is `pid` (the server is usually its child, nvim --embed)."""
+    pids = [str(pid)]
+    out = subprocess.run(["pgrep", "-P", str(pid)], capture_output=True, text=True).stdout
+    pids += out.split()
+    rundir = nvim_rundir()
+    for p in pids:
+        found = glob.glob(os.path.join(glob.escape(rundir), "*", f"nvim.{p}.0"))
+        if found:
+            return found[0]
+    return None
+
+
+def nvim_remote(sock, expr):
+    r = subprocess.run(["nvim", "--server", sock, "--remote-expr", expr], capture_output=True, text=True, timeout=5)
+    return r.returncode == 0
+
+
+def vim_str(s):
+    return "'" + s.replace("'", "''") + "'"
+
+
+# --- macOS -------------------------------------------------------------------------------------------------------
+
+
+def notify(msg):
+    script = f"display notification {json.dumps(msg)} with title \"Rider\""
+    subprocess.run(["osascript", "-e", script], capture_output=True)
+
+
+def choose(items, prompt):
+    """A macOS list to pick one from (the .sln name shown, the path returned); None when cancelled."""
+    names = [f"{os.path.basename(p)} — {short(os.path.dirname(p))}" for p in items]
+    lst = "{" + ", ".join(json.dumps(n) for n in names) + "}"
+    script = f"choose from list {lst} with prompt {json.dumps(prompt)} default items {{{json.dumps(names[0])}}}"
+    out = subprocess.run(["osascript", "-e", script], capture_output=True, text=True).stdout.strip()
+    return items[names.index(out)] if out in names else None
+
+
+def short(path):
+    return "~" + path[len(HOME):] if path == HOME or path.startswith(HOME + "/") else path
+
+
+def front_terminal():
+    subprocess.run(["open", "-a", "Ghostty"], capture_output=True)
+
+
+# --- .sln --------------------------------------------------------------------------------------------------------
+
+
+def slns_in(d):
+    try:
+        return sorted(os.path.join(d, n) for n in os.listdir(d) if n.endswith(".sln") and os.path.isfile(os.path.join(d, n)))
+    except OSError:
+        return []
+
+
+def solutions_above(start):
+    """Every .sln of the nearest folder, going up from `start`, that holds at least one (as :Rider does)."""
+    d = os.path.abspath(start)
+    while True:
+        found = slns_in(d)
+        if found:
+            return found
+        parent = os.path.dirname(d)
+        if parent == d:
+            return []
+        d = parent
+
+
+def solutions_below(start, depth=2):
+    """From a folder that is not inside a project (a task folder with one repository per subfolder): the .sln of
+    its subfolders, `depth` levels down."""
+    found, level = [], [os.path.abspath(start)]
+    for _ in range(depth):
+        nxt = []
+        for d in level:
+            try:
+                subs = sorted(e.path for e in os.scandir(d) if e.is_dir() and e.name not in SKIP and not e.name.startswith("."))
+            except OSError:
+                continue
+            for s in subs:
+                found += slns_in(s)
+                nxt.append(s)
+        if found:
+            return found
+        level = nxt
+    return found
+
+
+def launch(sln, file=None, line=None):
+    cmd = [LAUNCHER, sln] if os.access(LAUNCHER, os.X_OK) else ["open", "-a", "Rider", sln]
+    if file and cmd[0] == LAUNCHER:
+        cmd += ["--line", str(line or 1), file]
+    subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+# --- here: the focused pane -> Rider -----------------------------------------------------------------------------
+
+
+def here():
+    pane = next((p for p in panes() if p.get("focused")), None)
+    if not pane:
+        raise Fail("no focused herdr pane")
+    nv = nvim_of(pane)
+    if nv:
+        sock = nvim_socket(nv["pid"])
+        if sock and nvim_remote(sock, "v:lua.require'config.rider'.open()"):
+            return
+    cwd = (nv or {}).get("cwd") or pane.get("foreground_cwd") or pane.get("cwd")
+    if not cwd:
+        raise Fail("the focused pane has no folder")
+    slns = solutions_above(cwd) or solutions_below(cwd)
+    if not slns:
+        raise Fail(f"no .sln above or below {short(cwd)}")
+    sln = slns[0] if len(slns) == 1 else choose(slns, "Open in Rider")
+    if sln:
+        launch(sln)
+
+
+# --- nvim: Rider -> the worktree's nvim ----------------------------------------------------------------------------
+
+
+def worktree(path):
+    d = os.path.dirname(os.path.abspath(path))
+    r = subprocess.run(["git", "-C", d, "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else d
+
+
+def inside(path, root):
+    return path == root or path.startswith(root.rstrip("/") + "/")
+
+
+def closeness(cwd, root):
+    """How well a pane in `cwd` belongs to the worktree `root`: inside it beats the task folder above it (the
+    nearest ancestor wins); $HOME and / never count."""
+    if not cwd:
+        return None
+    cwd = os.path.realpath(cwd)
+    if inside(cwd, root):
+        return (2, len(cwd))
+    if inside(root, cwd) and cwd not in (HOME, os.path.realpath(HOME), "/"):
+        return (1, len(cwd))
+    return None
+
+
+def best(scored):
+    """The highest score; on a tie, the focused pane, then the first listed."""
+    scored = [s for s in scored if s[0] is not None]
+    if not scored:
+        return None
+    return max(scored, key=lambda s: (s[0], s[1].get("focused", False), -s[2]))
+
+
+def open_in_nvim(file, line=1, col=1):
+    file = os.path.abspath(file)
+    root = os.path.realpath(worktree(file))
+    all_panes = panes()
+
+    cands = []
+    for i, p in enumerate(all_panes):
+        nv = nvim_of(p)
+        if nv:
+            cands.append((closeness(nv.get("cwd") or p.get("foreground_cwd"), root), p, i, nv))
+    pick = best(cands)
+    if pick:
+        _, pane, _, nv = pick
+        sock = nvim_socket(nv["pid"])
+        expr = f"execute(['edit ' . fnameescape({vim_str(file)}), 'call cursor({int(line)}, {int(col)})', 'normal! zz'])"
+        if sock and nvim_remote(sock, expr):
+            api("pane.focus", {"pane_id": pane["pane_id"]})
+            front_terminal()
+            return
+
+    cmd = f"nvim +{int(line)} {vim_str(file)}"
+    home = best([(closeness(p.get("foreground_cwd") or p.get("cwd"), root), p, i) for i, p in enumerate(all_panes)])
+    if home:
+        res = api("tab.create", {"workspace_id": home[1]["workspace_id"], "cwd": root, "focus": True, "label": "nvim"})
+    else:
+        res = api("workspace.create", {"cwd": root, "focus": True, "label": os.path.basename(root)})
+    new = (res.get("root_pane") or {}).get("pane_id")
+    if not new:
+        raise Fail("herdr did not return the new pane")
+    subprocess.run(["herdr", "pane", "run", new, cmd], capture_output=True)
+    front_terminal()
+
+
+def main(argv):
+    if len(argv) >= 1 and argv[0] == "here":
+        here()
+    elif len(argv) >= 2 and argv[0] == "nvim":
+        nums = [int(a) if a.isdigit() else 1 for a in argv[2:4]]
+        open_in_nvim(argv[1], *nums)
+    else:
+        print(__doc__.strip().split("\n\n")[0], file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Fail as e:
+        print(f"rider-bridge: {e}", file=sys.stderr)
+        notify(str(e))
+        sys.exit(1)

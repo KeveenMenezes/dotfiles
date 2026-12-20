@@ -1,0 +1,243 @@
+#!/opt/homebrew/bin/python3 -I
+"""Tests for bin/rider-bridge against a fake herdr socket (a thread answering from a table and logging every
+request) and fake nvim/osascript/open/herdr/launcher in PATH that log their calls. The real herdr, nvim and Rider
+are never touched.
+    python3 bin/tests/rider-bridge.test.py
+"""
+import json
+import os
+import shutil
+import socket
+import subprocess
+import tempfile
+import threading
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+BRIDGE = os.path.join(HERE, "..", "rider-bridge")
+
+
+class FakeHerdr:
+    def __init__(self, path, panes, procs):
+        self.path, self.panes, self.procs, self.calls = path, panes, procs, []
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.bind(path)
+        self.sock.listen(16)
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def answer(self, method, params):
+        if method == "pane.list":
+            return {"panes": self.panes}
+        if method == "pane.process_info":
+            return {"process_info": {"foreground_processes": self.procs.get(params["pane_id"], [])}}
+        if method == "tab.create":
+            return {"root_pane": {"pane_id": "wN:pT"}}
+        if method == "workspace.create":
+            return {"root_pane": {"pane_id": "wW:p1"}}
+        return {}
+
+    def serve(self):
+        while True:
+            try:
+                conn, _ = self.sock.accept()
+            except OSError:
+                return
+            with conn:
+                buf = b""
+                while not buf.endswith(b"\n"):
+                    chunk = conn.recv(65536)
+                    if not chunk:
+                        break
+                    buf += chunk
+                req = json.loads(buf)
+                self.calls.append((req["method"], req.get("params") or {}))
+                resp = {"id": req["id"], "result": self.answer(req["method"], req.get("params") or {})}
+                conn.sendall((json.dumps(resp) + "\n").encode())
+
+    def methods(self):
+        return [m for m, _ in self.calls if m not in ("pane.list", "pane.process_info")]
+
+    def close(self):
+        self.sock.close()
+
+
+class Bridge(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="rb-", dir="/tmp")  # short: AF_UNIX paths are limited to ~104 bytes
+        self.log = os.path.join(self.tmp, "calls.log")
+        self.fake = os.path.join(self.tmp, "fakebin")
+        self.rundir = os.path.join(self.tmp, "run")
+        os.makedirs(self.fake)
+        os.makedirs(os.path.join(self.rundir, "x1"))
+        # every fake logs "<name> <args>"; nvim fails when NVIM_RC says so
+        for name in ("nvim", "osascript", "open", "herdr", "rider", "pgrep"):
+            body = f'#!/bin/bash\necho "{name} $*" >>"{self.log}"\n'
+            if name == "nvim":
+                body += 'exit ${NVIM_RC:-0}\n'
+            if name == "osascript":
+                body += 'echo "${CHOICE:-}"\n'
+            p = os.path.join(self.fake, name)
+            with open(p, "w") as f:
+                f.write(body)
+            os.chmod(p, 0o755)
+        # a project: task/repo/App.sln, task/repo/src/Foo.cs (git repo), and a folder with no .sln
+        self.task = os.path.join(self.tmp, "task")
+        self.repo = os.path.join(self.task, "repo")
+        os.makedirs(os.path.join(self.repo, "src"))
+        open(os.path.join(self.repo, "App.sln"), "w").close()
+        self.cs = os.path.join(self.repo, "src", "Foo.cs")
+        open(self.cs, "w").close()
+        subprocess.run(["git", "init", "-q", self.repo], check=True)
+        self.empty = os.path.join(self.tmp, "empty")
+        os.makedirs(self.empty)
+        self.herdr = None
+
+    def tearDown(self):
+        if self.herdr:
+            self.herdr.close()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def serve(self, panes, procs=None):
+        self.herdr = FakeHerdr(os.path.join(self.tmp, "h.sock"), panes, procs or {})
+
+    def nvim_server(self, pid):
+        open(os.path.join(self.rundir, "x1", f"nvim.{pid}.0"), "w").close()
+
+    def run_bridge(self, *args, **env):
+        e = dict(os.environ, PATH=f"{self.fake}:/usr/bin:/bin", HERDR_SOCKET_PATH=os.path.join(self.tmp, "h.sock"),
+                 RIDER_LAUNCHER=os.path.join(self.fake, "rider"), RIDER_BRIDGE_NVIM_RUNDIR=self.rundir, **env)
+        r = subprocess.run([BRIDGE, *args], env=e, capture_output=True, text=True, timeout=20)
+        self.rc, self.err = r.returncode, r.stderr
+        # the launcher runs detached: wait for its line
+        for _ in range(50):
+            if not args or args[0] != "here" or self.rc != 0 or "rider " in self.calls() or "nvim " in self.calls():
+                break
+            subprocess.run(["sleep", "0.05"])
+        return self.rc
+
+    def calls(self):
+        try:
+            with open(self.log) as f:
+                return f.read()
+        except FileNotFoundError:
+            return ""
+
+    # --- here ---
+
+    def test_here_nvim_pane_runs_rider_open_in_that_nvim(self):
+        self.serve([{"pane_id": "w1:p1", "workspace_id": "w1", "focused": True, "cwd": self.repo}],
+                   {"w1:p1": [{"pid": 4242, "name": "nvim", "cwd": self.repo}]})
+        self.nvim_server(4242)
+        self.assertEqual(self.run_bridge("here"), 0, self.err)
+        sock = os.path.join(self.rundir, "x1", "nvim.4242.0")
+        self.assertIn(f"nvim --server {sock} --remote-expr v:lua.require'config.rider'.open()", self.calls())
+        self.assertNotIn("rider ", self.calls())
+
+    def test_here_nvim_server_is_the_child_process(self):
+        self.serve([{"pane_id": "w1:p1", "workspace_id": "w1", "focused": True}],
+                   {"w1:p1": [{"pid": 100, "name": "nvim", "cwd": self.repo}]})
+        self.nvim_server(101)
+        with open(os.path.join(self.fake, "pgrep"), "a") as f:
+            f.write('[[ "$*" == "-P 100" ]] && echo 101\n')
+        self.assertEqual(self.run_bridge("here"), 0, self.err)
+        self.assertIn("nvim.101.0 --remote-expr", self.calls())
+
+    def test_here_shell_pane_opens_the_sln_above(self):
+        self.serve([{"pane_id": "w1:p2", "workspace_id": "w1", "focused": True, "foreground_cwd": os.path.join(self.repo, "src")}])
+        self.assertEqual(self.run_bridge("here"), 0, self.err)
+        self.assertIn(f"rider {os.path.join(self.repo, 'App.sln')}\n", self.calls())
+
+    def test_here_nvim_without_socket_falls_back_to_its_folder(self):
+        self.serve([{"pane_id": "w1:p1", "workspace_id": "w1", "focused": True}],
+                   {"w1:p1": [{"pid": 7, "name": "nvim", "cwd": self.repo}]})
+        self.assertEqual(self.run_bridge("here"), 0, self.err)
+        self.assertIn(f"rider {os.path.join(self.repo, 'App.sln')}", self.calls())
+
+    def test_here_task_folder_finds_the_sln_below(self):
+        self.serve([{"pane_id": "w1:p1", "workspace_id": "w1", "focused": True, "foreground_cwd": self.task}])
+        self.assertEqual(self.run_bridge("here"), 0, self.err)
+        self.assertIn(f"rider {os.path.join(self.repo, 'App.sln')}", self.calls())
+
+    def test_here_several_sln_asks_and_opens_the_choice(self):
+        open(os.path.join(self.repo, "Other.sln"), "w").close()
+        self.serve([{"pane_id": "w1:p1", "workspace_id": "w1", "focused": True, "foreground_cwd": self.repo}])
+        choice = f"Other.sln — {self.repo}"
+        self.assertEqual(self.run_bridge("here", CHOICE=choice), 0, self.err)
+        self.assertIn("osascript -e choose from list", self.calls())
+        self.assertIn(f"rider {os.path.join(self.repo, 'Other.sln')}", self.calls())
+
+    def test_here_several_sln_cancelled_opens_nothing(self):
+        open(os.path.join(self.repo, "Other.sln"), "w").close()
+        self.serve([{"pane_id": "w1:p1", "workspace_id": "w1", "focused": True, "foreground_cwd": self.repo}])
+        self.assertEqual(self.run_bridge("here", CHOICE="false"), 0, self.err)
+        self.assertNotIn("rider ", self.calls())
+
+    def test_here_no_sln_notifies_and_opens_nothing(self):
+        self.serve([{"pane_id": "w1:p1", "workspace_id": "w1", "focused": True, "foreground_cwd": self.empty}])
+        self.assertEqual(self.run_bridge("here"), 1)
+        self.assertIn("display notification", self.calls())
+        self.assertIn("no .sln", self.err)
+        self.assertNotIn("rider ", self.calls())
+
+    def test_here_without_herdr_notifies(self):
+        self.assertEqual(self.run_bridge("here"), 1)
+        self.assertIn("herdr is not answering", self.err)
+        self.assertIn("display notification", self.calls())
+
+    # --- nvim ---
+
+    def test_nvim_reuses_the_worktree_nvim_and_focuses_its_pane(self):
+        self.serve([
+            {"pane_id": "w9:p1", "workspace_id": "w9", "focused": True, "foreground_cwd": self.empty},
+            {"pane_id": "w1:p3", "workspace_id": "w1", "focused": False, "foreground_cwd": self.repo},
+        ], {"w9:p1": [{"pid": 50, "name": "nvim", "cwd": self.empty}],
+            "w1:p3": [{"pid": 60, "name": "nvim", "cwd": self.repo}]})
+        self.nvim_server(50)
+        self.nvim_server(60)
+        self.assertEqual(self.run_bridge("nvim", self.cs, "12", "5"), 0, self.err)
+        self.assertIn("nvim.60.0 --remote-expr execute(['edit ' . fnameescape('", self.calls())
+        self.assertIn("'call cursor(12, 5)'", self.calls())
+        self.assertNotIn("nvim.50.0", self.calls())
+        self.assertEqual(self.herdr.methods(), ["pane.focus"])
+        self.assertIn(("pane.focus", {"pane_id": "w1:p3"}), self.herdr.calls)
+        self.assertIn("open -a Ghostty", self.calls())
+
+    def test_nvim_in_the_task_folder_counts(self):
+        self.serve([{"pane_id": "w1:p3", "workspace_id": "w1", "focused": False, "foreground_cwd": self.task}],
+                   {"w1:p3": [{"pid": 61, "name": "nvim", "cwd": self.task}]})
+        self.nvim_server(61)
+        self.assertEqual(self.run_bridge("nvim", self.cs, "3"), 0, self.err)
+        self.assertIn("nvim.61.0 --remote-expr", self.calls())
+
+    def test_nvim_none_open_new_tab_in_the_worktree_workspace(self):
+        self.serve([
+            {"pane_id": "w9:p1", "workspace_id": "w9", "focused": True, "foreground_cwd": self.empty},
+            {"pane_id": "w1:p1", "workspace_id": "w1", "focused": False, "foreground_cwd": self.task},
+        ])
+        self.assertEqual(self.run_bridge("nvim", self.cs, "7"), 0, self.err)
+        create = [p for m, p in self.herdr.calls if m == "tab.create"]
+        self.assertEqual(len(create), 1)
+        self.assertEqual(create[0]["workspace_id"], "w1")
+        self.assertEqual(os.path.realpath(create[0]["cwd"]), os.path.realpath(self.repo))
+        self.assertIn("herdr pane run wN:pT nvim +7 '", self.calls())
+        self.assertIn("Foo.cs'", self.calls())
+
+    def test_nvim_no_workspace_creates_one(self):
+        self.serve([{"pane_id": "w9:p1", "workspace_id": "w9", "focused": True, "foreground_cwd": self.empty}])
+        self.assertEqual(self.run_bridge("nvim", self.cs, "1"), 0, self.err)
+        self.assertIn("workspace.create", self.herdr.methods())
+        self.assertIn("herdr pane run wW:p1 nvim +1", self.calls())
+
+    def test_nvim_remote_fails_opens_a_new_tab(self):
+        self.serve([{"pane_id": "w1:p3", "workspace_id": "w1", "focused": False, "foreground_cwd": self.repo}],
+                   {"w1:p3": [{"pid": 60, "name": "nvim", "cwd": self.repo}]})
+        self.nvim_server(60)
+        self.assertEqual(self.run_bridge("nvim", self.cs, "2", NVIM_RC="1"), 0, self.err)
+        self.assertIn("tab.create", self.herdr.methods())
+
+    def test_usage(self):
+        self.assertEqual(self.run_bridge(), 2)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
