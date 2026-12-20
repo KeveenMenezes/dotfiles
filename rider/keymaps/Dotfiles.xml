@@ -1,9 +1,7 @@
-<!-- Rider keymap "Dotfiles": the Visual Studio OSX keymap (the one chosen in Rider) plus ⌃⇧⌘N → External Tool
-     Dotfiles/nvim (rider/tools/Dotfiles.xml: the current file:line in the worktree's nvim, via rider-bridge); ⌃⇧⌘N is free
-     there. install.sh links it and makes it active in options/mac/keymap.xml (Rider keeps the active keymap per OS) when
-     no keymap or Visual Studio OSX is active. -->
 <keymap version="1" name="Dotfiles" parent="Visual Studio OSX">
+  <action id="ActivateBookmarksToolWindow" />
+  <action id="RunAnything" />
   <action id="Tool_Dotfiles_nvim">
-    <keyboard-shortcut first-keystroke="shift ctrl meta N" />
+    <keyboard-shortcut first-keystroke="shift ctrl meta n" />
   </action>
 </keymap>
