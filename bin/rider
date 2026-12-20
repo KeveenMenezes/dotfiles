@@ -1,0 +1,4 @@
+#!/bin/sh
+# `rider` on the PATH. A script, not a symlink: the launcher must run by its own path inside Rider.app, or macOS
+# loses the bundle identity (the app shows as "bin"/java.bin, a second Dock icon, AeroSpace rules miss it).
+exec /Applications/Rider.app/Contents/MacOS/rider "$@"

@@ -277,13 +277,15 @@ rider_mcp_ok() {
 }
 if [ -d "$RIDER_APP" ]; then
     echo -e "\n${GREEN}🧭 Setting up Rider...${NC}"
-    create_symlink "$RIDER_APP/Contents/MacOS/rider" "$HOME/.local/bin/rider"
+    # an older install linked the launcher itself, which runs Rider without its bundle identity: drop that link
+    [ "$(readlink "$HOME/.local/bin/rider" 2>/dev/null)" = "$RIDER_APP/Contents/MacOS/rider" ] && rm "$HOME/.local/bin/rider"
+    create_symlink "$DOTFILES_DIR/bin/rider" "$HOME/.local/bin/rider"
     RIDER_CFG=$(ls -d "$HOME/Library/Application Support/JetBrains"/Rider20* 2>/dev/null | sort -V | tail -1)
     if [ -n "$RIDER_CFG" ]; then
         create_symlink "$DOTFILES_DIR/rider/tools/Dotfiles.xml" "$RIDER_CFG/tools/Dotfiles.xml"
         create_symlink "$DOTFILES_DIR/rider/keymaps/Dotfiles.xml" "$RIDER_CFG/keymaps/Dotfiles.xml"
         # a running Rider never reads options/ again and rewrites it on exit: options and plugins only with it closed
-        if ! pgrep -qf "$RIDER_APP/Contents/MacOS"; then
+        if ! pgrep -qf "$RIDER_APP/Contents/"; then
             mkdir -p "$RIDER_CFG/options"
             RIDER_MCP_XML="$RIDER_CFG/options/mcpServer.xml"
             if [ ! -e "$RIDER_MCP_XML" ]; then
