@@ -5,6 +5,7 @@
 #   bg-pool.sh add-agent <state-dir> "<label>" <transcript.jsonl> <agent-id> [base]   same for a subagent
 #   bg-pool.sh status <state-dir>                        one line per task, plus the pool occupancy
 #   bg-pool.sh count                                     panes in this tab besides the user's (the shared pool)
+#   bg-pool.sh zoomed                                    exit 0 when the pool's tab has a zoomed pane
 #   bg-pool.sh close <state-dir>                         stop and close the panes this skill opened
 # The auto-panes.sh hook calls add and add-agent; adding a file that is already registered does nothing.
 # The pool is every pane in the tab of $HERDR_PANE_ID except that pane, so panes opened by multi-agent-panes count
@@ -31,12 +32,13 @@ pool_panes() {
   pool_n=$(printf '%s' "$pool" | grep -c . || true)
 }
 
-# Forget panes the user closed by hand; their tasks fall back to the dashboard.
+# Forget panes the user closed by hand; their tasks fall back to the dashboard. A pane that is only in another tab
+# (moved, or the pool changed tab) is still ours.
 prune() {
   local p
   while IFS=$'\t' read -r p _; do
     [ -n "$p" ] || continue
-    if ! printf '%s\n' "$pool" | cut -f1 | grep -qx "$p"; then
+    if ! printf '%s\n' "$pool" | cut -f1 | grep -qx "$p" && ! herdr pane get "$p" >/dev/null 2>&1; then
       set_pane_role "$dir" "$p" "-"
       awk -F'\t' -v p="$p" '$5 == p { print $1 }' "$dir/bg-tasks.tsv" | while read -r id; do set_task_pane "$dir" "$id" "-"; done
     fi
@@ -151,11 +153,12 @@ cmd_close() {
 }
 
 case ${1:-} in
+  zoomed) herdr pane layout --pane "$me" 2>/dev/null | jq -e '.result.layout.zoomed == true' >/dev/null ;;
   count) pool_panes && echo "$pool_n" ;;
   add|add-agent|status|close)
     cmd=${1/-/_} dir=${2:?state dir}
     shift 2
     mkdir -p "$dir" && touch "$dir/bg-tasks.tsv" "$dir/panes.tsv"
     "cmd_$cmd" "$@" ;;
-  *) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

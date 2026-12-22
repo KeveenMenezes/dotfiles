@@ -233,14 +233,16 @@ pane_idle() {
   done <"$dir/bg-tasks.tsv"
 }
 
-# Close this pane when it is idle or its Claude session is gone, never while the user is in it.
+# Close this pane when it is idle, out of the pool, or its Claude session is gone; never while the user is in it,
+# and not while its tab is zoomed (closing a pane undoes the zoom).
 retire() {
   owner_gone "$dir" || pane_idle || return
   [ "$(herdr pane get "$pane_id" 2>/dev/null | jq -r '.result.pane.focused')" = false ] || return
+  herdr pane layout --pane "$pane_id" 2>/dev/null | jq -e '.result.layout.zoomed == true' >/dev/null && return
   lock "$dir"
   # Re-check under the lock: `bg-pool.sh add` may have just handed this pane a task.
   role=$(awk -F'\t' -v p="$pane_id" '$1 == p { print $2 }' "$dir/panes.tsv")
-  if [ -n "$role" ] && { owner_gone "$dir" || pane_idle; }; then
+  if owner_gone "$dir" || pane_idle; then
     awk -F'\t' -v p="$pane_id" '$5 == p { print $1 }' "$dir/bg-tasks.tsv" | while read -r id; do set_task_pane "$dir" "$id" "-"; done
     set_pane_role "$dir" "$pane_id" "-"
     unlock "$dir"
@@ -297,7 +299,7 @@ case ${1:-} in
       case $frame in '') paint ;; keep) ;; *) printf '%s' "$frame" ;; esac
       [ "$once" = 1 ] && exit 0
       # every 5s: the check asks herdr for the focus
-      [ -n "$role" ] && [ $((tick % 5)) -eq 4 ] && retire
+      [ $((tick % 5)) -eq 4 ] && retire
       sleep 1; tick=$((tick + 1))
     done ;;
   *)

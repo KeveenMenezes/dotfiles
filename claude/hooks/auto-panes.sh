@@ -56,8 +56,16 @@ dir="$(dirname "$(dirname "$file")")/bg-panes"   # beside tasks/, one per sessio
 task_state "$file" "$kind"
 is_active || exit 0
 
-mkdir -p "$dir" && printf '%s\n' "$owner" >"$dir/owner"
 cd "$cwd" 2>/dev/null || exit 0
+
+# Splitting a tab undoes its zoom: with a pane zoomed, wait until the user leaves it.
+while bash "$skill/bg-pool.sh" zoomed; do
+  sleep "${AUTO_PANES_ZOOM_WAIT:-5}"
+  task_state "$file" "$kind"
+  is_active && kill -0 "$owner" 2>/dev/null || exit 0
+done
+
+mkdir -p "$dir" && printf '%s\n' "$owner" >"$dir/owner"
 if [ "$kind" = agent ]; then
   # the worktree of an isolated agent starts at the same commit
   bash "$skill/bg-pool.sh" add-agent "$dir" "$label" "$file" "$ref" "$(git rev-parse HEAD 2>/dev/null)"

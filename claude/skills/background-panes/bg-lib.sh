@@ -56,7 +56,9 @@ task_state() {
 }
 
 # agent_state <transcript.jsonl>: a subagent has no exit marker. It is done when it handed back or when its last
-# message is plain text and nothing was written since; a later prompt (SendMessage) makes it active again.
+# message is the text that ends the turn (text before a tool call has stop_reason tool_use); a later prompt
+# (SendMessage) makes it active again. Stopped (TaskStop), the transcript ends with "[Request interrupted by user…".
+# track-monitor.sh follows the same rules (last_kind).
 # Called by task_state, which has already set age.
 agent_state() {
   local last=
@@ -64,13 +66,15 @@ agent_state() {
   [ "$age" -lt "$agent_quiet" ] || last=$(tail -n 30 "$1" | jq -R -n -r '
     [inputs | fromjson? | select(.type == "assistant" or .type == "user")] as $m
     | ($m | last) as $l | ([$m[] | select(.type == "assistant")] | last) as $a
-    | def blocks: .message.content | if type == "array" then . else [] end;
-      if $l.type == "user" and ([$l | blocks[] | select(.type == "tool_result")] | length) == 0 then "run"
+    | def blocks: .message.content | if type == "array" then . elif type == "string" then [{type: "text", text: .}] else [] end;
+      if $l.type == "user" and any($l | blocks[]; .type == "text" and (.text | startswith("[Request interrupted by user"))) then "stopped"
+      elif $l.type == "user" and ([$l | blocks[] | select(.type == "tool_result")] | length) == 0 then "run"
       elif any($a | blocks[]; .type == "tool_use" and .name == "SubagentHandback") then "done"
-      elif $l.type == "assistant" and any($l | blocks[]; .type == "text")
+      elif $l.type == "assistant" and $l.message.stop_reason != "tool_use" and any($l | blocks[]; .type == "text")
         and all($l | blocks[]; .type != "tool_use") then "done"
       else "run" end' 2>/dev/null)
   if [ "$last" = "done" ]; then st=ok
+  elif [ "$last" = "stopped" ]; then st=stop
   elif [ "$age" -ge "$stale_after" ]; then st=stale
   else st=run; fi
 }

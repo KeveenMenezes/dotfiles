@@ -13,7 +13,8 @@ The hook `claude/hooks/auto-panes.sh` (PostToolUse) gives every background Bash,
 - At most 4 panes in the tab besides the user's; beyond that, the last one becomes a dashboard with a row per task.
 - Inside a task (`baton bg`), the panes go to the task's bg tab; `BG_IN_TAB=1` keeps them next to the caller.
 - A finished task holds its pane (✓ and ■ stopped 60 s, ✗ 5 min); then the pane takes the next task from the dashboard,
-  or closes. It never closes while focused, except by hand. When the Claude session ends, its panes close.
+  or closes. It never closes while focused, except by hand. While its
+  tab has a zoomed pane, nothing opens or closes there (herdr would undo the zoom). When the Claude session ends, its panes close.
 - In a pipeline, start with `set -o pipefail;`, so ✗ reflects the real failure.
 
 ## By hand

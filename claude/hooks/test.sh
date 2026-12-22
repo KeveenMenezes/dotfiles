@@ -17,18 +17,18 @@ echo "$*" >>"$T/calls"
 [ -e "$T/herdr-down" ] && exit 1
 case "$1 $2" in
   "pane layout")
-    (echo me; ls "$T/panes") | jq -R . | jq -s '{result: {layout: {panes: [to_entries[] | {pane_id: .value, rect: {x: (if .key == 0 then 0 else 50 end), height: 10}}]}}}' ;;
+    (echo me; ls "$T/panes") | jq -R . | jq -s --argjson z "$([ -e "$T/zoom" ] && echo true || echo false)" '{result: {layout: {zoomed: $z, panes: [to_entries[] | {pane_id: .value, rect: {x: (if .key == 0 then 0 else 50 end), height: 10}}]}}}' ;;
   "pane split")
     n=$(($(cat "$T/n" 2>/dev/null || echo 0) + 1)); echo $n >"$T/n"; touch "$T/panes/p$n"
     echo "{\"result\":{\"pane\":{\"pane_id\":\"p$n\"}}}" ;;
   "pane run") bash -c "$4" >"$T/screen.$3" 2>/dev/null & echo $! >>"$T/pids" ;;
-  "pane get") f=false; [ -e "$T/focus.$3" ] && f=true; echo "{\"result\":{\"pane\":{\"focused\":$f}}}" ;;
-  "pane close") rm -f "$T/panes/$3" ;;
+  "pane get") [ -e "$T/panes/$3" ] || [ -e "$T/moved/$3" ] || exit 1; f=false; [ -e "$T/focus.$3" ] && f=true; echo "{\"result\":{\"pane\":{\"focused\":$f}}}" ;;
+  "pane close") rm -f "$T/panes/$3" "$T/moved/$3" ;;
 esac
 F
 chmod +x "$T/bin/herdr"
 export T PATH="$T/bin:$PATH" HOME="$T/home" HERDR_ENV=1 HERDR_PANE_ID=me BG_IN_TAB=1 TERM=xterm
-export AUTO_PANES_WAIT=1 BG_DONE_HOLD=2 BG_FAIL_HOLD=2
+export AUTO_PANES_WAIT=1 BG_DONE_HOLD=2 BG_FAIL_HOLD=2 AUTO_PANES_ZOOM_WAIT=1
 unset CLAUDE_CONFIG_DIR
 
 session() { S="$T/tmp/$1"; mkdir -p "$S/tasks"; D="$S/bg-panes"; }
@@ -80,10 +80,24 @@ grep -q stopped "$T/screen.p1"; ok "[killed] shows as stopped" $?
 rm "$T/focus.p1"; until_ok 8 has_panes 0; ok "without focus: closes" $?
 is "registry has no pane left" "$(grep -c . "$D/panes.tsv")" 0
 
+echo "# zoom and moved panes"
+session zoom; touch "$T/zoom"
+echo run >"$S/tasks/b1.output"; bash_in b1 | hook; sleep 3
+is "zoomed tab: no split" "$(panes)" 0
+rm "$T/zoom"; until_ok 4 has_panes 1; ok "zoom off: the pane opens" $?
+p=$(ls "$T/panes"); touch "$T/zoom"; printf '\n[exited with code 0]\n' >>"$S/tasks/b1.output"
+sleep 8; is "zoomed tab: no close" "$(panes)" 1
+rm "$T/zoom"; mkdir "$T/moved"; mv "$T/panes/$p" "$T/moved/$p"; touch "$T/focus.$p"   # another tab, still open
+echo run >"$S/tasks/b2.output"; bash_in b2 | hook; until_ok 4 grep -q b2.output "$D/bg-tasks.tsv"; sleep 1
+grep -q "^$p	" "$D/panes.tsv"; ok "a moved pane stays ours" $?
+rm "$T/focus.$p"; echo 99999999 >"$D/owner"
+moved_gone() { [ -z "$(ls "$T/moved" "$T/panes")" ] || [ "$(ls "$T/moved" "$T/panes" | grep -c '^p')" = 0 ]; }
+until_ok 8 moved_gone; ok "and closes when the session dies" $?
+
 echo "# pool: 6 tasks, Monitor and subagent"
 session slug/s
 a=aaa; tr="$T/proj/agent-$a.jsonl"; mkdir -p "$T/proj"
-msg() { jq -nc --arg c "$T/cwd" --argjson b "$1" '{type: "assistant", cwd: $c, timestamp: "2026-12-22T12:00:00.000Z", message: {model: "claude-haiku", content: [$b]}}'; }
+msg() { jq -nc --arg c "$T/cwd" --argjson b "$1" --arg r "${2:-tool_use}" '{type: "assistant", cwd: $c, timestamp: "2026-12-22T12:00:00.000Z", message: {model: "claude-haiku", stop_reason: $r, content: [$b]}}'; }
 msg '{"type":"tool_use","name":"Bash","input":{"description":"reading things"}}' >"$tr"
 ln -s "$tr" "$S/tasks/$a.output"
 jq -nc --arg f "$S/tasks/$a.output" --arg c "$T/cwd" '{cwd: $c, tool_name: "Agent", tool_input: {description: "probe agent"},
@@ -101,15 +115,21 @@ until_ok 5 grep -q dashboard "$D/panes.tsv"; ok "the rest goes to the dashboard"
 
 echo "# subagent states"
 . "$here/../skills/background-panes/bg-lib.sh"
-state() { touch -t "${2:-202601010000}" "$tr"; task_state "$tr" agent; is "$1" "$st" "$3"; }
-state "tool call long ago: stalled" "" stale
-msg '{"type":"text","text":"all done"}' >>"$tr"
+track="$here/../skills/multi-agent-panes/track-monitor.sh"
+state() { # <name> <want> <word in track-monitor's title>
+  touch -t 202601010000 "$tr"; task_state "$tr" agent; is "$1" "$st" "$2"
+  MONITOR_ONCE=1 MONITOR_TRANSCRIPT=$tr bash "$track" t aaa 2>/dev/null | head -n 1 | grep -q " $3 "; ok "  and in its pane: $3" $?
+}
+state "tool call long ago: stalled" stale stalled
+msg '{"type":"text","text":"now a big file"}' >>"$tr"; state "text before a tool call: still active" stale stalled
+msg '{"type":"text","text":"all done"}' end_turn >>"$tr"
 task_state "$tr" agent; is "text just written: still running" "$st" run
-state "text and quiet: done" "" ok
-echo '{"type":"user","message":{"content":"go on"}}' >>"$tr"; state "prompted again: active" "" stale
+state "end of the turn: done" ok finished
+echo '{"type":"user","message":{"content":"go on"}}' >>"$tr"; state "prompted again: active" stale stalled
+echo '{"type":"user","message":{"content":[{"type":"text","text":"[Request interrupted by user for tool use]"}]}}' >>"$tr"; state "TaskStop: stopped" stop interrupted
 msg '{"type":"tool_use","name":"SubagentHandback","input":{"message":"x"}}' >>"$tr"
-echo '{"type":"user","message":{"content":[{"type":"tool_result"}]}}' >>"$tr"; state "handed back: done" "" ok
-echo '{"stoppedByUser":true}' >"${tr%.jsonl}.meta.json"; state "stopped by the user" "" stop
+echo '{"type":"user","message":{"content":[{"type":"tool_result"}]}}' >>"$tr"; state "handed back: done" ok finished
+echo '{"stoppedByUser":true}' >"${tr%.jsonl}.meta.json"; state "stopped by the user" stop interrupted
 
 echo "# the session dies"
 printf '99999999\n' >"$D/owner"; printf '99999999\n' >"$T/tmp/claude-$uid/slug/s/bg-panes/owner"
