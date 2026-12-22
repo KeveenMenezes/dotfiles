@@ -4,7 +4,8 @@
 # always 0. The turn only waits for the text match below; a detached process does the rest.
 #   Bash     tool_response.backgroundOutputPath (run_in_background, or a command Claude Code moved there by itself)
 #   Agent    tool_response.status = async_launched: agentId and outputFile (a link to the transcript)
-#   Monitor  tool_response.taskId; its output is in the same tasks/ folder as the others
+#   Monitor  tool_response.taskId; its output is in the same tasks/ folder as the others. One on a WebSocket
+#            (tool_input.ws) writes no output file, so there is nothing to show and no end to see: no pane
 # Calls made inside a subagent carry agent_id and are left out: the subagent's own pane shows them.
 # AUTO_PANES_WAIT: seconds a task must outlive to get a pane (10).
 [ "${HERDR_ENV:-}" = 1 ] && [ -n "${HERDR_PANE_ID:-}" ] || exit 0
@@ -40,7 +41,7 @@ skill=$(cd "$(dirname "$self")/../skills/background-panes" && pwd) || exit 0
   select(.agent_id == null) | .tool_response as $r
   | (if .tool_name == "Bash" and $r.backgroundOutputPath then ["shell", $r.backgroundOutputPath, "-"]
      elif .tool_name == "Agent" and $r.status == "async_launched" then ["agent", $r.outputFile, $r.agentId]
-     elif .tool_name == "Monitor" and $r.taskId then
+     elif .tool_name == "Monitor" and $r.taskId and .tool_input.ws == null then
        ["shell", "/" + (.transcript_path | split("/")[-2]) + "/" + .session_id + "/tasks/" + $r.taskId + ".output", "-"]
      else empty end)
     + [.cwd, (.tool_input.description // .tool_input.command // "task" | gsub("\\s+"; " ") | .[0:60])]

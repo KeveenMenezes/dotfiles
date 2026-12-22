@@ -105,6 +105,8 @@ jq -nc --arg f "$S/tasks/$a.output" --arg c "$T/cwd" '{cwd: $c, tool_name: "Agen
 uid=$(id -u); mkdir -p "$T/tmp/claude-$uid/slug/s/tasks"   # no output file yet: a quiet Monitor
 jq -nc --arg c "$T/cwd" '{session_id: "s", transcript_path: "/x/slug/s.jsonl", cwd: $c, tool_name: "Monitor", tool_input: {description: "probe mon"},
   tool_response: {taskId: "m1", timeoutMs: 1, persistent: false}}' | CLAUDE_CODE_TMPDIR="$T/tmp" hook
+jq -nc --arg c "$T/cwd" '{session_id: "s", transcript_path: "/x/slug/s.jsonl", cwd: $c, tool_name: "Monitor", tool_input: {description: "probe ws", ws: {url: "wss://x"}},
+  tool_response: {taskId: "w1", timeoutMs: 1, persistent: false}}' | CLAUDE_CODE_TMPDIR="$T/tmp" hook
 until_ok 6 has_panes 2; ok "a pane each for the subagent and the Monitor" $?
 until_ok 5 grep -q "reading things" "$T"/screen.*; ok "the subagent's pane shows its activity" $?
 for i in 1 2 3 4; do echo run >"$S/tasks/b$i.output"; bash_in b$i | hook; done
@@ -112,6 +114,7 @@ rows_are() { [ "$(rows)" = "$1" ]; }
 until_ok 8 rows_are 5; ok "all registered" $?
 until_ok 5 has_panes 4; ok "never more than 4 panes" $?
 until_ok 5 grep -q dashboard "$D/panes.tsv"; ok "the rest goes to the dashboard" $?
+! grep -rq w1.output "$T" --include=bg-tasks.tsv; ok "a WebSocket Monitor (no output file) gets none" $?
 
 echo "# subagent states"
 . "$here/../skills/background-panes/bg-lib.sh"
