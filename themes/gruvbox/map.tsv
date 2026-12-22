@@ -4,7 +4,7 @@
 # então entra como #84a598 para a volta continuar exata. Bijetora, como as outras.
 # Colunas: prometheus<TAB>gruvbox<TAB>papel
 #070707	#141617	mais escuro que o bg0_h
-#101010	#282828	fundo (bg0)
+#101010	#1c1610	fundo (marrom escuro: o bg0 #282828 é cinza puro e vira véu no vidro)
 #151515	#1d2021	bg0_h
 #1a1a1a	#181a1b	texto escuro sobre cor
 #1d1d1d	#32302f	bg0_s

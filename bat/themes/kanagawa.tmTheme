@@ -10,12 +10,12 @@
     <dict>
       <key>settings</key>
       <dict>
-        <key>background</key><string>#1f1f28</string>
+        <key>background</key><string>#16161e</string>
         <key>foreground</key><string>#d0caa6</string>
         <key>caret</key><string>#7e9cd8</string>
         <key>selection</key><string>#2d4f67</string>
         <key>lineHighlight</key><string>#32323f</string>
-        <key>gutter</key><string>#1f1f28</string>
+        <key>gutter</key><string>#16161e</string>
         <key>gutterForeground</key><string>#54546d</string>
         <key>invisibles</key><string>#363646</string>
       </dict>

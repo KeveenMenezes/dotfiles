@@ -3,7 +3,7 @@ theme:
     text:
       primary: "#c4cce9"
       secondary: "#a6adc8"
-      inverted: "#1e1e2e"
+      inverted: "#11111c"
       faint: "#8a8fa8"
       warning: "#f9e2af"
       success: "#a6e3a1"

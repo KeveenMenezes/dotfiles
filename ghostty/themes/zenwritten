@@ -1,10 +1,10 @@
 # Zenwritten Dark (zenwritten) — Ghostty
 # Generated from prom-wiki through the table themes/zenwritten/map.tsv
 
-background = #191919
+background = #131211
 foreground = #c9c9c9
 cursor-color = #a8a8a8
-cursor-text = #191919
+cursor-text = #131211
 selection-background = #383838
 selection-foreground = #c9c9c9
 split-divider-color = #d68c67
