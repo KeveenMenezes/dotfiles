@@ -4,7 +4,7 @@
 # no conteúdo, com as mesmas cores dos tokens de código do VS Code.
 #
 # Interface
-#   bg        #282828   input    #1d2021   widget   #363433   hover  #3c3836   borda  #45403d
+#   bg        #1c1610   input    #1d2021   widget   #363433   hover  #3c3836   borda  #45403d
 #   texto     #c9b997   texto+   #ebdbb2   apagado  #928374   dim    #857a6e   faint  #665c54
 #   destaque  #a89984   lista    #5a524d (#a89984 a 33%)   seleção #344241 (#84a598 a 20%)
 # Código (tokens do VS Code)
@@ -51,7 +51,7 @@ foreground = "#928374"
 foreground = "#c9b997"
 
 [styles.header_brand]
-foreground = "#282828"
+foreground = "#1c1610"
 background = "#a89984"
 bold = true
 
@@ -171,12 +171,12 @@ foreground = "#ebdbb2"
 background = "#363433"
 
 [styles.error]
-foreground = "#282828"
+foreground = "#1c1610"
 background = "#fb4934"
 bold = true
 
 [styles.success]
-foreground = "#282828"
+foreground = "#1c1610"
 background = "#b8bb26"
 bold = true
 
@@ -202,7 +202,7 @@ foreground = "#ebdbb2"
 background = "#5a524d"
 
 [styles.response_search_highlight_active]
-foreground = "#282828"
+foreground = "#1c1610"
 background = "#a89984"
 bold = true
 
@@ -250,15 +250,15 @@ bold = true
 foreground = "#45403d"
 
 [styles.explain_badge_ready]
-foreground = "#282828"
+foreground = "#1c1610"
 background = "#b8bb26"
 
 [styles.explain_badge_skipped]
-foreground = "#282828"
+foreground = "#1c1610"
 background = "#928374"
 
 [styles.explain_badge_error]
-foreground = "#282828"
+foreground = "#1c1610"
 background = "#fb4934"
 
 [styles.explain_stage_ok]
@@ -407,31 +407,31 @@ foreground = "#ebdbb2"
 # sem "base": células vazias ficam transparentes (respeita background-opacity do Ghostty)
 
 [status_bar.info]
-foreground = "#282828"
+foreground = "#1c1610"
 background = "#a89984"
 
 [status_bar.warn]
-foreground = "#282828"
+foreground = "#1c1610"
 background = "#fabd2f"
 
 [status_bar.error]
-foreground = "#282828"
+foreground = "#1c1610"
 background = "#fb4934"
 
 [status_bar.success]
-foreground = "#282828"
+foreground = "#1c1610"
 background = "#b8bb26"
 
 [status_bar.tests_pass]
-foreground = "#282828"
+foreground = "#1c1610"
 background = "#b8bb26"
 
 [status_bar.tests_fail]
-foreground = "#282828"
+foreground = "#1c1610"
 background = "#fb4934"
 
 [status_bar.tests_error]
-foreground = "#282828"
+foreground = "#1c1610"
 background = "#fe8019"
 
 [status_bar.file]
@@ -443,7 +443,7 @@ foreground = "#ebdbb2"
 background = "#45403d"
 
 [status_bar.mode]
-foreground = "#282828"
+foreground = "#1c1610"
 background = "#a89984"
 
 [status_bar.editor]
@@ -451,15 +451,15 @@ foreground = "#928374"
 background = "#181a1b"
 
 [status_bar.mock]
-foreground = "#282828"
+foreground = "#1c1610"
 background = "#d3869b"
 
 [status_bar.record]
-foreground = "#282828"
+foreground = "#1c1610"
 background = "#fb4934"
 
 [status_bar.zoom]
-foreground = "#282828"
+foreground = "#1c1610"
 background = "#a89984"
 
 [status_bar.minimized]

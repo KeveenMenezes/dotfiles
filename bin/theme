@@ -15,7 +15,7 @@
 #   1. color table, hex by hex: herdr, starship, nushell, ghostty (foreground) and the Claude
 #      statusline (RGB). Switching from A to B = back from A to Prometheus + forward to B (the tables
 #      are bijective and no target appears in Prometheus, so the way back is exact);
-#   2. theme name: ghostty (theme =), resterm (default_theme), yazi (flavor), wiipo-pulse and neovim
+#   2. theme name: ghostty (theme = and its background =), resterm (default_theme), yazi (flavor), wiipo-pulse and neovim
 #      (promo-wiki.lua and colorful-winsep.lua read ~/.config/tema/atual);
 #      Claude Code: writes <config>/themes/tema.json, the "custom:tema" theme in settings.json (Claude
 #      reloads when it sees the file change). Themes in CLAUDE_PROPRIO use their own colors, generated
@@ -44,8 +44,9 @@ CLAUDE_PROPRIO=(catppuccin kanagawa gruvbox zenwritten)
 CLAUDE_BASE_ANSI=(zenwritten)
 # themes without an official yazi flavor: the flavor comes from prom-wiki.yazi through the table (yazi/flavors/<theme>.yazi)
 YAZI_GERADO=(zenwritten)
-# Ghostty: the built-in theme (its own palette and background) instead of the file generated from prom-wiki.
-# The `foreground =` override in ghostty/config is off for these themes.
+# Ghostty: the built-in theme (its own palette) instead of the file generated from prom-wiki.
+# The `foreground =` override in ghostty/config is off for these themes. The background is not the built-in one:
+# those are light or pure gray and look like a gray veil on the glass (see ghostty_background).
 declare -A GHOSTTY_NATIVO=([catppuccin]="Catppuccin Mocha" [kanagawa]="Kanagawa Wave" [gruvbox]="Gruvbox Dark" [zenwritten]="Zenwritten Dark")
 declare -A ROTULO=([prometheus]="Prometheus" [catppuccin]="Catppuccin Mocha" [kanagawa]="Kanagawa Wave" [gruvbox]="Gruvbox Dark" [zenwritten]="Zenwritten Dark")
 
@@ -177,19 +178,30 @@ set_blocks() { # prom-wiki | catppuccin | kanagawa | gruvbox | zenwritten
   if [[ $1 == zenwritten ]]; then printf prom-wiki >"$PULSE_THEME"; else printf '%s' "$1" >"$PULSE_THEME"; fi
 }
 
+# Ghostty `background =`: Prometheus has its own graphite; the others use the table's background (#101010 → theme)
+ghostty_background() { # theme
+  if [[ $1 == prometheus ]]; then echo '#101012'; else awk -F'\t' '$1 == "#101010" { print $2; exit }' "$DOT/themes/$1/map.tsv"; fi
+}
+
 # Ghostty, resterm and yazi point to the theme by name (Ghostty: its built-in theme when it has one)
 set_names() { # theme
   local nome
   nome=$(theme_name "$1")
   local gt=${GHOSTTY_NATIVO[$1]:-$nome} nat=0
   [[ -n ${GHOSTTY_NATIVO[$1]:-} ]] && nat=1
-  # also drops a `background =` line left by an earlier version
-  rewrite "$GHOSTTY_CFG" awk -v t="$gt" -v nat="$nat" '
+  # `background =` goes right after `foreground =`, its place in the committed config (exact way back)
+  rewrite "$GHOSTTY_CFG" awk -v t="$gt" -v nat="$nat" -v bg="$(ghostty_background "$1")" '
     /^background = / { next }
     /^theme = / { print "theme = " t; next }
-    nat == 1 && /^foreground = / { print "# " $0; next }
-    nat == 0 && /^# foreground = / { sub(/^# /, ""); print; next }
-    { print }'
+    /^(# )?foreground = / {
+      sub(/^# /, "")
+      print (nat == 1 ? "# " : "") $0
+      if (!done) print "background = " bg
+      done = 1
+      next
+    }
+    { print }
+    END { if (!done) print "background = " bg }'
   [[ -f $RESTERM_SETTINGS ]] && rewrite "$RESTERM_SETTINGS" sed -E "s/^default_theme = \".*\"$/default_theme = \"$nome\"/"
   rewrite "$YAZI_THEME" sed -E "s/^(dark|light)( *)= *\".*\"$/\\1\\2= \"$(yazi_flavor "$1")\"/"
   set_claude "$nome" "${ROTULO[$1]}"

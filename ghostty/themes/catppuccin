@@ -1,10 +1,10 @@
 # Catppuccin Mocha (catppuccin) — Ghostty
 # Generated from prom-wiki through the table themes/catppuccin/map.tsv
 
-background = #1e1e2e
+background = #11111c
 foreground = #cdd6f4
 cursor-color = #89b4fa
-cursor-text = #1e1e2e
+cursor-text = #11111c
 selection-background = #3e4566
 selection-foreground = #cdd6f4
 split-divider-color = #f9b77a

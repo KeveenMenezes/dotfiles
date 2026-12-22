@@ -4,7 +4,7 @@
 # intermediário. A tabela é bijetora e nenhum destino aparece nos arquivos originais (o `tema` desfaz).
 # Colunas: prometheus<TAB>catppuccin<TAB>papel
 #070707	#0c0c14	mais escuro que o crust
-#101010	#1e1e2e	fundo (base)
+#101010	#11111c	fundo (perto do crust: a base #1e1e2e vira véu no vidro)
 #151515	#181825	mantle
 #1a1a1a	#11111b	crust (texto escuro sobre cor)
 #1d1d1d	#313244	surface0

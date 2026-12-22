@@ -5,7 +5,7 @@
 # nunca coincidir com uma cor do Prometheus (a volta continua exata). Bijetora, como as outras.
 # Colunas: prometheus<TAB>zenwritten<TAB>papel
 #070707	#0f0f0f	mais escuro que o fundo
-#101010	#191919	fundo
+#101010	#131211	fundo (quase preto, levemente quente: o #191919 é cinza puro e vira véu no vidro)
 #151515	#141414	fundo rebaixado
 #1a1a1a	#121212	texto escuro sobre cor
 #1d1d1d	#202020	superfície
