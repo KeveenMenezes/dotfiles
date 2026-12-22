@@ -5,6 +5,16 @@ local dotnet = require("config.dotnet")
 local sonar = require("config.sonar")
 local rider = require("config.rider")
 
+-- snacks.dim was tried and not wanted: drop LazyVim's <leader>uD so it is never turned on by accident.
+-- init.lua requires this file before LazyVim sets its default keymaps, so delete it once they are in.
+vim.api.nvim_create_autocmd("User", {
+  pattern = "LazyVimKeymaps",
+  once = true,
+  callback = function()
+    pcall(vim.keymap.del, "n", "<leader>uD")
+  end,
+})
+
 _G.toggle_dbee = function()
   local dbee = require("dbee")
   local dbee_api = require("dbee.api")
