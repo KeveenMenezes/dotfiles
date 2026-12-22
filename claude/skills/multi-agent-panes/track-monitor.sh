@@ -3,7 +3,8 @@
 # Usage: track-monitor.sh "<title>" <agentId> [base-commit] [refresh-seconds]
 # Worktree and branch come from the subagent's .meta.json, so only the agentId is needed.
 # The frame repaints every second (spinner, clocks); git and the transcript are re-read every refresh-seconds.
-# MONITOR_ONCE=1 renders a single frame and exits (for checking the output).
+# MONITOR_ONCE=1 renders a single frame and exits (bg-monitor.sh paints a pool pane with it).
+# MONITOR_TRANSCRIPT=<file.jsonl> skips the search for the transcript.
 set -u
 export LC_ALL=${LC_ALL:-en_US.UTF-8}
 
@@ -255,6 +256,7 @@ tick=0
 # The transcript appears a moment after the Agent call returns.
 transcript=
 while :; do
+  if [ -e "${MONITOR_TRANSCRIPT:-}" ]; then transcript=$MONITOR_TRANSCRIPT; break; fi
   transcript=$(find "$projects" -path "*/subagents/agent-$agent.jsonl" -print -quit 2>/dev/null)
   [ -n "$transcript" ] && break
   printf '\033[H\033[2J%s\n%s %swaiting for the transcript of agent-%s…%s' \

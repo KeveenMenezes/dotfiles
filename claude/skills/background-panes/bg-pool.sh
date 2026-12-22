@@ -2,9 +2,11 @@
 # Pool manager for background-task panes in Herdr. Decides placement so the controller only makes one call per task.
 # Usage:
 #   bg-pool.sh add <state-dir> "<label>" <output-file>   register a task and give it a pane (or the dashboard)
+#   bg-pool.sh add-agent <state-dir> "<label>" <transcript.jsonl> <agent-id> [base]   same for a subagent
 #   bg-pool.sh status <state-dir>                        one line per task, plus the pool occupancy
 #   bg-pool.sh count                                     panes in this tab besides the user's (the shared pool)
 #   bg-pool.sh close <state-dir>                         stop and close the panes this skill opened
+# The auto-panes.sh hook calls add and add-agent; adding a file that is already registered does nothing.
 # The pool is every pane in the tab of $HERDR_PANE_ID except that pane, so panes opened by multi-agent-panes count
 # toward the same limit without any coordination. Inside a task (`baton bg`), it is the task's bg tab instead. Only panes listed in panes.tsv are ever reused or closed.
 set -u
@@ -59,15 +61,33 @@ start_monitor() {
   herdr pane run "$1" "bash '$here/bg-monitor.sh' --pane '$1' '$dir'" >/dev/null
 }
 
-cmd_add() {
-  local label=${1:?label} file=${2:?output file} id p row t_file target= dash=
+# Finished tasks without a pane leave the registry after a while, so the dashboard shows what is recent.
+forget_old() {
+  local id label file start pane kind rest
+  while IFS=$'\t' read -r id label file start pane kind rest; do
+    task_state "$file" "$kind"
+    if [ "$pane" = "-" ] && ! is_active && [ "$age" -ge "$forget_after" ]; then continue; fi
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$label" "$file" "$start" "$pane" "${kind:-shell}" "${rest:--	-}"
+  done <"$dir/bg-tasks.tsv" >"$dir/bg-tasks.tsv.tmp" && mv "$dir/bg-tasks.tsv.tmp" "$dir/bg-tasks.tsv"
+}
+
+cmd_add() { register "${1:?label}" "${2:?output file}" shell - -; }
+cmd_add_agent() { register "${1:?label}" "${2:?transcript}" agent "${3:?agent id}" "${4:--}"; }
+
+register() { # register <label> <file> <shell|agent> <agent-id|-> <base|->
+  local label=$1 file=$2 kind=$3 ref=$4 base=$5 id p row t_file t_kind target= dash=
   lock "$dir"
   trap 'unlock "$dir"' EXIT
+  if awk -F'\t' -v f="$file" '$3 == f { found = 1 } END { exit !found }' "$dir/bg-tasks.tsv"; then
+    echo "already registered"; return
+  fi
+  forget_old
   id=$(awk -F'\t' '$1 + 0 > m { m = $1 + 0 } END { print m + 1 }' "$dir/bg-tasks.tsv")
   # The task started when its output file appeared, which is usually a few seconds before this call.
   local start; start=$(date +%s)
   [ -e "$file" ] && [ "$(btime "$file")" -lt "$start" ] && start=$(btime "$file")
-  printf '%s\t%s\t%s\t%s\t-\n' "$id" "${label//$'\t'/ }" "$file" "$start" >>"$dir/bg-tasks.tsv"
+  label=${label//[$'\t\r\n']/ }
+  printf '%s\t%s\t%s\t%s\t-\t%s\t%s\t%s\n' "$id" "${label:-task}" "$file" "$start" "$kind" "$ref" "$base" >>"$dir/bg-tasks.tsv"
   pool_panes || { echo "error: herdr pane layout failed"; return 1; }
   prune
 
@@ -75,8 +95,8 @@ cmd_add() {
   while IFS=$'\t' read -r p _; do
     row=$(awk -F'\t' -v p="$p" '$5 == p' "$dir/bg-tasks.tsv" | tail -n 1)
     if [ -z "$row" ]; then target=$p; break; fi
-    t_file=$(cut -f3 <<<"$row")
-    task_state "$t_file"
+    t_file=$(cut -f3 <<<"$row") t_kind=$(cut -f6 <<<"$row")
+    task_state "$t_file" "$t_kind"
     if releasable; then set_task_pane "$dir" "$(cut -f1 <<<"$row")" "-"; target=$p; break; fi
   done < <(awk -F'\t' '$2 == "task"' "$dir/panes.tsv")
 
@@ -106,11 +126,11 @@ cmd_add() {
 }
 
 cmd_status() {
-  local id label file start pane el n_active=0
-  while IFS=$'\t' read -r id label file start pane; do
+  local id label file start pane kind el n_active=0
+  while IFS=$'\t' read -r id label file start pane kind _; do
     [ -n "$id" ] || continue
-    task_state "$file"
-    if [ "$st" = ok ] || [ "$st" = fail ]; then el=$(( $(mtime "$file") - start )); else el=$(( $(date +%s) - start )); fi
+    task_state "$file" "$kind"
+    if ! is_active; then el=$(( $(mtime "$file") - start )); else el=$(( $(date +%s) - start )); fi
     is_active && n_active=$((n_active + 1))
     printf '%-3s %-8s %-8s %-8s %s\n' "$id" "$st${code:+($code)}" "$(duration "$el")" "$pane" "$label"
   done <"$dir/bg-tasks.tsv"
@@ -132,10 +152,10 @@ cmd_close() {
 
 case ${1:-} in
   count) pool_panes && echo "$pool_n" ;;
-  add|status|close)
-    cmd=$1 dir=${2:?state dir}
+  add|add-agent|status|close)
+    cmd=${1/-/_} dir=${2:?state dir}
     shift 2
     mkdir -p "$dir" && touch "$dir/bg-tasks.tsv" "$dir/panes.tsv"
     "cmd_$cmd" "$@" ;;
-  *) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

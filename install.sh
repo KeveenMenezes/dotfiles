@@ -115,6 +115,9 @@ if command -v herdr >/dev/null 2>&1; then
     mkdir -p "$HOME/.claude/skills/herdr"
     herdr --skill > "$HOME/.claude/skills/herdr/SKILL.md"
 fi
+# auto-panes hook (a live herdr pane for background work), before the copy to the work account below; only our entry changes
+[ -d "$HOME/.claude" ] && { bash "$DOTFILES_DIR/claude/hooks/apply.sh" ||
+    echo -e "${YELLOW}⚠️  auto-panes hook not applied: bash $DOTFILES_DIR/claude/hooks/apply.sh${NC}"; }
 # The work account (CLAUDE_CONFIG_DIR=~/.claude-wiipo, set by ~/Documents/wiipo/.envrc) gets the same skills,
 # statusline and herdr hook once it exists (after its first /login)
 W="$HOME/.claude-wiipo"

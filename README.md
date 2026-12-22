@@ -31,7 +31,8 @@ This repository contains configuration files and scripts for customizing your de
 		- on `worktree.created`, copies the git-ignored local files (`.env*`, `.envrc`, `*.local*`, `settings.local.json`, `.lazysql.toml`) from the main worktree into the new one and runs `direnv allow`. Never overwrites.
 		- on server startup (including after `herdr update`), keeps `~/.claude/skills/herdr/SKILL.md` equal to `herdr --skill`.
 
-- **claude/skills/** — Claude Code skills linked into `~/.claude/skills`: `background-panes` (live panes for background jobs), `run-panes` (apps the user asked to run by hand: each in its own pane of a `run` tab, `run-pool.sh up|wait|focus|status|read|restart|stop`; they keep running after the agent), `multi-agent-panes` (one monitor pane per subagent) and `stacked-branches` (the checks before rebasing a branch whose base PR was merged; moved out of the global CLAUDE.md, which keeps one line). The official `herdr` skill is generated from the installed binary, not versioned.
+- **claude/hooks/** — `auto-panes.sh`, a Claude Code `PostToolUse` hook: inside herdr, a background Bash, a Monitor or a subagent that outlives 10 s gets a live pane (at most 4, then a dashboard), which closes by itself; the model does nothing and sees nothing. `apply.sh` puts it in the `settings.json` of both accounts without touching the other hooks (`install.sh` runs it; `--remove` takes it out). Tests: `bash claude/hooks/test.sh`.
+- **claude/skills/** — Claude Code skills linked into `~/.claude/skills`: `background-panes` (the pane pool the auto-panes hook uses), `run-panes` (apps the user asked to run by hand: each in its own pane of a `run` tab, `run-pool.sh up|wait|focus|status|read|restart|stop`; they keep running after the agent), `multi-agent-panes` (parallel subagent tracks, and the monitor their panes show) and `stacked-branches` (the checks before rebasing a branch whose base PR was merged; moved out of the global CLAUDE.md, which keeps one line). The official `herdr` skill is generated from the installed binary, not versioned.
 
 - **claude-hints** — our Claude Code mod, [KeveenMenezes/claude-hints](https://github.com/KeveenMenezes/claude-hints) (plugin `reply-hints`): `ctrl+x j` or `/hints` labels the code, blocks and URLs of the last reply; a letter copies, a capital opens, `.` + letter inserts in the prompt. `install.sh` installs it in both accounts from `~/Documents/personal/projects/claude-hints` (or `HINTS_SRC`; else from GitHub) with this machine's options: files and PRs through `bin/hint-open` (nvim or `pr-view` in a new herdr pane) and, in the work account, URLs through `chrome-open` and `AB#123` on Azure Boards. Tests: `bash bin/tests/hint-open.test.sh`.
 
@@ -432,7 +433,7 @@ What this repo adds for this machine:
   | not a task (`controller`) | a blank of the same width | — |
   | blocked / past the limit | — | `#f44747` (only for this) |
 
-- **Background panes / run tab:** the `background-panes` skill puts its monitors in the task's `bg` tab (`baton
+- **Background panes / run tab:** the auto-panes hook puts its monitors in the task's `bg` tab (`baton
   bg`), the `run-panes` skill the apps in its `run` tab (`baton run-tab`).
 - **Cheap lookups:** `claude/agents/lookup.md` (Haiku, read-only) answers Kibana / Azure / PR questions with a short
   summary, so large raw outputs stay out of the main context.

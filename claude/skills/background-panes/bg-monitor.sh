@@ -5,7 +5,9 @@
 #   bg-monitor.sh --dashboard <bg-tasks.tsv | state-dir>  one row per task in the registry
 #   bg-monitor.sh --pane <pane-id> <state-dir>            pool mode (what bg-pool.sh starts): the pane follows its
 #       role in panes.tsv (task or dashboard) and the task assigned to it in bg-tasks.tsv, and once its task has
-#       finished and the hold time has passed it claims the oldest active task that is only on the dashboard.
+#       finished and the hold time has passed it claims the oldest active task that is only on the dashboard. With
+#       nothing to claim it closes itself, unless the user is in it; it also closes when the Claude session is gone.
+#       A subagent's pane shows the frame of multi-agent-panes/track-monitor.sh.
 # The output file is only ever tailed. Pool mode also writes the claim to the registry and renames its own pane.
 # MONITOR_ONCE=1 renders a single frame and exits (for checking the output).
 set -u
@@ -15,6 +17,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/bg-lib.sh"
 
 once=${MONITOR_ONCE:-0}
+track="$here/../multi-agent-panes/track-monitor.sh"
+track_every=3   # seconds between frames of a subagent (each one re-reads git and the transcript)
 if [ -t 1 ] || [ "$once" = 1 ]; then
   B=$(tput bold) D=$(tput dim) R=$(tput sgr0)
   RED=$(tput setaf 1) GREEN=$(tput setaf 2) YELLOW=$(tput setaf 3) CYAN=$(tput setaf 6) BLACK=$(tput setaf 0)
@@ -87,13 +91,14 @@ icon_for() { # sets icon/fg/bg/word for the current $st
     stale) icon="◌" fg=$GREY bg=$BG_GREY word="stalled" ;;
     ok) icon="✓" fg=$GREEN bg=$BG_GREEN word="done" ;;
     fail) icon="✗" fg=$RED bg=$BG_RED word="failed · code $code" ;;
+    stop) icon="■" fg=$GREY bg=$BG_GREY word="stopped" ;;
   esac
 }
 
 elapsed_of() { # elapsed_of <file> <start>: run time, frozen once the task finished
   local start=$2
   [ -n "$start" ] && [ "$start" != 0 ] || start=$( [ -e "$1" ] && btime "$1" || date +%s )
-  if [ "$st" = ok ] || [ "$st" = fail ]; then elapsed=$(( $(mtime "$1") - start ))
+  if ! is_active; then elapsed=$(( $(mtime "$1") - start ))
   else elapsed=$(( $(date +%s) - start )); fi
 }
 
@@ -107,7 +112,7 @@ render_task() { # render_task <label> <file> <start> [hold-note]
   local sub
   case $st in
     wait) sub="file does not exist yet" ;;
-    ok|fail) sub="finished $(duration "$age") ago" ;;
+    ok|fail|stop) sub="finished $(duration "$age") ago" ;;
     *) sub="last output $(duration "$age") ago" ;;
   esac
   [ -e "$file" ] && sub+=" · $(human_size "$(fsize "$file")")"
@@ -126,27 +131,35 @@ render_task() { # render_task <label> <file> <start> [hold-note]
   [ "${#lines[@]}" -eq 0 ] && out+=("${D}no output yet${R}")
 }
 
-last_line() { # last non-blank cleaned line of a file
+last_line() { # last_line <file> <kind>: last non-blank cleaned line; for an agent, its last action or message
   [ -e "$1" ] || return
+  if [ "$2" = agent ]; then
+    tail -n 30 "$1" | jq -R -n -r '[inputs | fromjson? | select(.type == "assistant") | .message.content[]?
+      | if .type == "tool_use" then .name + " " + (.input.description // .input.file_path // .input.pattern // "" | tostring)
+        elif .type == "text" then .text else empty end] | last // "" | gsub("\\s+"; " ")' 2>/dev/null
+    return
+  fi
   tail -n 30 "$1" | clean_output | awk 'NF { l = $0 } END { sub(/^[ \t]+/, "", l); print l }'
 }
 
 render_dashboard() { # render_dashboard <bg-tasks.tsv>
-  local reg=$1 id label file start pane rec active=() fin=() n_run=0 n_ok=0 n_fail=0
+  local reg=$1 id label file start pane kind rec active=() fin=() n_run=0 n_ok=0 n_fail=0 n_stop=0
   out=()
   # Records carry state, sort key and the already-measured fields, so each file is inspected once per frame.
-  while IFS=$'\t' read -r id label file start pane; do
+  while IFS=$'\t' read -r id label file start pane kind _; do
     [ -n "$id" ] || continue
-    task_state "$file"; elapsed_of "$file" "$start"
+    kind=${kind:-shell}
+    task_state "$file" "$kind"; elapsed_of "$file" "$start"
     # Tabs are IFS whitespace, so an empty field would collapse: keep every field non-empty.
-    rec="$st"$'\t'"${code:--}"$'\t'"$label"$'\t'"$elapsed"$'\t'"$pane"$'\t'"$file"
+    rec="$st"$'\t'"${code:--}"$'\t'"$label"$'\t'"$elapsed"$'\t'"$pane"$'\t'"$kind"$'\t'"$file"
     if is_active; then active+=("$start"$'\t'"$rec"); n_run=$((n_run + 1))
-    else fin+=("$age"$'\t'"$rec"); [ "$st" = ok ] && n_ok=$((n_ok + 1)) || n_fail=$((n_fail + 1)); fi
+    else fin+=("$age"$'\t'"$rec"); case $st in ok) n_ok=$((n_ok + 1)) ;; stop) n_stop=$((n_stop + 1)) ;; *) n_fail=$((n_fail + 1)) ;; esac; fi
   done <"$reg"
 
   local head=" ▤ background · $n_run running · $n_ok ✓ · $n_fail ✗" hbg=$BG_GREEN
+  [ "$n_stop" -gt 0 ] && head+=" · $n_stop ■"
   if [ "$n_run" -gt 0 ]; then hbg=$BG_YELLOW; elif [ "$n_fail" -gt 0 ]; then hbg=$BG_RED; fi
-  [ $((n_run + n_ok + n_fail)) -eq 0 ] && hbg=$BG_GREY
+  [ $((n_run + n_ok + n_fail + n_stop)) -eq 0 ] && hbg=$BG_GREY
   bar "$hbg" "$head" " ▣ in pane · · only here "
 
   local lw=$((cols / 3)); [ "$lw" -gt 28 ] && lw=28; [ "$lw" -lt 10 ] && lw=10
@@ -160,10 +173,10 @@ render_dashboard() { # render_dashboard <bg-tasks.tsv>
     if [ "$shown" -ge $((room - 1)) ] && [ "$total" -gt "$room" ]; then
       out+=("${D}  … $((total - shown)) more tasks${R}"); break
     fi
-    IFS=$'\t' read -r key st code label el pane file <<<"$k"
+    IFS=$'\t' read -r key st code label el pane kind file <<<"$k"
     icon_for
     if [ "$pane" = "-" ]; then place="·"; else place="▣"; fi
-    last=$(last_line "$file")
+    last=$(last_line "$file" "$kind")
     [ "$st" = fail ] && last="code $code · $last"
     [ "$st" = wait ] && last="waiting for output"
     tail_w=$((cols - lw - 15))
@@ -187,9 +200,9 @@ rename_pane() { # only when the name changes: herdr renames are not free
 # Pool mode: once this pane's task is releasable, take the oldest active task that has no pane.
 recycle() { # recycle <my-task-id>
   releasable || return
-  local id label file start pane cand=
-  while IFS=$'\t' read -r id label file start pane; do
-    task_state "$file"
+  local id label file start pane kind cand=
+  while IFS=$'\t' read -r id label file start pane kind _; do
+    task_state "$file" "$kind"
     if is_active; then cand=$id; break; fi
   done < <(awk -F'\t' '$5 == "-"' "$dir/bg-tasks.tsv" | sort -n -t $'\t' -k4,4)
   [ -n "$cand" ] || return
@@ -199,6 +212,40 @@ recycle() { # recycle <my-task-id>
        '$1 == c && $5 == "-" { a = 1 } $1 == me && $5 == p { b = 1 } END { exit !(a && b) }' "$dir/bg-tasks.tsv"; then
     set_task_pane "$dir" "$1" "-"
     set_task_pane "$dir" "$cand" "$pane_id"
+  fi
+  unlock "$dir"
+}
+
+# track_frame <label> <transcript> <agent-id> <base>: one frame of the subagent monitor, printed at once.
+track_frame() {
+  local base=$4
+  [ "$base" = "-" ] && base=
+  MONITOR_ONCE=1 MONITOR_TRANSCRIPT=$2 bash "$track" "$1" "$3" "$base" 2>/dev/null
+}
+
+# pane_idle: nothing left for this pane to show, i.e. its task (or, on the dashboard, every task) is releasable.
+pane_idle() {
+  local id label file start pane kind
+  while IFS=$'\t' read -r id label file start pane kind _; do
+    [ "$role" = dashboard ] || [ "$pane" = "$pane_id" ] || continue
+    task_state "$file" "$kind"
+    releasable || return 1
+  done <"$dir/bg-tasks.tsv"
+}
+
+# Close this pane when it is idle or its Claude session is gone, never while the user is in it.
+retire() {
+  owner_gone "$dir" || pane_idle || return
+  [ "$(herdr pane get "$pane_id" 2>/dev/null | jq -r '.result.pane.focused')" = false ] || return
+  lock "$dir"
+  # Re-check under the lock: `bg-pool.sh add` may have just handed this pane a task.
+  role=$(awk -F'\t' -v p="$pane_id" '$1 == p { print $2 }' "$dir/panes.tsv")
+  if [ -n "$role" ] && { owner_gone "$dir" || pane_idle; }; then
+    awk -F'\t' -v p="$pane_id" '$5 == p { print $1 }' "$dir/bg-tasks.tsv" | while read -r id; do set_task_pane "$dir" "$id" "-"; done
+    set_pane_role "$dir" "$pane_id" "-"
+    unlock "$dir"
+    herdr pane close "$pane_id" >/dev/null 2>&1
+    exit 0
   fi
   unlock "$dir"
 }
@@ -217,8 +264,10 @@ case ${1:-} in
     done ;;
   --pane)
     pane_id=${2:?pane-id} dir=${3:?state dir}
+    shown=
     while :; do
       measure
+      frame=
       role=$(awk -F'\t' -v p="$pane_id" '$1 == p { print $2 }' "$dir/panes.tsv" 2>/dev/null)
       case $role in
         dashboard)
@@ -227,9 +276,16 @@ case ${1:-} in
         task)
           row=$(awk -F'\t' -v p="$pane_id" '$5 == p' "$dir/bg-tasks.tsv" 2>/dev/null | tail -n 1)
           if [ -n "$row" ]; then
-            IFS=$'\t' read -r t_id t_label t_file t_start _ <<<"$row"
-            # render_task leaves st/age of this task behind, which recycle reads.
-            render_task "$t_label" "$t_file" "$t_start"
+            IFS=$'\t' read -r t_id t_label t_file t_start _ t_kind t_ref t_base <<<"$row"
+            # Both branches leave st/age of this task behind, which recycle reads.
+            if [ "$t_kind" = agent ]; then
+              frame=keep
+              if [ "$shown" != "$t_id" ] || [ $((tick % track_every)) -eq 0 ]; then
+                frame=$(track_frame "$t_label" "$t_file" "$t_ref" "$t_base")
+              fi
+              task_state "$t_file" agent
+            else render_task "$t_label" "$t_file" "$t_start"; fi
+            shown=$t_id
             rename_pane "$t_label"
             recycle "$t_id"
           else
@@ -238,8 +294,10 @@ case ${1:-} in
           fi ;;
         *) render_idle "pane not in the pool (bg-pool.sh close?)" ;;
       esac
-      paint
+      case $frame in '') paint ;; keep) ;; *) printf '%s' "$frame" ;; esac
       [ "$once" = 1 ] && exit 0
+      # every 5s: the check asks herdr for the focus
+      [ -n "$role" ] && [ $((tick % 5)) -eq 4 ] && retire
       sleep 1; tick=$((tick + 1))
     done ;;
   *)
