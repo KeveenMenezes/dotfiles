@@ -278,6 +278,8 @@ sidebar_collapsed_mode = "compact"
 # the sidebar picker (workspace_picker: Fluxo layer, ctrl+a w p) opens the whole sidebar while it runs, so it walks
 # the full list (groups, focus mode) instead of the rail, and collapses it again on the way out; a sidebar already
 # open is left alone, and show/hide sidebar during the picker keeps your choice (local build)
+# keys inside it are the fork's defaults, after the Snacks explorer: j/k walk, gg/G ends, l open, h fold, a new,
+# r rename, d close, / search (goto), q leave, ctrl+h/j/k/l focus a pane; the prefix first still runs any prefix binding
 sidebar_reveal_on_picker = true
 show_agent_labels_on_pane_borders = true
 prompt_new_tab_name = false
