@@ -64,6 +64,38 @@ end
 
 local header = require("config.dashboard_header")
 
+-- snacks.dim: only normal file buffers, never bigfile or very long buffers (the scope is not even computed there)
+local DIM_MAX_LINES = 10000
+local function dim_filter(buf)
+  return vim.g.snacks_dim ~= false
+    and vim.b[buf].snacks_dim ~= false
+    and vim.bo[buf].buftype == ""
+    and vim.bo[buf].filetype ~= "bigfile"
+    and vim.api.nvim_buf_line_count(buf) <= DIM_MAX_LINES
+end
+
+-- dim starts off and is toggled by LazyVim's <leader>uD; the last choice is kept in the shada
+-- (an uppercase global is saved there by the default 'shada' "!" flag)
+local function setup_dim_persistence()
+  local group = vim.api.nvim_create_augroup("snacks_dim_persist", { clear = true })
+  local function restore()
+    if vim.g.SNACKS_DIM == 1 then
+      Snacks.dim.enable()
+    end
+  end
+  if vim.v.vim_did_enter == 1 then
+    restore()
+  else
+    vim.api.nvim_create_autocmd("VimEnter", { group = group, once = true, callback = restore })
+  end
+  vim.api.nvim_create_autocmd("VimLeavePre", {
+    group = group,
+    callback = function()
+      vim.g.SNACKS_DIM = Snacks.dim.enabled and 1 or 0
+    end,
+  })
+end
+
 local function patch_dashboard_window_validity()
   local dashboard = require("snacks.dashboard")
 
@@ -249,6 +281,12 @@ return {
         },
       },
       bigfile = { enabled = true },
+      -- dims the code outside the current block; off until <leader>uD (see setup_dim_persistence)
+      dim = {
+        scope = { min_size = 5, max_size = 20, siblings = true, filter = dim_filter },
+        animate = { enabled = true, easing = "outQuad", duration = { step = 10, total = 120 } },
+        filter = dim_filter,
+      },
       explorer = { enabled = true },
       indent = { enabled = true },
       input = { enabled = true },
@@ -274,6 +312,7 @@ return {
     config = function(_, opts)
       require("snacks").setup(opts)
       patch_dashboard_window_validity()
+      setup_dim_persistence()
       vim.api.nvim_set_hl(0, "SnacksDashboardKey", { fg = "#5ceef6" })
       vim.api.nvim_set_hl(0, "SnacksDashboardTitle", { fg = "#c49aee" })
     end,
