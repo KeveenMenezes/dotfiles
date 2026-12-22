@@ -423,19 +423,21 @@ fi
 # in place; else from GitHub. The options below are this machine's; the work account also gets its Chrome and Boards.
 install_hints() { # <config dir> [key=value…]
     local dir=$1 src=${HINTS_SRC:-$HOME/Documents/personal/projects/claude-hints} known option
-    local -a args=()
+    local -a args=() run=(env CLAUDE_CONFIG_DIR="$dir" claude)
+    # the default folder goes unnamed: named, claude keeps a second .claude.json inside it
+    [ "$dir" = "$HOME/.claude" ] && run=(env -u CLAUDE_CONFIG_DIR claude)
     shift
     [ -f "$src/.claude-plugin/marketplace.json" ] || src=KeveenMenezes/claude-hints
     for option in "$@"; do args+=(--config "$option"); done
     # a marketplace added from another source blocks this one
     known=$(jq -r '.extraKnownMarketplaces["reply-hints"].source | .path // .repo // empty' "$dir/settings.json" 2>/dev/null || true)
     if [ -n "$known" ] && [ "$known" != "$src" ]; then
-        CLAUDE_CONFIG_DIR="$dir" claude plugin marketplace remove reply-hints >/dev/null || true
+        "${run[@]}" plugin marketplace remove reply-hints >/dev/null || true
     elif [ -n "$known" ]; then
-        CLAUDE_CONFIG_DIR="$dir" claude plugin marketplace update reply-hints >/dev/null || true
-        CLAUDE_CONFIG_DIR="$dir" claude plugin update reply-hints@reply-hints >/dev/null 2>&1 || true
+        "${run[@]}" plugin marketplace update reply-hints >/dev/null || true
+        "${run[@]}" plugin update reply-hints@reply-hints >/dev/null 2>&1 || true
     fi
-    CLAUDE_CONFIG_DIR="$dir" claude plugin install reply-hints --marketplace "$src" "${args[@]}" >/dev/null ||
+    "${run[@]}" plugin install reply-hints --marketplace "$src" "${args[@]}" >/dev/null ||
         echo -e "${YELLOW}⚠️  claude-hints did not install in $dir${NC}"
 }
 if command -v claude >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
