@@ -62,6 +62,9 @@ for skill in "$DOTFILES_DIR"/claude/skills/*/; do
     remove_symlink "$HOME/.claude/skills/$(basename "$skill")" "Claude skill $(basename "$skill")"
 done
 
+# Take the auto-panes hook out of the Claude Code settings (the other hooks stay)
+bash "$DOTFILES_DIR/claude/hooks/apply.sh" --remove || true
+
 # Remove Nushell configuration
 echo -e "\n${RED}🐚 Removing Nushell configuration...${NC}"
 NU_CONFIG_DIR="$HOME/Library/Application Support/nushell"

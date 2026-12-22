@@ -3,7 +3,8 @@
 # Usage: track-monitor.sh "<title>" <agentId> [base-commit] [refresh-seconds]
 # Worktree and branch come from the subagent's .meta.json, so only the agentId is needed.
 # The frame repaints every second (spinner, clocks); git and the transcript are re-read every refresh-seconds.
-# MONITOR_ONCE=1 renders a single frame and exits (for checking the output).
+# MONITOR_ONCE=1 renders a single frame and exits (bg-monitor.sh paints a pool pane with it).
+# MONITOR_TRANSCRIPT=<file.jsonl> skips the search for the transcript.
 set -u
 export LC_ALL=${LC_ALL:-en_US.UTF-8}
 
@@ -65,7 +66,7 @@ section() { # section <label> [right-side plain text]
 }
 
 # One jq pass over the transcript emits tab-separated records:
-#   S start_epoch last_epoch tools edits ctx_tokens model last_kind   (last_kind: handback | text | tool)
+#   S start_epoch last_epoch tools edits ctx_tokens model last_kind   (last_kind: handback | text | tool | stopped)
 #   T done total current_task                      (only when the agent used TodoWrite)
 #   A HH:MM:SS tool detail                         (tool calls; tool "»" = agent text message)
 #   F final_text_with_\u001f_newlines              (handback content, else the last text message)
@@ -82,7 +83,10 @@ stats_jq='
     elif .name == "Skill" then .input.skill
     else (.input.url // .input.query // .input.description // .input.prompt // ([.input[]? | strings][0]) // "")
     end // "" | tostring | oneline;
-  [inputs | fromjson? | select(.type == "assistant")] as $msgs
+  def blocks: .message.content | if type == "array" then . elif type == "string" then [{type: "text", text: .}] else [] end;
+  [inputs | fromjson? | select(.type == "assistant" or .type == "user")] as $all
+  | [$all[] | select(.type == "assistant")] as $msgs
+  | ($all | last) as $l
   | ([$msgs[] | epoch | numbers]) as $times
   | ([$msgs[] | .message.content[]? | select(.type == "tool_use")]) as $tools
   | ([$msgs[] | select(.message.usage)] | last | .message.usage // {}) as $u
@@ -95,7 +99,10 @@ stats_jq='
        ([$tools[] | select(.name | test("^(Edit|Write|MultiEdit|NotebookEdit)$"))] | length),
        (($u.input_tokens // 0) + ($u.cache_read_input_tokens // 0) + ($u.cache_creation_input_tokens // 0)),
        ([$msgs[] | .message.model // empty] | last // "" | sub("^claude-"; "")),
-       (if $handback then "handback" elif ([$lastBlocks[] | select(.type == "tool_use")] | length) == 0
+       (if $l.type == "user" and any($l | blocks[]; .type == "text" and (.text | startswith("[Request interrupted by user"))) then "stopped"
+        elif $l.type == "user" and all($l | blocks[]; .type != "tool_result") then "tool"
+        elif $handback then "handback"
+        elif $l.type == "assistant" and $l.message.stop_reason != "tool_use" and ([$lastBlocks[] | select(.type == "tool_use")] | length) == 0
           and ([$lastBlocks[] | select(.type == "text")] | length) > 0 then "text" else "tool" end)] | map(tostring) | join("\t")),
     (if $todos then ["T", ([$todos[] | select(.status == "completed")] | length), ($todos | length),
        ([$todos[] | select(.status == "in_progress")][0] | .activeForm // .content // "")]
@@ -163,7 +170,7 @@ render() {
   now=$(date +%s)
   age=$((file_age + now - loaded_at))
 
-  if [ "$stopped" = true ]; then state="interrupted" bg=${BG_RED} icon="■"
+  if [ "$stopped" = true ] || [ "$last_kind" = stopped ]; then state="interrupted" bg=${BG_RED} icon="■"
   elif [ "$last_kind" = handback ] || { [ "$last_kind" = text ] && [ "$age" -gt 10 ]; }; then state="finished" bg=${BG_GREEN} icon="✓"
   elif [ "$age" -lt 90 ]; then state="working" bg=${BG_YELLOW} icon=${spinner[$((tick % ${#spinner[@]}))]}
   else state="stalled" bg=${BG_GREY} icon="◌"; fi
@@ -255,6 +262,7 @@ tick=0
 # The transcript appears a moment after the Agent call returns.
 transcript=
 while :; do
+  if [ -e "${MONITOR_TRANSCRIPT:-}" ]; then transcript=$MONITOR_TRANSCRIPT; break; fi
   transcript=$(find "$projects" -path "*/subagents/agent-$agent.jsonl" -print -quit 2>/dev/null)
   [ -n "$transcript" ] && break
   printf '\033[H\033[2J%s\n%s %swaiting for the transcript of agent-%s…%s' \
