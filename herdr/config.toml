@@ -263,6 +263,9 @@ popup_follows_focus = true
 tab_bar_position = "top"
 # square tabs (the original); true draws filled half-circle ends (pill tabs, Nerd Font Powerline glyphs; local build)
 rounded_tabs = false
+# panes without focus fade toward the terminal background so the focused one stands out (0.0 off, 1.0 hides them;
+# local build)
+dim_unfocused = 0.3
 # attention queue: blocked agents first, then the ones that finished
 agent_panel_sort = "priority"
 # distinct shapes per state (besides color), easier to read than dots alone
