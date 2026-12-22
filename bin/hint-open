@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# hint-open: opens what a capital letter picks in the claude-hints mod (github.com/KeveenMenezes/claude-hints).
+#   hint-open file PATH [LINE]          nvim in a new herdr pane beside this one
+#   hint-open pr OWNER/REPO NUMBER URL  pr-view in a new herdr pane
+# Outside herdr: the default text editor, and chrome-open. The pane closes when the program quits.
+# The values come from a model's reply and `herdr pane run` types into a shell: they travel in the pane's environment,
+# and the typed line is always the same (this script with --run).
+set -uo pipefail
+export PATH="/opt/homebrew/bin:$HOME/.local/bin:$PATH"
+herdr=${HERDR_BIN:-herdr} # for the tests
+self=$(readlink -f "${BASH_SOURCE[0]}")
+
+usage() { echo "usage: hint-open file PATH [LINE] | pr OWNER/REPO NUMBER URL" >&2; exit 2; }
+
+if [[ ${1:-} == --run ]]; then
+    case ${HINT_KIND:-} in
+    file) exec "${HINT_NVIM:-nvim}" "+${HINT_LINE:-1}" -- "$HINT_PATH" ;;
+    pr) exec "${HINT_PR_VIEW:-pr-view}" "$HINT_REPO" "$HINT_NUMBER" ;;
+    *) usage ;;
+    esac
+fi
+
+case ${1:-} in
+file)
+    (($# == 2 || $# == 3)) && [[ ${3:-1} =~ ^[0-9]+$ ]] || usage
+    [[ -e $2 ]] || { echo "not found: $2" >&2; exit 1; }
+    [[ ${HERDR_ENV:-} == 1 ]] || exec "${HINT_OPEN:-/usr/bin/open}" -t "$2"
+    dir=$2
+    [[ -d $dir ]] || dir=$(dirname "$2")
+    values=(--env HINT_KIND=file --env "HINT_PATH=$2" --env "HINT_LINE=${3:-1}")
+    ;;
+pr)
+    (($# == 4)) && [[ $2 =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+$ && $3 =~ ^[0-9]+$ ]] || usage
+    [[ ${HERDR_ENV:-} == 1 ]] || exec "${HINT_CHROME_OPEN:-chrome-open}" "$4"
+    dir=$PWD
+    values=(--env HINT_KIND=pr --env "HINT_REPO=$2" --env "HINT_NUMBER=$3")
+    ;;
+*) usage ;;
+esac
+
+where=(--current)
+[[ -n ${HERDR_PANE_ID:-} ]] && where=(--pane "$HERDR_PANE_ID")
+pane=$("$herdr" pane split "${where[@]}" --direction right --focus --cwd "$dir" "${values[@]}" |
+    jq -r '.result.pane.pane_id // empty')
+[[ -n $pane ]] || { echo "herdr did not open a pane" >&2; exit 1; }
+"$herdr" pane run "$pane" "exec $self --run" >/dev/null

@@ -339,9 +339,9 @@ EOF
     fi
 fi
 
-# PR panel, keyboard firmware packages, the Chrome opener and herdr-swap (installed herdr ↔ fork build); tasks are baton (installed below, `task` is a link to it)
-echo -e "\n${GREEN}🗂️  Setting up pr-view, kb-ota, chrome-open and herdr-swap...${NC}"
-for cmd in pr-view kb-ota chrome-open herdr-swap; do
+# PR panel, keyboard firmware packages, the Chrome opener, the claude-hints opener and herdr-swap (installed herdr ↔ fork build); tasks are baton (installed below, `task` is a link to it)
+echo -e "\n${GREEN}🗂️  Setting up pr-view, kb-ota, chrome-open, hint-open and herdr-swap...${NC}"
+for cmd in pr-view kb-ota chrome-open hint-open herdr-swap; do
     create_symlink "$DOTFILES_DIR/bin/$cmd" "$HOME/.local/bin/$cmd"
 done
 # baton's config (spaces, the work preflight checks, the tester's tools): versioned here, linked
@@ -416,6 +416,34 @@ if [ -x "$BATON_BIN" ] && ! "$BATON_BIN" config spaces --json >/dev/null 2>&1; t
 elif [ -x "$BATON_BIN" ]; then
     "$BATON_BIN" watch install >/dev/null || echo -e "${YELLOW}⚠️  baton watch install failed: run it by hand${NC}"
     "$BATON_BIN" doctor hooks --apply >/dev/null || echo -e "${YELLOW}⚠️  baton doctor hooks --apply failed${NC}"
+fi
+
+# claude-hints: the Claude Code mod that labels a reply's code and links (github.com/KeveenMenezes/claude-hints; the
+# plugin is `reply-hints`), in both accounts. From the clone when there is one (HINTS_SRC=<checkout> for another), read
+# in place; else from GitHub. The options below are this machine's; the work account also gets its Chrome and Boards.
+install_hints() { # <config dir> [key=value…]
+    local dir=$1 src=${HINTS_SRC:-$HOME/Documents/personal/projects/claude-hints} known option
+    local -a args=()
+    shift
+    [ -f "$src/.claude-plugin/marketplace.json" ] || src=KeveenMenezes/claude-hints
+    for option in "$@"; do args+=(--config "$option"); done
+    # a marketplace added from another source blocks this one
+    known=$(jq -r '.extraKnownMarketplaces["reply-hints"].source | .path // .repo // empty' "$dir/settings.json" 2>/dev/null || true)
+    if [ -n "$known" ] && [ "$known" != "$src" ]; then
+        CLAUDE_CONFIG_DIR="$dir" claude plugin marketplace remove reply-hints >/dev/null || true
+    elif [ -n "$known" ]; then
+        CLAUDE_CONFIG_DIR="$dir" claude plugin marketplace update reply-hints >/dev/null || true
+        CLAUDE_CONFIG_DIR="$dir" claude plugin update reply-hints@reply-hints >/dev/null 2>&1 || true
+    fi
+    CLAUDE_CONFIG_DIR="$dir" claude plugin install reply-hints --marketplace "$src" "${args[@]}" >/dev/null ||
+        echo -e "${YELLOW}⚠️  claude-hints did not install in $dir${NC}"
+}
+if command -v claude >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+    echo -e "\n${GREEN}🔤 Setting up claude-hints...${NC}"
+    HINTS=("openFile=~/.local/bin/hint-open file {path} {line}" "openPullRequest=~/.local/bin/hint-open pr {repo} {number} {url}")
+    [ -d "$HOME/.claude" ] && install_hints "$HOME/.claude" "${HINTS[@]}"
+    [ -d "$HOME/.claude-wiipo" ] && install_hints "$HOME/.claude-wiipo" "${HINTS[@]}" \
+        "openUrl=~/.local/bin/chrome-open {url}" "workItemUrl=https://dev.azure.com/wiipo/_workitems/edit/{id}"
 fi
 
 # Neovim (LazyVim). The dashboard images are not versioned (nvim/.gitignore)
