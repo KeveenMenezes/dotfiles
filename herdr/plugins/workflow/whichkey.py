@@ -42,7 +42,7 @@ LARGURA, ALTURA = 62, 22  # popup size (herdr-plugin.toml, [[panes]] whichkey)
 
 ACOES = ("herdr", "api", "sh", "tool", "script", "pick", "fn", "info", "bind", "popup", "native")
 COMUNS = {"desc", "prompt", "default", "allow_empty", "pattern", "confirm", "stay"}
-CAMPOS = {"herdr": {"timeout", "after"}, "api": {"params", "after"}, "sh": set(),
+CAMPOS = {"herdr": {"timeout", "after"}, "api": {"params", "after"}, "sh": {"timeout"},
           "tool": {"width", "height"}, "script": {"detach"}, "pick": {"width", "height"},
           "fn": {"arg"}, "info": set(), "bind": {"width", "height"}, "popup": {"env", "width", "height"},
           "native": set()}
@@ -309,7 +309,7 @@ def rodar(argv, ctx, cwd, timeout=30):
     except subprocess.TimeoutExpired:
         return f"did not finish in {timeout}s"
     if r.returncode != 0:
-        return ((r.stderr or r.stdout).strip().splitlines() or [f"exited with {r.returncode}"])[-1]
+        return (hlib.sem_cor(r.stderr or r.stdout).strip().splitlines() or [f"exited with {r.returncode}"])[-1]
     return None
 
 
@@ -335,6 +335,22 @@ def executar_bind(folha, ctx):
                             "params": {"plugin_id": plug, "action_id": acao, "context": ctxj}})
         return None
     return f"shortcut {folha['bind']} is of type {tipo}, not supported"
+
+
+WORKTREE = ("worktree-open", "worktree-remove")
+
+
+def worktrees(ctx, tipo):
+    """The worktrees the picker lists: to remove, only the linked ones open as a workspace (herdr removes no other).
+    None: a HerdrError that says so."""
+    wts = hlib.cli("worktree", "list", "--workspace", ctx["workspace"]).get("worktrees", [])
+    if not wts:
+        raise HerdrError("worktree", "no worktrees in this workspace")
+    if tipo == "worktree-remove":
+        wts = [w for w in wts if w.get("open_workspace_id") and w.get("is_linked_worktree", True)]
+        if not wts:
+            raise HerdrError("worktree", "no worktree is open as a workspace; nothing to remove")
+    return wts
 
 
 def executar(folha, ctx):
@@ -364,7 +380,8 @@ def executar(folha, ctx):
         elif acao == "fn":
             return FN[folha["fn"]](ctx, folha.get("arg"))
         elif acao == "sh":
-            return rodar(["/bin/bash", "-o", "pipefail", "-c", folha["sh"]], ctx, ctx["cwd"])
+            return rodar(["/bin/bash", "-o", "pipefail", "-c", folha["sh"]], ctx, ctx["cwd"],
+                         timeout=folha.get("timeout", 30))
         elif acao == "script":
             argv = script_argv(fmt(folha["script"], ctx))
             if folha.get("detach"):  # opens its own popup: only after this one closes
@@ -375,6 +392,8 @@ def executar(folha, ctx):
             abrir_tool(ctx, folha["tool"], folha.get("width", "90%"), folha.get("height", "90%"))
         elif acao == "pick":
             import shlex
+            if folha["pick"] in WORKTREE:  # nothing to pick: said in the footer, no popup
+                worktrees(ctx, folha["pick"])
             abrir_tool(ctx, shlex.join([*hlib.PY, os.path.join(DIR, "whichkey.py"), "pick", folha["pick"]]),
                        folha.get("width", "80%"), folha.get("height", "75%"))
         elif acao == "popup":
@@ -895,12 +914,8 @@ def pick(tipo):
                      preview=prev)
         if r:
             hlib.apos_sair({"api": "agent.focus", "params": {"target": r[1].split("\t")[0]}})
-    elif tipo in ("worktree-open", "worktree-remove"):
-        wts = hlib.cli("worktree", "list", "--workspace", ctx["workspace"]).get("worktrees", [])
-        if not wts:
-            print("no worktrees in this workspace")
-            input("enter to close ")
-            return
+    elif tipo in WORKTREE:
+        wts = worktrees(ctx, tipo)
         linhas = [f"{w.get('path')}\t{rgb('accent', clean(w.get('branch') or '(detached)'))}  {rgb('dim', clean(w.get('path')))}"
                   f"\t {clean(w.get('branch'))} " for w in wts]
         acao = "open" if tipo == "worktree-open" else "remove"
@@ -912,12 +927,7 @@ def pick(tipo):
             hlib.apos_sair({"argv": [hlib.HERDR, "worktree", "open", "--workspace", ctx["workspace"],
                                      "--path", caminho, "--focus"]})
             return
-        alvo = next((w for w in wts if w.get("path") == caminho), {})
-        ws = alvo.get("open_workspace_id")
-        if not ws:
-            print("this worktree is not open as a workspace; nothing for herdr to remove")
-            input("enter to close ")
-            return
+        ws = next(w["open_workspace_id"] for w in wts if w.get("path") == caminho)
         if input(f"remove worktree {clean(caminho)}? [y/N] ").strip().lower() in ("y", "yes"):
             hlib.cli("worktree", "remove", "--workspace", ws, timeout=60)
 

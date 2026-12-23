@@ -198,7 +198,13 @@ below, `prefix` = `ctrl+b`.
 | `ctrl+a e a` | add a repository to the task |
 | `ctrl+a e i` | new task from an issue |
 | `ctrl+a e r` | review a PR (task's reviewer agent) |
-| `ctrl+a e s` | stage of this task (build/check/ship/done) |
+| `ctrl+a e s` | **stage of this task** |
+| `ctrl+a e s b` | build |
+| `ctrl+a e s c` | check (starts the reviewer) |
+| `ctrl+a e s s` | ship |
+| `ctrl+a e s d` | done |
+| `ctrl+a e s p` | paused (parks its agents) |
+| `ctrl+a e s x` | discarded |
 | `ctrl+a e y` | approve this task's plan (gate 1) |
 | `ctrl+a e x` | close this task (baton asks y/N) |
 | `ctrl+a e X` | sweep: close done tasks (size on disk) |
@@ -412,9 +418,11 @@ What this repo adds for this machine:
   capture`); the which-key `e` menu (`herdr/plugins/workflow/whichkey.toml`) has new task, add repository (the
   space's clones from `baton config spaces --json`), task of an issue and review a PR; `task-current.sh` finds the
   focused pane's task or epic with `baton list --json`. For the focused task, `task-keys.sh` (tests:
-  `bash herdr/plugins/workflow/tests/task-keys.test.sh`): `e s` picks the stage in fzf (`baton stage`), `e y`
-  approves the plan (`baton approve`), `e x` closes it (baton lists the worktrees and asks y/N); `e X` sweeps the
-  `done` tasks not closed yet (any epic, each folder's size on disk, biggest first, `tab` marks several), asks once
+  `bash herdr/plugins/workflow/tests/task-keys.test.sh`): `e s` + b/c/s/d/p/x sets the stage (`baton stage
+  --yes`), `e y` approves the plan (`baton approve`; with another proposal waiting it changes nothing and says which
+  `e s` key confirms it), both without a popup: an error stays in the menu footer, a success is a notification.
+  No popup waits for enter after a success, esc or "n", only after an error. `e x` closes it (baton lists the
+  worktrees and asks y/N); `e X` sweeps the `done` tasks not closed yet (any epic, each folder's size on disk, biggest first, `tab` marks several), asks once
   for the batch and closes them one by one with `--yes`, ending with how many closed and which failed (a dirty
   worktree or a working agent keeps a task open). A task opened from the gh-dash popup closes the popup
   (`TASK_IN_POPUP=1`, herdr's `popup.close` over its socket).

@@ -123,7 +123,7 @@ height = "80%"
 [[keys.command]]
 key = "prefix+ctrl+n"
 type = "popup"
-command = "~/.local/bin/baton capture && sleep 0.8"
+command = "~/.local/bin/baton capture || read -rsn1"
 description = "capture"
 width = "70%"
 height = 6
