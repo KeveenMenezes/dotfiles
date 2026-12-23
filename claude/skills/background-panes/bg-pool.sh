@@ -9,30 +9,13 @@
 #   bg-pool.sh close <state-dir>                         stop and close the panes this skill opened
 # The auto-panes.sh hook calls add and add-agent; adding a file that is already registered does nothing.
 # The pool is every pane in the tab of $HERDR_PANE_ID except that pane, so panes opened by multi-agent-panes count
-# toward the same limit without any coordination. Inside a task (`baton bg`), it is the task's bg tab instead. Only panes listed in panes.tsv are ever reused or closed.
+# toward the same limit without any coordination. Only panes listed in panes.tsv are ever reused or closed.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=bg-lib.sh
 . "$here/bg-lib.sh"
 
 me=${HERDR_PANE_ID:?not inside Herdr}
-# Inside a task folder whose task is on screen, the panes go to that task's "bg" tab (`baton bg` prints its first
-# pane, creating the tab), so they don't crowd the agents' tab; the pool is then that tab. BG_IN_TAB=1 keeps
-# them next to the caller.
-if [ -z "${BG_IN_TAB:-}" ] && command -v task >/dev/null 2>&1 && command -v baton >/dev/null 2>&1; then
-  # One call at a time, across all sessions: two at once would both find no tab and create one each.
-  bg_lock=${BG_TAB_LOCK_DIR:-/tmp/bg-pool-$(id -u)}
-  mkdir -p "$bg_lock" 2>/dev/null
-  if [ -w "$bg_lock" ]; then
-    lock "$bg_lock"
-    trap 'unlock "$bg_lock"' EXIT
-    bg_root=$(baton bg 2>/dev/null)
-    unlock "$bg_lock"
-    trap - EXIT
-  else bg_root=$(baton bg 2>/dev/null); fi
-  [ -n "$bg_root" ] && me=$bg_root
-fi
-
 # pool_panes: "pane-id<TAB>x<TAB>height" for every pane of this tab except the user's; also sets my_x.
 pool_panes() {
   local json
@@ -55,12 +38,12 @@ prune() {
   done <"$dir/panes.tsv"
 }
 
-# First pane: split the user's pane to the right. Next ones: halve the tallest pane of the right column, which keeps
+# First pane: split the user's pane to the right, keeping most of the width for it. Next ones: halve the tallest pane of the right column, which keeps
 # the stack close to even without resizing panes the user may have arranged.
 create_pane() {
   local target dir_flag=down ratio=0.5 p
   target=$(printf '%s\n' "$pool" | awk -F'\t' -v x="$my_x" 'NF && $2 > x' | sort -t $'\t' -k3,3nr | head -n 1 | cut -f1)
-  if [ -z "$target" ]; then target=$me dir_flag=right; fi
+  if [ -z "$target" ]; then target=$me dir_flag=right ratio=$user_ratio; fi
   p=$(herdr pane split --pane "$target" --direction "$dir_flag" --ratio "$ratio" --no-focus --cwd "$PWD" \
       | jq -r '.result.pane.pane_id // empty')
   [ -n "$p" ] || return 1
