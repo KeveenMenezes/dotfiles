@@ -55,6 +55,11 @@ def clean(txt):
 _ESCAPE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|[78]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
 
 
+def sem_cor(txt):
+    """The text without escape sequences (what a command printed with colors)."""
+    return _ESCAPE.sub("", txt)
+
+
 def _colunas(ch):
     if unicodedata.combining(ch):
         return 0

@@ -261,6 +261,11 @@ class TestSecurity(unittest.TestCase):
         self.assertNotIn("\x9b", limpo)
         self.assertTrue(limpo.startswith("ok") and limpo.endswith("end "))
 
+    def test_sh_error_goes_to_the_footer_without_colors(self):
+        self.assertEqual(wk.executar({"desc": "x", "sh": r"printf 'a\n\033[31mno\033[0m task\n' >&2; exit 1"}, self.ctx()),
+                         "no task")
+        self.assertEqual(wk.executar({"desc": "x", "sh": "sleep 5", "timeout": 0.1}, self.ctx()), "did not finish in 0.1s")
+
     def test_empty_error_becomes_exception_name(self):
         def boom(ctx, arg):
             raise StopIteration
@@ -464,6 +469,39 @@ class TestFocusAfter(unittest.TestCase):
         self.assertEqual(reabre["params"]["entrypoint"], "whichkey")
         self.assertEqual(reabre["params"]["env"]["WK_START"], "w")
         self.assertEqual(json.loads(reabre["params"]["env"]["WK_CTX"])["focused_pane_id"], "w2:p7")
+
+
+# ── worktree pickers: nothing to pick is a footer message, not a popup ────────
+class TestWorktrees(unittest.TestCase):
+    def setUp(self):
+        self.specs, self.wts = [], []
+        self._apos, self._cli = hlib.apos_sair, hlib.cli
+        hlib.apos_sair = lambda spec, env=None: self.specs.append(spec)
+        hlib.cli = lambda *a, **k: {"worktrees": self.wts}
+        self.ctx = wk.Ctx.de_json({"focused_pane_id": "w1:p1", "tab_id": "w1:t1", "workspace_id": "w1"})
+
+    def tearDown(self):
+        hlib.apos_sair, hlib.cli = self._apos, self._cli
+
+    def pick(self, tipo):
+        self.specs.clear()
+        return wk.executar({"desc": "x", "pick": tipo}, self.ctx)
+
+    def test_none_is_said_in_the_footer(self):
+        for tipo in wk.WORKTREE:
+            self.assertEqual(self.pick(tipo), "no worktrees in this workspace")
+            self.assertEqual(self.specs, [])
+
+    def test_remove_needs_a_linked_one_open_as_a_workspace(self):
+        self.wts = [{"path": "/main", "is_linked_worktree": False, "open_workspace_id": "w1"},
+                    {"path": "/a", "is_linked_worktree": True}]
+        self.assertIn("nothing to remove", self.pick("worktree-remove"))
+        self.assertEqual(self.specs, [])
+        self.assertIsNone(self.pick("worktree-open"))
+        self.assertEqual(len(self.specs), 1)
+        self.wts.append({"path": "/b", "is_linked_worktree": True, "open_workspace_id": "w2"})
+        self.assertIsNone(self.pick("worktree-remove"))
+        self.assertEqual([w["path"] for w in wk.worktrees(self.ctx, "worktree-remove")], ["/b"])
 
 
 # ── docs ──────────────────────────────────────────────────────────────────────

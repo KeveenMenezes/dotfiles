@@ -8,7 +8,8 @@
 #   herdr  = [CLI args]               only for what has no socket method (e.g. worktree create)
 #   popup  = "entrypoint" + env = {}  opens a plugin popup pane (herdr-plugin.toml, [[panes]])
 #   tool   = "bash command"           large popup in the pane's cwd (optional width/height)
-#   sh     = "bash command"           runs in the background (bash -o pipefail)
+#   sh     = "bash command"           runs in the background (bash -o pipefail) with the menu open: a failure is
+#                                     its last line in the footer (optional timeout, 30 s)
 #   script = [plugin file, args…]     .py/.sh from the plugin folder (detach = true if it opens a popup)
 #   pick   = "workspace|tab|agent|worktree-open|worktree-remove"   fzf picker with preview
 #   fn     = "name" (+ arg)           internal whichkey.py action
@@ -159,7 +160,7 @@ bind = "prefix+ctrl+n"
 
 [e.a]
 desc = "add a repository to the task"
-tool = 'if id=$("$WK_DIR/task-current.sh") && r=$("$WK_DIR/task-current.sh" repos "$id" | fzf --layout=reverse --prompt "repository for $id › "); then baton add-repo "$id" "$r"; fi; read -rp "enter to close " _'
+tool = '"$WK_DIR/task-keys.sh" add-repo || read -rp "enter to close " _'
 width = "80%"
 height = "70%"
 
@@ -179,27 +180,55 @@ tool = 'set -f; baton review $WK_INPUT --review || read -rp "enter to close " _'
 width = "80%"
 height = "60%"
 
+# one key, no popup and no question (baton's --yes): the error stays in the footer, the success is a notification.
+# timeout: a new stage may start or park agents
 [e.s]
-desc = "stage of this task (build/check/ship/done)"
-tool = '"$WK_DIR/task-keys.sh" stage; read -rp "enter to close " _'
-width = 56   # cells: 4 stages + header + prompt, then baton's one-line answer
-height = 12
+desc = "stage of this task"
+
+[e.s.b]
+desc = "build"
+sh = '"$WK_DIR/task-keys.sh" stage build'
+timeout = 120
+
+[e.s.c]
+desc = "check (starts the reviewer)"
+sh = '"$WK_DIR/task-keys.sh" stage check'
+timeout = 120
+
+[e.s.s]
+desc = "ship"
+sh = '"$WK_DIR/task-keys.sh" stage ship'
+timeout = 120
+
+[e.s.d]
+desc = "done"
+sh = '"$WK_DIR/task-keys.sh" stage done'
+timeout = 120
+
+[e.s.p]
+desc = "paused (parks its agents)"
+sh = '"$WK_DIR/task-keys.sh" stage paused'
+timeout = 120
+
+[e.s.x]
+desc = "discarded"
+sh = '"$WK_DIR/task-keys.sh" stage discarded'
+timeout = 120
 
 [e.y]
 desc = "approve this task's plan (gate 1)"
-tool = '"$WK_DIR/task-keys.sh" approve; read -rp "enter to close " _'
-width = "80%"
-height = "50%"
+sh = '"$WK_DIR/task-keys.sh" approve'
+timeout = 120
 
 [e.x]
 desc = "close this task (baton asks y/N)"
-tool = '"$WK_DIR/task-keys.sh" close; read -rp "enter to close " _'
+tool = '"$WK_DIR/task-keys.sh" close || read -rp "enter to close " _'
 width = "80%"
 height = "70%"
 
 [e.X]
 desc = "sweep: close done tasks (size on disk)"
-tool = '"$WK_DIR/task-keys.sh" sweep; read -rp "enter to close " _'
+tool = '"$WK_DIR/task-keys.sh" sweep || read -rp "enter to close " _'
 width = "90%"
 height = "80%"
 
@@ -450,7 +479,7 @@ tool = 'exec nvim "$WK_DIR/whichkey.toml"'
 
 [s.u]
 desc = "swap herdr binary (build/official)"
-tool = 'if v=$(printf "build\nofficial\n" | fzf --layout=reverse --prompt "herdr binary › " --header "live handoff of the running server"); then read -rp "Swap herdr to $v (live handoff)? [y/N] " a; [[ $a == [yYsS]* ]] && herdr-swap "$v"; fi; read -rp "enter to close " _'
+tool = 'if v=$(printf "build\nofficial\n" | fzf --layout=reverse --prompt "herdr binary › " --header "live handoff of the running server"); then read -rp "Swap herdr to $v (live handoff)? [y/N] " a; [[ $a != [yYsS]* ]] || herdr-swap "$v" || read -rp "enter to close " _; fi'
 width = "80%"
 height = "60%"
 
