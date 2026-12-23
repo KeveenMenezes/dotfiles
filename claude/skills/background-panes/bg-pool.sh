@@ -106,11 +106,11 @@ register() { # register <label> <file> <shell|agent> <agent-id|-> <base|->
     return
   fi
 
-  # 3. Pool full: the task lives on the dashboard; the first time, our last task pane becomes the dashboard
+  # 3. Pool full: the task lives on the dashboard; the first time, our tallest task pane becomes the dashboard
   #    (its monitor follows the role change on its own) and its task joins the dashboard too.
   dash=$(awk -F'\t' '$2 == "dashboard" { print $1 }' "$dir/panes.tsv" | head -n 1)
   if [ -z "$dash" ]; then
-    dash=$(awk -F'\t' '$2 == "task" { p = $1 } END { print p }' "$dir/panes.tsv")
+    dash=$(printf '%s\n' "$pool" | awk -F'\t' 'NR == FNR { h[$1] = $3; next } $2 == "task" && h[$1] + 0 >= max + 0 { p = $1; max = h[$1] } END { print p }' - "$dir/panes.tsv")
     if [ -n "$dash" ]; then
       awk -F'\t' -v p="$dash" '$5 == p { print $1 }' "$dir/bg-tasks.tsv" | while read -r t; do set_task_pane "$dir" "$t" "-"; done
       set_pane_role "$dir" "$dash" dashboard

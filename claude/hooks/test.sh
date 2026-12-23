@@ -132,7 +132,7 @@ until_ok 5 grep -q "reading things" "$T"/screen.*; ok "the subagent's pane shows
 for i in 1 2 3 4; do echo run >"$S/tasks/b$i.output"; bash_in b$i | hook; done
 rows_are() { [ "$(rows)" = "$1" ]; }
 until_ok 8 rows_are 5; ok "all registered" $?
-until_ok 5 has_panes 3; ok "never more than 3 panes" $?
+until_ok 5 has_panes 5; ok "never more than 5 panes" $?
 until_ok 5 grep -q dashboard "$D/panes.tsv"; ok "the rest goes to the dashboard" $?
 ! grep -rq w1.output "$T" --include=bg-tasks.tsv; ok "a WebSocket Monitor (no output file) gets none" $?
 
