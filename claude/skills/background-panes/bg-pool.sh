@@ -19,8 +19,18 @@ me=${HERDR_PANE_ID:?not inside Herdr}
 # Inside a task folder whose task is on screen, the panes go to that task's "bg" tab (`baton bg` prints its first
 # pane, creating the tab), so they don't crowd the agents' tab; the pool is then that tab. BG_IN_TAB=1 keeps
 # them next to the caller.
-if [ -z "${BG_IN_TAB:-}" ] && command -v task >/dev/null 2>&1; then
-  bg_root=$(command -v baton >/dev/null 2>&1 && baton bg 2>/dev/null) && [ -n "$bg_root" ] && me=$bg_root
+if [ -z "${BG_IN_TAB:-}" ] && command -v task >/dev/null 2>&1 && command -v baton >/dev/null 2>&1; then
+  # One call at a time, across all sessions: two at once would both find no tab and create one each.
+  bg_lock=${BG_TAB_LOCK_DIR:-/tmp/bg-pool-$(id -u)}
+  mkdir -p "$bg_lock" 2>/dev/null
+  if [ -w "$bg_lock" ]; then
+    lock "$bg_lock"
+    trap 'unlock "$bg_lock"' EXIT
+    bg_root=$(baton bg 2>/dev/null)
+    unlock "$bg_lock"
+    trap - EXIT
+  else bg_root=$(baton bg 2>/dev/null); fi
+  [ -n "$bg_root" ] && me=$bg_root
 fi
 
 # pool_panes: "pane-id<TAB>x<TAB>height" for every pane of this tab except the user's; also sets my_x.
@@ -145,7 +155,6 @@ cmd_close() {
   trap 'unlock "$dir"' EXIT
   while IFS=$'\t' read -r p _; do
     [ -n "$p" ] || continue
-    herdr pane send-keys "$p" ctrl+c >/dev/null 2>&1
     herdr pane close "$p" >/dev/null 2>&1 && echo "closed $p"
   done <"$dir/panes.tsv"
   : >"$dir/panes.tsv"

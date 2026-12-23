@@ -19,7 +19,7 @@ case "$1 $2" in
   "pane layout")
     (echo me; ls "$T/panes") | jq -R . | jq -s --argjson z "$([ -e "$T/zoom" ] && echo true || echo false)" '{result: {layout: {zoomed: $z, panes: [to_entries[] | {pane_id: .value, rect: {x: (if .key == 0 then 0 else 50 end), height: 10}}]}}}' ;;
   "pane split")
-    n=$(($(cat "$T/n" 2>/dev/null || echo 0) + 1)); echo $n >"$T/n"; touch "$T/panes/p$n"
+    mkdir -p "$T/ids"; n=1; until mkdir "$T/ids/$n" 2>/dev/null; do n=$((n + 1)); done; touch "$T/panes/p$n"   # splits run at the same time
     echo "{\"result\":{\"pane\":{\"pane_id\":\"p$n\"}}}" ;;
   "pane run") bash -c "$4" >"$T/screen.$3" 2>/dev/null & echo $! >>"$T/pids" ;;
   "pane get") [ -e "$T/panes/$3" ] || [ -e "$T/moved/$3" ] || exit 1; f=false; [ -e "$T/focus.$3" ] && f=true; echo "{\"result\":{\"pane\":{\"focused\":$f}}}" ;;
@@ -93,6 +93,26 @@ grep -q "^$p	" "$D/panes.tsv"; ok "a moved pane stays ours" $?
 rm "$T/focus.$p"; echo 99999999 >"$D/owner"
 moved_gone() { [ -z "$(ls "$T/moved" "$T/panes")" ] || [ "$(ls "$T/moved" "$T/panes" | grep -c '^p')" = 0 ]; }
 until_ok 8 moved_gone; ok "and closes when the session dies" $?
+
+echo "# Ctrl+C in a pane"   # TERM here: a job started with & ignores INT, and the monitor treats both alike
+session ctrlc
+echo run >"$S/tasks/b1.output"; bash_in b1 | hook; until_ok 5 has_panes 1; p=$(ls "$T/panes")
+until_ok 4 grep -q run "$T/screen.$p"
+pkill -TERM -f -- "--pane $p $D"
+until_ok 5 has_panes 0; ok "the pane closes, its task still running" $?
+is "and leaves the registry" "$(grep -c . "$D/panes.tsv")/$(cut -f5 "$D/bg-tasks.tsv")" "0/-"
+echo "second task" >"$S/tasks/b2.output"; bash_in b2 | hook; until_ok 5 has_panes 1
+until_ok 4 grep -q "second task" "$T/screen.$(ls "$T/panes")"; ok "the next task gets a pane that shows it" $?
+echo 99999999 >"$D/owner"; until_ok 8 has_panes 0
+
+echo "# launches at the same moment inside a task"
+session par
+printf '#!/bin/bash\n[ "$1" = bg ] || exit 1\n[ -e "$T/bgtab" ] || { sleep 0.3; echo x >>"$T/bgtab"; }\necho me\n' >"$T/bin/baton"
+cp "$T/bin/baton" "$T/bin/task"; chmod +x "$T/bin/baton" "$T/bin/task"
+for i in 1 2 3; do echo run >"$S/tasks/b$i.output"; bash_in b$i | BG_IN_TAB= BG_TAB_LOCK_DIR="$T/tablock" hook; done
+until_ok 8 has_panes 3; ok "a pane each" $?
+is "one bg tab" "$(grep -c . "$T/bgtab")" 1
+rm "$T/bin/baton" "$T/bin/task"; echo 99999999 >"$D/owner"; until_ok 8 has_panes 0
 
 echo "# pool: 6 tasks, Monitor and subagent"
 session slug/s

@@ -7,6 +7,7 @@
 #       role in panes.tsv (task or dashboard) and the task assigned to it in bg-tasks.tsv, and once its task has
 #       finished and the hold time has passed it claims the oldest active task that is only on the dashboard. With
 #       nothing to claim it closes itself, unless the user is in it; it also closes when the Claude session is gone.
+#       Ctrl+C in it closes the pane too: without its monitor nothing else would.
 #       A subagent's pane shows the frame of multi-agent-panes/track-monitor.sh.
 # The output file is only ever tailed. Pool mode also writes the claim to the registry and renames its own pane.
 # MONITOR_ONCE=1 renders a single frame and exits (for checking the output).
@@ -35,7 +36,15 @@ re_warn='warn'
 re_zero='(^|[^0-9])0 (error|warning|failed)|(error|warning|failed)(\(s\))?:?[[:space:]]+0([^0-9]|$)'
 shopt -s nocasematch
 
-cleanup() { tput cnorm 2>/dev/null; printf '\n'; exit 0; }
+cleanup() {
+  trap '' INT TERM
+  tput cnorm 2>/dev/null; printf '\n'
+  if [ -n "${pane_id:-}" ] && [ "$once" != 1 ]; then
+    [ -n "${locked:-}" ] || lock "$dir"
+    leave_pool
+  fi
+  exit 0
+}
 trap cleanup INT TERM
 [ "$once" = 1 ] || tput civis 2>/dev/null
 
@@ -206,14 +215,14 @@ recycle() { # recycle <my-task-id>
     if is_active; then cand=$id; break; fi
   done < <(awk -F'\t' '$5 == "-"' "$dir/bg-tasks.tsv" | sort -n -t $'\t' -k4,4)
   [ -n "$cand" ] || return
-  lock "$dir"
+  lock "$dir"; locked=1
   # Re-check under the lock: bg-pool.sh or another pane may have moved things meanwhile.
   if awk -F'\t' -v c="$cand" -v me="$1" -v p="$pane_id" \
        '$1 == c && $5 == "-" { a = 1 } $1 == me && $5 == p { b = 1 } END { exit !(a && b) }' "$dir/bg-tasks.tsv"; then
     set_task_pane "$dir" "$1" "-"
     set_task_pane "$dir" "$cand" "$pane_id"
   fi
-  unlock "$dir"
+  unlock "$dir"; locked=
 }
 
 # track_frame <label> <transcript> <agent-id> <base>: one frame of the subagent monitor, printed at once.
@@ -233,23 +242,29 @@ pane_idle() {
   done <"$dir/bg-tasks.tsv"
 }
 
+# leave_pool: take this pane out of the registry (its tasks go back to the dashboard) and close it. Caller holds the
+# lock, which this releases.
+leave_pool() {
+  awk -F'\t' -v p="$pane_id" '$5 == p { print $1 }' "$dir/bg-tasks.tsv" | while read -r id; do set_task_pane "$dir" "$id" "-"; done
+  set_pane_role "$dir" "$pane_id" "-"
+  unlock "$dir"; locked=
+  herdr pane close "$pane_id" >/dev/null 2>&1
+}
+
 # Close this pane when it is idle, out of the pool, or its Claude session is gone; never while the user is in it,
 # and not while its tab is zoomed (closing a pane undoes the zoom).
 retire() {
   owner_gone "$dir" || pane_idle || return
   [ "$(herdr pane get "$pane_id" 2>/dev/null | jq -r '.result.pane.focused')" = false ] || return
   herdr pane layout --pane "$pane_id" 2>/dev/null | jq -e '.result.layout.zoomed == true' >/dev/null && return
-  lock "$dir"
+  lock "$dir"; locked=1
   # Re-check under the lock: `bg-pool.sh add` may have just handed this pane a task.
   role=$(awk -F'\t' -v p="$pane_id" '$1 == p { print $2 }' "$dir/panes.tsv")
   if owner_gone "$dir" || pane_idle; then
-    awk -F'\t' -v p="$pane_id" '$5 == p { print $1 }' "$dir/bg-tasks.tsv" | while read -r id; do set_task_pane "$dir" "$id" "-"; done
-    set_pane_role "$dir" "$pane_id" "-"
-    unlock "$dir"
-    herdr pane close "$pane_id" >/dev/null 2>&1
+    leave_pool
     exit 0
   fi
-  unlock "$dir"
+  unlock "$dir"; locked=
 }
 
 tick=0
