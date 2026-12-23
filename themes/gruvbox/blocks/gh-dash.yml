@@ -9,8 +9,8 @@ theme:
       success: "#b8bb26"
       error: "#fb4934"
     background:
-      selected: "#5a524d"
+      selected: "#50463d"
     border:
       primary: "#a89984"
-      secondary: "#45403d"
-      faint: "#363433"
+      secondary: "#3d342d"
+      faint: "#302922"

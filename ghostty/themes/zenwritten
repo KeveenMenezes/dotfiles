@@ -10,7 +10,7 @@ selection-foreground = #c9c9c9
 split-divider-color = #d68c67
 
 # Normal colors (0-7)
-palette = 0=#121212
+palette = 0=#1e1d1c
 palette = 1=#de6e7c
 palette = 2=#819b69
 palette = 3=#d68c67

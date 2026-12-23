@@ -14,18 +14,18 @@ border_style    = { fg = "#4a4a4a" }
 
 [tabs]
 active   = { fg = "#131211", bg = "#a8a8a8", bold = true }
-inactive = { fg = "#a8a8a8", bg = "#202020" }
+inactive = { fg = "#a8a8a8", bg = "#22201f" }
 
 [mode]
 normal_main = { fg = "#131211", bg = "#a8a8a8", bold = true }
-normal_alt  = { fg = "#a8a8a8", bg = "#202020" }
+normal_alt  = { fg = "#a8a8a8", bg = "#22201f" }
 select_main = { fg = "#131211", bg = "#b279a7", bold = true }
-select_alt  = { fg = "#b279a7", bg = "#202020" }
+select_alt  = { fg = "#b279a7", bg = "#22201f" }
 unset_main  = { fg = "#131211", bg = "#de6e7c", bold = true }
-unset_alt   = { fg = "#de6e7c", bg = "#202020" }
+unset_alt   = { fg = "#de6e7c", bg = "#22201f" }
 
 [indicator]
-parent  = { bg = "#262626" }
+parent  = { bg = "#292726" }
 current = { bg = "#383838", bold = true }
 preview = { underline = true }
 
@@ -35,7 +35,7 @@ perm_type       = { fg = "#819b69" }
 perm_read       = { fg = "#b77e64" }
 perm_write      = { fg = "#de6e7c" }
 perm_exec       = { fg = "#66a5ad" }
-progress_normal = { fg = "#a8a8a8", bg = "#202020" }
+progress_normal = { fg = "#a8a8a8", bg = "#22201f" }
 progress_error  = { fg = "#b77e64", bg = "#de6e7c" }
 
 [which]

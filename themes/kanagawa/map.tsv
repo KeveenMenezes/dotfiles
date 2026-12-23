@@ -2,18 +2,20 @@
 # Cinzas também mudam: sumiInk (fundos), fujiGray/oldWhite/fujiWhite (textos); tons intermediários
 # onde o Prometheus tem mais degraus. O roninYellow (#ff9e3b) não entra: é igual a um laranja do
 # Prometheus e quebraria a volta. Bijetora, como as outras.
+# Superfícies (#070707 a #3a3a3a): o matiz do fundo com os degraus de claridade do Prometheus; os nomes na
+# coluna papel são os da cor oficial de cada degrau, que era clara demais para este fundo.
 # Colunas: prometheus<TAB>kanagawa<TAB>papel
-#070707	#121218	mais escuro que o sumiInk0
+#070707	#101017	mais escuro que o sumiInk0
 #101010	#16161e	fundo (perto do sumiInk0: o sumiInk3 #1f1f28 vira véu no vidro)
-#151515	#1a1a22	sumiInk2
-#1a1a1a	#16161d	sumiInk0 (texto escuro sobre cor)
-#1d1d1d	#2a2a37	sumiInk4
-#212121	#252530	entre sumiInk3 e sumiInk4
-#232323	#2f2f3d	sumiInk4+
-#252525	#32323f	sumiInk4++
-#2b2b2b	#363646	sumiInk5 (bordas)
-#333333	#3e3e52	sumiInk5+
-#3a3a3a	#454559	linha selecionada
+#151515	#1b1b24	sumiInk2
+#1a1a1a	#20202b	sumiInk0 (texto escuro sobre cor)
+#1d1d1d	#24242f	sumiInk4
+#212121	#282934	entre sumiInk3 e sumiInk4
+#232323	#2b2b37	sumiInk4+
+#252525	#2d2d3a	sumiInk4++
+#2b2b2b	#343442	sumiInk5 (bordas)
+#333333	#3e3e4d	sumiInk5+
+#3a3a3a	#464657	linha selecionada
 #444444	#54546d	sumiInk6
 #494949	#5c5c72	sumiInk6+
 #666666	#676660	fujiGray-
