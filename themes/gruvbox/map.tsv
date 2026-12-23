@@ -2,18 +2,20 @@
 # Cinzas também mudam: bg0_h/bg0/bg0_s/bg1-4 (fundos), gray/fg4-fg0 (textos), com tons intermediários onde
 # o Prometheus tem mais degraus. O azul do Gruvbox (#83a598) é igual a uma cor do Prometheus (starship),
 # então entra como #84a598 para a volta continuar exata. Bijetora, como as outras.
+# Superfícies (#070707 a #3a3a3a): o matiz do fundo com os degraus de claridade do Prometheus; os nomes na
+# coluna papel são os da cor oficial de cada degrau, que era clara demais para este fundo.
 # Colunas: prometheus<TAB>gruvbox<TAB>papel
-#070707	#141617	mais escuro que o bg0_h
+#070707	#15100a	mais escuro que o bg0_h
 #101010	#1c1610	fundo (marrom escuro: o bg0 #282828 é cinza puro e vira véu no vidro)
-#151515	#1d2021	bg0_h
-#1a1a1a	#181a1b	texto escuro sobre cor
-#1d1d1d	#32302f	bg0_s
-#212121	#363433	entre bg0_s e bg1
-#232323	#3a3735	bg1-
-#252525	#3c3836	bg1
-#2b2b2b	#45403d	bordas
-#333333	#504945	bg2
-#3a3a3a	#5a524d	linha selecionada
+#151515	#211b15	bg0_h
+#1a1a1a	#27201a	texto escuro sobre cor
+#1d1d1d	#2b241e	bg0_s
+#212121	#302922	entre bg0_s e bg1
+#232323	#332b24	bg1-
+#252525	#352d26	bg1
+#2b2b2b	#3d342d	bordas
+#333333	#473e35	bg2
+#3a3a3a	#50463d	linha selecionada
 #444444	#665c54	bg3
 #494949	#6f655d	bg3+
 #666666	#7c6f64	bg4

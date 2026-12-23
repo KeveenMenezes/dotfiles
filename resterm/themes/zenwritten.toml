@@ -4,9 +4,9 @@
 # no conteúdo, com as mesmas cores dos tokens de código do VS Code.
 #
 # Interface
-#   bg        #131211   input    #141414   widget   #242424   hover  #2a2a2a   borda  #303030
+#   bg        #131211   input    #181716   widget   #262524   hover  #2b2a28   borda  #32312f
 #   texto     #bbbbbb   texto+   #d4d4d4   apagado  #828282   dim    #6e6e6e   faint  #4a4a4a
-#   destaque  #8e8e8e   lista    #404040 (#8e8e8e a 33%)   seleção #383838 (#a8a8a8 a 20%)
+#   destaque  #8e8e8e   lista    #444241 (#8e8e8e a 33%)   seleção #383838 (#a8a8a8 a 20%)
 # Código (tokens do VS Code)
 #   keyword   #c9826a   tipo     #d68c67   função   #66a5ad   string #819b69   const  #b279a7
 #   variável  #d4d4d4   operador #828282   comentário #6e6e6e
@@ -22,26 +22,26 @@ tags = ["dark", "zenwritten"]
 
 # ── Estrutura / bordas ───────────────────────────────────────────────
 [styles.app_frame]
-border_color = "#303030"
+border_color = "#32312f"
 border_style = "rounded"
 
 [styles.browser_border]
-border_color = "#303030"
+border_color = "#32312f"
 border_style = "rounded"
 
 [styles.editor_border]
-border_color = "#303030"
+border_color = "#32312f"
 border_style = "rounded"
 
 [styles.response_border]
-border_color = "#303030"
+border_color = "#32312f"
 border_style = "rounded"
 
 [styles.pane_divider]
-foreground = "#303030"
+foreground = "#32312f"
 
 [styles.command_divider]
-foreground = "#303030"
+foreground = "#32312f"
 
 [styles.pane_title]
 foreground = "#828282"
@@ -84,7 +84,7 @@ foreground = "#bbbbbb"
 
 [styles.navigator_title_selected]
 foreground = "#d4d4d4"
-background = "#404040"
+background = "#444241"
 bold = true
 
 [styles.navigator_subtitle]
@@ -92,7 +92,7 @@ foreground = "#6e6e6e"
 
 [styles.navigator_subtitle_selected]
 foreground = "#8e8e8e"
-background = "#404040"
+background = "#444241"
 
 [styles.navigator_badge]
 foreground = "#828282"
@@ -109,18 +109,18 @@ foreground = "#6e6e6e"
 
 [styles.list_item_selected_title]
 foreground = "#d4d4d4"
-background = "#404040"
+background = "#444241"
 bold = true
 
 [styles.list_item_selected_description]
 foreground = "#8e8e8e"
-background = "#404040"
+background = "#444241"
 
 [styles.list_item_dimmed_title]
 foreground = "#4a4a4a"
 
 [styles.list_item_dimmed_description]
-foreground = "#363636"
+foreground = "#3c3a39"
 
 [styles.list_item_filter_match]
 foreground = "#a8a8a8"
@@ -128,19 +128,19 @@ underline = true
 
 [styles.cli_run_picker_selected]
 foreground = "#d4d4d4"
-background = "#404040"
+background = "#444241"
 
 [styles.cli_run_picker_cursor]
 foreground = "#a8a8a8"
 
 [styles.cli_run_picker_cursor_selected]
 foreground = "#a8a8a8"
-background = "#404040"
+background = "#444241"
 
 # ── Abas ─────────────────────────────────────────────────────────────
 [styles.tab_active]
 foreground = "#d4d4d4"
-background = "#303030"
+background = "#32312f"
 bold = true
 
 [styles.tabs]
@@ -168,7 +168,7 @@ text = "#6e6e6e"
 # ── Notificações ─────────────────────────────────────────────────────
 [styles.notification]
 foreground = "#d4d4d4"
-background = "#242424"
+background = "#262524"
 
 [styles.error]
 foreground = "#131211"
@@ -199,7 +199,7 @@ bold = true
 
 [styles.response_search_highlight]
 foreground = "#d4d4d4"
-background = "#404040"
+background = "#444241"
 
 [styles.response_search_highlight_active]
 foreground = "#131211"
@@ -208,21 +208,21 @@ bold = true
 
 # ── Popup de autocomplete do editor ──────────────────────────────────
 [styles.editor_hint_box]
-background = "#242424"
-border_color = "#303030"
+background = "#262524"
+border_color = "#32312f"
 
 [styles.editor_hint_item]
 foreground = "#bbbbbb"
-background = "#242424"
+background = "#262524"
 
 [styles.editor_hint_selected]
 foreground = "#d4d4d4"
-background = "#404040"
+background = "#444241"
 bold = true
 
 [styles.editor_hint_annotation]
 foreground = "#6e6e6e"
-background = "#242424"
+background = "#262524"
 
 [styles.editor_diagnostic_warning]
 foreground = "#b77e64"
@@ -247,7 +247,7 @@ foreground = "#d4d4d4"
 bold = true
 
 [styles.explain_section_border]
-foreground = "#303030"
+foreground = "#32312f"
 
 [styles.explain_badge_ready]
 foreground = "#131211"
@@ -332,11 +332,11 @@ bold = true
 
 [styles.stream_console_input]
 foreground = "#bbbbbb"
-background = "#141414"
+background = "#181716"
 
 [styles.stream_console_input_focused]
 foreground = "#d4d4d4"
-background = "#121212"
+background = "#1e1d1c"
 
 # ── Cores compartilhadas ─────────────────────────────────────────────
 [colors]
@@ -346,8 +346,8 @@ pane_border_focus_requests = "#8e8e8e"
 pane_border_focus_editor = "#8e8e8e"
 pane_border_focus_response = "#8e8e8e"
 pane_active_foreground = "#d4d4d4"
-modal_backdrop = "#0f0f0f"
-modal_input_background = "#141414"
+modal_backdrop = "#0b0a09"
+modal_input_background = "#181716"
 modal_option = "#4a4a4a"
 git_branch = "#bbbbbb"
 git_modified = "#d68c67"
@@ -436,11 +436,11 @@ background = "#c9826a"
 
 [status_bar.file]
 foreground = "#bbbbbb"
-background = "#2a2a2a"
+background = "#2b2a28"
 
 [status_bar.focus]
 foreground = "#d4d4d4"
-background = "#303030"
+background = "#32312f"
 
 [status_bar.mode]
 foreground = "#131211"
@@ -448,7 +448,7 @@ background = "#8e8e8e"
 
 [status_bar.editor]
 foreground = "#828282"
-background = "#121212"
+background = "#1e1d1c"
 
 [status_bar.mock]
 foreground = "#131211"
@@ -464,16 +464,16 @@ background = "#8e8e8e"
 
 [status_bar.minimized]
 foreground = "#bbbbbb"
-background = "#303030"
+background = "#32312f"
 
 [status_bar.version]
 foreground = "#6e6e6e"
-background = "#141414"
+background = "#181716"
 
 [status_bar.user]
 foreground = "#bbbbbb"
-background = "#242424"
+background = "#262524"
 
 [status_bar.host]
 foreground = "#828282"
-background = "#121212"
+background = "#1e1d1c"

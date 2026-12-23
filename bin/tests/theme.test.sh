@@ -57,6 +57,8 @@ all_themes() {
   if git -C "$repo" show HEAD:ghostty/config >"$box/head" 2>/dev/null; then
     check "prometheus is the committed ghostty/config" 'diff "$box/head" "$box/dot/ghostty/config"'
   fi
+  check "no target color is shared by two themes" \
+    '! awk -F"\t" "/^#[0-9a-f]{6}\t/ { print \$2 }" "$box"/dot/themes/*/map.tsv | sort | uniq -d | grep .'
   check "through all four and back is exact" 'for t in catppuccin kanagawa gruvbox zenwritten prometheus; do theme $t || exit 1; done; same'
 }
 
@@ -75,4 +77,4 @@ sleep 3
 cat "$tmp/log/"*
 fails=$(cat "$tmp/log/"* | grep -c '^FAIL')
 passed=$(cat "$tmp/log/"* | grep -c '^ok ')
-((fails == 0 && passed == 28)) && echo "all ok ($passed)" || { echo "$fails failed, $passed of 28 passed"; exit 1; }
+((fails == 0 && passed == 29)) && echo "all ok ($passed)" || { echo "$fails failed, $passed of 29 passed"; exit 1; }

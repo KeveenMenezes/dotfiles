@@ -2,18 +2,20 @@
 # Diferente do lilás, aqui os cinzas também mudam: fundo base/mantle/crust, superfícies surface0-2,
 # overlays e textos subtext/text. Onde o Prometheus tem mais tons do que a paleta, entra um tom
 # intermediário. A tabela é bijetora e nenhum destino aparece nos arquivos originais (o `tema` desfaz).
+# Superfícies (#070707 a #3a3a3a): o matiz do fundo com os degraus de claridade do Prometheus; os nomes na
+# coluna papel são os da cor oficial de cada degrau, que era clara demais para este fundo.
 # Colunas: prometheus<TAB>catppuccin<TAB>papel
-#070707	#0c0c14	mais escuro que o crust
+#070707	#090914	mais escuro que o crust
 #101010	#11111c	fundo (perto do crust: a base #1e1e2e vira véu no vidro)
-#151515	#181825	mantle
-#1a1a1a	#11111b	crust (texto escuro sobre cor)
-#1d1d1d	#313244	surface0
-#212121	#2b2c3f	entre base e surface0
-#232323	#363749	surface0+
-#252525	#3b3d51	surface0++
-#2b2b2b	#45475a	surface1 (bordas)
-#333333	#4e5064	entre surface1 e surface2
-#3a3a3a	#585b70	surface2 (linha selecionada)
+#151515	#161622	mantle
+#1a1a1a	#1b1c28	crust (texto escuro sobre cor)
+#1d1d1d	#1f1f2c	surface0
+#212121	#232432	entre base e surface0
+#232323	#262634	surface0+
+#252525	#282937	surface0++
+#2b2b2b	#2f303f	surface1 (bordas)
+#333333	#38394a	entre surface1 e surface2
+#3a3a3a	#404153	surface2 (linha selecionada)
 #444444	#6c7086	overlay0
 #494949	#737891	overlay0+
 #666666	#7f849c	overlay1

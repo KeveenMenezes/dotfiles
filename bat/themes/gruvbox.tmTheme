@@ -14,10 +14,10 @@
         <key>foreground</key><string>#c9b997</string>
         <key>caret</key><string>#84a598</string>
         <key>selection</key><string>#344241</string>
-        <key>lineHighlight</key><string>#3c3836</string>
+        <key>lineHighlight</key><string>#352d26</string>
         <key>gutter</key><string>#1c1610</string>
         <key>gutterForeground</key><string>#665c54</string>
-        <key>invisibles</key><string>#45403d</string>
+        <key>invisibles</key><string>#3d342d</string>
       </dict>
     </dict>
     <dict><key>name</key><string>Comentário</string><key>scope</key><string>comment, punctuation.definition.comment, markup.quote</string>
