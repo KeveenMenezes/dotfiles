@@ -4,3 +4,9 @@
 # Different identity/signing for the repositories in a work folder:
 # [includeIf "gitdir:~/Documents/<company>/"]
 # 	path = ~/.config/git/<company>.gitconfig
+
+# <login>'s repositories push with that account, whatever gh account the folder (GH_TOKEN) or gh itself has active:
+# the token is read from gh's keyring on each use, never written here (needs credential.useHttpPath = true)
+# [credential "https://github.com/<login>"]
+# 	helper = 
+# 	helper = "!f() { test \"$1\" = get || exit 0; t=$(env -u GH_TOKEN -u GITHUB_TOKEN gh auth token -u <login>) && printf 'username=<login>\\npassword=%s\\n' \"$t\"; }; f"
