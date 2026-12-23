@@ -27,7 +27,7 @@ case "$1 $2" in
 esac
 F
 chmod +x "$T/bin/herdr"
-export T PATH="$T/bin:$PATH" HOME="$T/home" HERDR_ENV=1 HERDR_PANE_ID=me BG_IN_TAB=1 TERM=xterm
+export T PATH="$T/bin:$PATH" HOME="$T/home" HERDR_ENV=1 HERDR_PANE_ID=me TERM=xterm
 export AUTO_PANES_WAIT=1 BG_DONE_HOLD=2 BG_FAIL_HOLD=2 AUTO_PANES_ZOOM_WAIT=1
 unset CLAUDE_CONFIG_DIR
 
@@ -106,12 +106,12 @@ until_ok 4 grep -q "second task" "$T/screen.$(ls "$T/panes")"; ok "the next task
 echo 99999999 >"$D/owner"; until_ok 8 has_panes 0
 
 echo "# launches at the same moment inside a task"
-session par
-printf '#!/bin/bash\n[ "$1" = bg ] || exit 1\n[ -e "$T/bgtab" ] || { sleep 0.3; echo x >>"$T/bgtab"; }\necho me\n' >"$T/bin/baton"
-cp "$T/bin/baton" "$T/bin/task"; chmod +x "$T/bin/baton" "$T/bin/task"
-for i in 1 2 3; do echo run >"$S/tasks/b$i.output"; bash_in b$i | BG_IN_TAB= BG_TAB_LOCK_DIR="$T/tablock" hook; done
+session par; : >"$T/calls"
+printf '#!/bin/bash\necho x >>"$T/bgtab"; echo other\n' >"$T/bin/baton"; cp "$T/bin/baton" "$T/bin/task"; chmod +x "$T/bin/baton" "$T/bin/task"
+for i in 1 2 3; do echo run >"$S/tasks/b$i.output"; bash_in b$i | hook; done
 until_ok 8 has_panes 3; ok "a pane each" $?
-is "one bg tab" "$(grep -c . "$T/bgtab")" 1
+[ ! -e "$T/bgtab" ]; ok "in Claude's own tab, not the task's bg tab" $?
+is "Claude's pane is split once, and keeps 65%" "$(grep "^pane split --pane me " "$T/calls" | cut -d' ' -f5-8)" "--direction right --ratio 0.65"
 rm "$T/bin/baton" "$T/bin/task"; echo 99999999 >"$D/owner"; until_ok 8 has_panes 0
 
 echo "# pool: 6 tasks, Monitor and subagent"
@@ -132,7 +132,7 @@ until_ok 5 grep -q "reading things" "$T"/screen.*; ok "the subagent's pane shows
 for i in 1 2 3 4; do echo run >"$S/tasks/b$i.output"; bash_in b$i | hook; done
 rows_are() { [ "$(rows)" = "$1" ]; }
 until_ok 8 rows_are 5; ok "all registered" $?
-until_ok 5 has_panes 4; ok "never more than 4 panes" $?
+until_ok 5 has_panes 3; ok "never more than 3 panes" $?
 until_ok 5 grep -q dashboard "$D/panes.tsv"; ok "the rest goes to the dashboard" $?
 ! grep -rq w1.output "$T" --include=bg-tasks.tsv; ok "a WebSocket Monitor (no output file) gets none" $?
 

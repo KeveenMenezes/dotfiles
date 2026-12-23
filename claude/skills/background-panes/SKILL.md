@@ -10,8 +10,8 @@ The hook `claude/hooks/auto-panes.sh` (PostToolUse) gives every background Bash,
 
 - **Not for apps the user asked to run by hand** (servers, front ends): run-panes.
 - Only work that outlives 10 s gets a pane. What a subagent launches doesn't: the subagent's own pane shows it.
-- At most 4 panes in the tab besides the user's; beyond that, the last one becomes a dashboard with a row per task.
-- Inside a task (`baton bg`), the panes go to the task's bg tab; `BG_IN_TAB=1` keeps them next to the caller.
+- They open to the right of the Claude pane, in its own tab; Claude keeps 65% of the width.
+- At most 3 panes in the tab besides the user's; beyond that, the last one becomes a dashboard with a row per task.
 - A finished task holds its pane (✓ and ■ stopped 60 s, ✗ 5 min); then the pane takes the next task from the dashboard,
   or closes. It never closes while focused, except by hand. While its
   tab has a zoomed pane, nothing opens or closes there (herdr would undo the zoom). When the Claude session ends, its panes close.

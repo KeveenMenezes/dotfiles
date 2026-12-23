@@ -7,7 +7,8 @@
 #   owner         pid of the Claude process that owns the tasks           (written by the hook; gone = close the panes)
 # Writers take the mkdir lock and replace files with mv, so readers always see a whole file.
 
-max_panes=4      # pool size shared with multi-agent-panes
+max_panes=3      # pool size shared with multi-agent-panes
+user_ratio=0.65  # share of the width the user's pane keeps when the first pane opens beside it
 stale_after=90   # seconds without new output before a running task shows as stalled
 done_hold=${BG_DONE_HOLD:-60}     # seconds a ✓ task keeps its pane before the pane can be recycled
 fail_hold=${BG_FAIL_HOLD:-300}    # same for ✗, longer so the error can be read
